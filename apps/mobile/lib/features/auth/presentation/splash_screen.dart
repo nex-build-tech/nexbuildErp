@@ -1,25 +1,52 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../providers/auth_provider.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    // Route to /login after 1.5s splash
-    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        context.go('/login');
+        _boot();
       }
     });
+  }
+
+  Future<void> _boot() async {
+    var restored = false;
+    try {
+      unawaited(
+        ref.read(authProvider.notifier).restoreSession().then((ok) {
+          restored = ok;
+        }).catchError((_) {}),
+      );
+    } catch (_) {}
+
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (!mounted) return;
+
+    if (restored) {
+      final auth = ref.read(authProvider);
+      if (auth.isLiveErpSession && !auth.profileCompleted) {
+        context.go('/profile-setup');
+      } else {
+        context.go('/home');
+      }
+    } else {
+      context.go('/login');
+    }
   }
 
   @override

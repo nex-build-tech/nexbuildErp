@@ -183,7 +183,12 @@ class PermissionsScreen extends ConsumerWidget {
                 text: 'Continue to Home',
                 onPressed: () {
                   ref.read(authProvider.notifier).completePermissions();
-                  context.go('/home');
+                  final auth = ref.read(authProvider);
+                  if (auth.isLiveErpSession && !auth.profileCompleted) {
+                    context.go('/profile-setup');
+                  } else {
+                    context.go('/home');
+                  }
                 },
               ),
               const SizedBox(height: AppSpacing.lg),

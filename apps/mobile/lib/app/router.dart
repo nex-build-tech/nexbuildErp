@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../data/models/punch.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/otp_screen.dart';
 import '../features/auth/presentation/permissions_screen.dart';
+import '../features/auth/presentation/profile_setup_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
+import '../features/auth/providers/auth_provider.dart';
 import '../features/gallery/presentation/widget_gallery_screen.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
@@ -16,9 +19,50 @@ import '../features/today/presentation/today_screen.dart';
 final GlobalKey<NavigatorState> _rootNavigatorKey =
     GlobalKey<NavigatorState>(debugLabel: 'root');
 
+String? _redirectRoute(
+  Ref? ref,
+  BuildContext context,
+  GoRouterState state,
+) {
+  try {
+    final authState = ref != null
+        ? ref.read(authProvider)
+        : ProviderScope.containerOf(context, listen: false).read(authProvider);
+    final loc = state.matchedLocation;
+
+    if (authState.isAuthenticated &&
+        authState.isLiveErpSession &&
+        !authState.profileCompleted) {
+      if (loc != '/profile-setup' && loc != '/login' && loc != '/splash') {
+        return '/profile-setup';
+      }
+    }
+
+    if (authState.isAuthenticated &&
+        authState.profileCompleted &&
+        loc == '/profile-setup') {
+      return authState.hasCompletedPermissions ? '/home' : '/permissions';
+    }
+
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    navigatorKey: _rootNavigatorKey,
+    initialLocation: '/splash',
+    redirect: (context, state) => _redirectRoute(ref, context, state),
+    routes: appRouter.configuration.routes,
+  );
+});
+
 final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/splash',
+  redirect: (context, state) => _redirectRoute(null, context, state),
   routes: <RouteBase>[
     GoRoute(
       path: '/splash',
@@ -31,6 +75,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/otp',
       builder: (context, state) => const OtpScreen(),
+    ),
+    GoRoute(
+      path: '/profile-setup',
+      builder: (context, state) => const ProfileSetupScreen(),
     ),
     GoRoute(
       path: '/permissions',

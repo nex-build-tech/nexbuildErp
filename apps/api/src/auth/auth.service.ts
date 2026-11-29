@@ -164,6 +164,7 @@ export class AuthService {
       accessToken,
       refreshToken: rawRefreshToken,
       user: {
+        id: user.id,
         uuid: user.uuid,
         username: user.username,
         fullName: user.fullName,
@@ -285,6 +286,7 @@ export class AuthService {
       accessToken,
       refreshToken: rawRefreshToken,
       user: {
+        id: user.id,
         uuid: user.uuid,
         username: user.username,
         fullName: user.fullName,

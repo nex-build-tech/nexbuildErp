@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,10 +21,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final TextEditingController _phoneController = TextEditingController();
   final FocusNode _phoneFocusNode = FocusNode();
 
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _tenantController =
+      TextEditingController(text: 'kings');
+  final TextEditingController _serverUrlController = TextEditingController();
+
+  bool _useErpAccount = kReleaseMode;
+  bool _obscurePassword = true;
+  bool _showServerConfig = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _serverUrlController.text = ref.read(authProvider).apiBaseUrl;
+  }
+
   @override
   void dispose() {
     _phoneController.dispose();
     _phoneFocusNode.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
+    _tenantController.dispose();
+    _serverUrlController.dispose();
     super.dispose();
   }
 
@@ -32,6 +53,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final success = await authNotifier.sendOtp(_phoneController.text);
     if (success && mounted) {
       context.go('/otp');
+    }
+  }
+
+  Future<void> _handleErpLogin() async {
+    final authNotifier = ref.read(authProvider.notifier);
+    final success = await authNotifier.loginWithErp(
+      username: _usernameController.text,
+      password: _passwordController.text,
+      tenantSlug: _tenantController.text,
+      serverUrl: _serverUrlController.text,
+    );
+    if (!success || !mounted) return;
+
+    final authState = ref.read(authProvider);
+    if (!authState.profileCompleted) {
+      context.go('/profile-setup');
+    } else if (authState.hasCompletedPermissions) {
+      context.go('/home');
+    } else {
+      context.go('/permissions');
     }
   }
 
@@ -82,85 +123,206 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   color: AppColors.textMuted,
                 ),
               ),
-              const SizedBox(height: AppSpacing.xxl),
+              const SizedBox(height: AppSpacing.lg),
 
-              // Mobile number input label
-              Text(
-                'Mobile number',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: AppColors.text,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-
-              // +91 Container Input
-              Container(
-                height: 56.0,
-                decoration: BoxDecoration(
-                  color: AppColors.card,
-                  borderRadius: AppSpacing.borderRadiusInput,
-                  border: Border.all(
-                    color: authState.errorMessage != null
-                        ? AppColors.error
-                        : AppColors.cardBorder,
-                    width: 1.2,
+              if (!kReleaseMode) ...[
+                // Login Mode Switcher: Mobile OTP (demo/tests only) vs ERP Account (Live API)
+                Container(
+                  padding: const EdgeInsets.all(4.0),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: AppSpacing.borderRadiusInput,
+                    border: Border.all(color: AppColors.cardBorder),
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '+91',
-                        style: AppTypography.tabular(
-                          fontSize: 16.0,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.text,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ModeTabButton(
+                          label: 'Mobile OTP',
+                          selected: !_useErpAccount,
+                          onTap: () {
+                            ref.read(authProvider.notifier).resetError();
+                            setState(() => _useErpAccount = false);
+                          },
                         ),
                       ),
-                    ),
-                    const VerticalDivider(
-                      width: 1.0,
-                      thickness: 1.0,
-                      color: AppColors.divider,
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: _phoneController,
-                        focusNode: _phoneFocusNode,
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(10),
-                        ],
-                        style: AppTypography.tabular(
-                          fontSize: 16.0,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.text,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: '98765 43210',
-                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textHint,
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                          ),
-                        ),
-                        onChanged: (_) {
-                          if (authState.errorMessage != null) {
+                      Expanded(
+                        child: _ModeTabButton(
+                          label: 'ERP Account',
+                          selected: _useErpAccount,
+                          onTap: () {
                             ref.read(authProvider.notifier).resetError();
-                          }
-                        },
-                        onSubmitted: (_) => _handleSendOtp(),
+                            setState(() => _useErpAccount = true);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+              ] else
+                const SizedBox(height: AppSpacing.md),
+
+              if (!_useErpAccount) ...[
+                // Mobile number input label
+                Text(
+                  'Mobile number',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+
+                // +91 Container Input
+                Container(
+                  height: 56.0,
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: AppSpacing.borderRadiusInput,
+                    border: Border.all(
+                      color: authState.errorMessage != null
+                          ? AppColors.error
+                          : AppColors.cardBorder,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '+91',
+                          style: AppTypography.tabular(
+                            fontSize: 16.0,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
+                        ),
+                      ),
+                      const VerticalDivider(
+                        width: 1.0,
+                        thickness: 1.0,
+                        color: AppColors.divider,
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _phoneController,
+                          focusNode: _phoneFocusNode,
+                          keyboardType: TextInputType.phone,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(10),
+                          ],
+                          style: AppTypography.tabular(
+                            fontSize: 16.0,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.text,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: '98765 43210',
+                            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                              color: AppColors.textHint,
+                            ),
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                            ),
+                          ),
+                          onChanged: (_) {
+                            if (authState.errorMessage != null) {
+                              ref.read(authProvider.notifier).resetError();
+                            }
+                          },
+                          onSubmitted: (_) => _handleSendOtp(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _usernameController,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    hintText: 'e.g. sitemgr',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusInput,
+                    ),
+                  ),
+                  onChanged: (_) => ref.read(authProvider.notifier).resetError(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: _passwordController,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _handleErpLogin(),
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                    border: const OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusInput,
+                    ),
+                  ),
+                  onChanged: (_) => ref.read(authProvider.notifier).resetError(),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Tenant: ${_tenantController.text}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _showServerConfig = !_showServerConfig),
+                      child: Text(
+                        _showServerConfig ? 'Hide Server' : 'Server Settings',
                       ),
                     ),
                   ],
                 ),
-              ),
+                if (_showServerConfig) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  TextField(
+                    controller: _tenantController,
+                    decoration: const InputDecoration(
+                      labelText: 'Tenant Slug',
+                      border: OutlineInputBorder(
+                        borderRadius: AppSpacing.borderRadiusInput,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: _serverUrlController,
+                    decoration: const InputDecoration(
+                      labelText: 'API Base URL',
+                      hintText: 'https://dazclothess.com/api/v1',
+                      border: OutlineInputBorder(
+                        borderRadius: AppSpacing.borderRadiusInput,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
 
               // Error banner if any
               if (authState.errorMessage != null) ...[
@@ -188,11 +350,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
               const SizedBox(height: AppSpacing.xl),
 
-              // Send OTP Button
+              // Primary Action Button
               PrimaryButton(
-                text: 'Send OTP',
+                text: _useErpAccount ? 'Sign In to NexBuildERP' : 'Send OTP',
                 isLoading: authState.isLoading,
-                onPressed: _handleSendOtp,
+                onPressed: _useErpAccount ? _handleErpLogin : _handleSendOtp,
               ),
 
               const SizedBox(height: AppSpacing.xxl),
@@ -223,6 +385,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeTabButton extends StatelessWidget {
+  const _ModeTabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 10.0),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : Colors.transparent,
+          borderRadius: AppSpacing.borderRadiusChip,
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13.0,
+            fontWeight: FontWeight.w700,
+            color: selected ? AppColors.onPrimary : AppColors.textMuted,
           ),
         ),
       ),

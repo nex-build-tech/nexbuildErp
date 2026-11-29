@@ -12,12 +12,13 @@ class TrueShiftApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
       title: 'TrueShift',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      routerConfig: appRouter,
+      routerConfig: router,
       locale: settings.locale,
       localizationsDelegates: const [
         AppLocalizations.delegate,

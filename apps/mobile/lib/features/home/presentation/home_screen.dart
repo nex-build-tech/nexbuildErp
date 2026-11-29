@@ -1,11 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/widgets/avatar_initials.dart';
 import '../../../data/models/employee.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../providers/home_dashboard_provider.dart';
 import 'widgets/boundary_proximity_banner.dart';
 import 'widgets/geofence_card.dart';
@@ -26,8 +29,10 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final authState = ref.watch(authProvider);
     final state = ref.watch(homeDashboardProvider);
     final notifier = ref.read(homeDashboardProvider.notifier);
+    final isLiveOrRelease = kReleaseMode || authState.isLiveErpSession;
 
     final now = DateTime.now();
     final dateStr = DateFormatters.formatDate(now);
@@ -59,26 +64,49 @@ class HomeScreen extends ConsumerWidget {
           ],
         ),
         actions: [
-          // Debug Toggle: Inside vs Outside Geofence
-          IconButton(
-            tooltip: state.isInsideGeofence
-                ? 'Simulate Outside Site Radius'
-                : 'Simulate Inside Site Radius',
-            icon: Icon(
-              state.isInsideGeofence
-                  ? Icons.location_on_rounded
-                  : Icons.location_off_rounded,
-              color: state.isInsideGeofence ? AppColors.success : AppColors.error,
+          if (isLiveOrRelease)
+            IconButton(
+              tooltip: 'Refresh GPS',
+              icon: state.isRefreshingLocation
+                  ? const SizedBox(
+                      width: 18.0,
+                      height: 18.0,
+                      child: CircularProgressIndicator(strokeWidth: 2.0),
+                    )
+                  : Icon(
+                      state.locationError != null
+                          ? Icons.gps_off_rounded
+                          : Icons.my_location_rounded,
+                      color: state.isInsideGeofence && state.locationError == null
+                          ? AppColors.success
+                          : AppColors.error,
+                    ),
+              onPressed: state.isRefreshingLocation
+                  ? null
+                  : () => notifier.refreshLocation(),
+            )
+          else ...[
+            // Debug Toggle: Inside vs Outside Geofence (QA/Tests only)
+            IconButton(
+              tooltip: state.isInsideGeofence
+                  ? 'Simulate Outside Site Radius'
+                  : 'Simulate Inside Site Radius',
+              icon: Icon(
+                state.isInsideGeofence
+                    ? Icons.location_on_rounded
+                    : Icons.location_off_rounded,
+                color: state.isInsideGeofence ? AppColors.success : AppColors.error,
+              ),
+              onPressed: () => notifier.toggleGeofenceRadius(),
             ),
-            onPressed: () => notifier.toggleGeofenceRadius(),
-          ),
 
-          // Widget Gallery
-          IconButton(
-            tooltip: 'Widget Gallery',
-            icon: const Icon(Icons.palette_outlined),
-            onPressed: () => context.push('/gallery'),
-          ),
+            // Widget Gallery
+            IconButton(
+              tooltip: 'Widget Gallery',
+              icon: const Icon(Icons.palette_outlined),
+              onPressed: () => context.push('/gallery'),
+            ),
+          ],
 
           // Avatar Initials
           Padding(
@@ -122,22 +150,115 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: AppSpacing.sm),
                     ],
 
+                    // Profile Incomplete Block Banner
+                    if (state.isProfileIncomplete) ...[
+                      _AttendanceBlockCard(
+                        icon: Icons.person_outline_rounded,
+                        title: 'Profile setup required',
+                        message:
+                            'Complete your first-login profile details before marking attendance.',
+                        actionLabel: 'Complete Profile',
+                        onAction: () => context.go('/profile-setup'),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
+                    // No Assigned Sites Block Banner
+                    if (!state.hasAssignedSites) ...[
+                      _AttendanceBlockCard(
+                        icon: Icons.domain_disabled_rounded,
+                        title: 'No assigned work sites',
+                        message:
+                            state.locationError ??
+                                'No construction sites are assigned to your account.',
+                        actionLabel: 'Retry',
+                        onAction: () => notifier.refreshLocation(),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
+                    // Missing Site Coordinates Block Banner
+                    if (state.hasAssignedSites && state.siteMissingCoordinates) ...[
+                      _AttendanceBlockCard(
+                        icon: Icons.location_searching_rounded,
+                        title: 'Site GPS not configured',
+                        message:
+                            'GPS coordinates are not set for ${state.selectedLocation.name}. Attendance is blocked until configured.',
+                        actionLabel: 'Refresh',
+                        onAction: () => notifier.refreshLocation(),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
+                    // GPS Permission / Location Error Banner
+                    if (state.hasAssignedSites &&
+                        !state.siteMissingCoordinates &&
+                        state.locationError != null) ...[
+                      _AttendanceBlockCard(
+                        icon: Icons.gps_off_rounded,
+                        title: 'GPS verification failed',
+                        message: state.locationError!,
+                        actionLabel: 'Retry GPS',
+                        onAction: () => notifier.refreshLocation(),
+                        secondaryActionLabel: state.isLocationServiceDisabled
+                            ? 'Turn on GPS'
+                            : (state.isLocationPermissionPermanentlyDenied ||
+                                    state.isLocationPermissionDenied
+                                ? 'Open App Settings'
+                                : null),
+                        onSecondaryAction: state.isLocationServiceDisabled
+                            ? () =>
+                                GeolocatorLocationService.openLocationSettings()
+                            : ((state.isLocationPermissionPermanentlyDenied ||
+                                    state.isLocationPermissionDenied)
+                                ? () =>
+                                    GeolocatorLocationService.openAppSettings()
+                                : null),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
                     // 1. Geofence Card with Map, Site Details, and Inside/Outside Chip
-                    GeofenceCard(
-                      selectedLocation: state.selectedLocation,
-                      allLocations: state.assignedLocations,
-                      isInside: state.isInsideGeofence,
-                      distanceMeters: state.currentDistanceMeters,
-                      onLocationChanged: (loc) => notifier.selectLocation(loc),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+                    if (state.hasAssignedSites) ...[
+                      GeofenceCard(
+                        selectedLocation: state.selectedLocation,
+                        allLocations: state.assignedLocations,
+                        isInside: state.isInsideGeofence &&
+                            !state.siteMissingCoordinates &&
+                            state.locationError == null,
+                        distanceMeters: state.currentDistanceMeters,
+                        onLocationChanged: (loc) =>
+                            notifier.selectLocation(loc),
+                      ),
+                      if (isLiveOrRelease &&
+                          state.lastLatitude != null &&
+                          state.lastLongitude != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                          child: Text(
+                            'Live GPS: ${state.lastLatitude!.toStringAsFixed(6)}, ${state.lastLongitude!.toStringAsFixed(6)}'
+                            '${state.gpsAccuracyMeters != null ? ' (±${state.gpsAccuracyMeters!.round()} m)' : ''}',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: AppColors.textMuted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                    ],
 
                     // 2. Outside-Site Alert (when outside geofence boundary)
-                    if (!state.isInsideGeofence) ...[
+                    if (state.hasAssignedSites &&
+                        !state.siteMissingCoordinates &&
+                        state.locationError == null &&
+                        !state.isInsideGeofence) ...[
                       OutsideSiteAlert(
                         siteName: state.selectedLocation.name,
                         distanceMeters: state.currentDistanceMeters,
-                        radiusMeters: state.selectedLocation.radiusMeters.round(),
+                        radiusMeters:
+                            state.selectedLocation.radiusMeters.round(),
                         isRefreshing: state.isRefreshingLocation,
                         onRefreshLocation: () => notifier.refreshLocation(),
                       ),
@@ -147,12 +268,17 @@ class HomeScreen extends ConsumerWidget {
                     // 3. Status Hero Card (Primary navy, Punch In/Out, Live worked hours)
                     StatusHeroCard(
                       isPunchedIn: state.isPunchedIn,
-                      isInsideGeofence: state.isInsideGeofence,
+                      isInsideGeofence: !state.isAttendanceBlocked,
                       isMockLocationDetected: state.isMockLocationDetected,
                       workedToday: state.workedTodayLive,
                       lastPunch: state.lastPunch,
                       onPunchPressed: onPunchPressed ??
                           () {
+                            if (state.isProfileIncomplete) {
+                              context.go('/profile-setup');
+                              return;
+                            }
+                            if (state.isAttendanceBlocked) return;
                             final typeParam = state.isPunchedIn ? 'out' : 'in';
                             final router = GoRouter.maybeOf(context);
                             if (router != null) {
@@ -176,25 +302,122 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.lg),
 
-                    // 5. Interactive Debug Switcher Bar
-                    _DebugSwitcherBar(
-                      isInside: state.isInsideGeofence,
-                      distanceMeters: state.currentDistanceMeters,
-                      employeeType: state.employee.employeeType,
-                      isOffline: state.isOfflineMode,
-                      isMockGps: state.isMockLocationDetected,
-                      onToggleRadius: () => notifier.toggleGeofenceRadius(),
-                      onToggleEmployeeType: () => notifier.toggleEmployeeType(),
-                      onToggleOffline: () => notifier.toggleOfflineMode(),
-                      onToggleMockGps: () =>
-                          notifier.toggleMockLocationDetection(),
-                      onSimulateNearBoundary: () =>
-                          notifier.simulateNearBoundary(),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+                    if (!isLiveOrRelease) ...[
+                      // 5. Interactive Debug Switcher Bar (QA/Tests only)
+                      _DebugSwitcherBar(
+                        isInside: state.isInsideGeofence,
+                        distanceMeters: state.currentDistanceMeters,
+                        employeeType: state.employee.employeeType,
+                        isOffline: state.isOfflineMode,
+                        isMockGps: state.isMockLocationDetected,
+                        onToggleRadius: () => notifier.toggleGeofenceRadius(),
+                        onToggleEmployeeType: () =>
+                            notifier.toggleEmployeeType(),
+                        onToggleOffline: () => notifier.toggleOfflineMode(),
+                        onToggleMockGps: () =>
+                            notifier.toggleMockLocationDetection(),
+                        onSimulateNearBoundary: () =>
+                            notifier.simulateNearBoundary(),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
                   ],
                 ),
               ),
+      ),
+    );
+  }
+}
+
+class _AttendanceBlockCard extends StatelessWidget {
+  const _AttendanceBlockCard({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.errorContainer,
+        borderRadius: AppSpacing.borderRadiusCard,
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: AppColors.error, size: 22.0),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2.0),
+                Text(
+                  message,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.text,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    TextButton(
+                      onPressed: onAction,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        actionLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (secondaryActionLabel != null &&
+                        onSecondaryAction != null)
+                      TextButton(
+                        onPressed: onSecondaryAction,
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          secondaryActionLabel!,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

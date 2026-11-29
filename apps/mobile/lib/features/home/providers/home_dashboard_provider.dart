@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/attendance_config.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/utils/attendance_logic.dart';
 import '../../../core/utils/geo_utils.dart';
 import '../../../data/mock/mock_attendance_repository.dart';
@@ -9,9 +11,19 @@ import '../../../data/models/employee.dart';
 import '../../../data/models/punch.dart';
 import '../../../data/models/work_location.dart';
 import '../../../data/models/work_session.dart';
+import '../../../data/repositories/api_attendance_repository.dart';
 import '../../../data/repositories/attendance_repository.dart';
+import '../../auth/providers/auth_provider.dart';
 
 final attendanceRepositoryProvider = Provider<AttendanceRepository>((ref) {
+  final auth = ref.watch(authProvider);
+  if (auth.isLiveErpSession || kReleaseMode) {
+    return ApiAttendanceRepository(
+      apiClient: ref.read(apiClientProvider),
+      locationService: ref.read(locationServiceProvider),
+      employee: auth.toEmployee(),
+    );
+  }
   return MockAttendanceRepository();
 });
 
@@ -35,6 +47,17 @@ class HomeDashboardState {
     this.isOfflineMode = false,
     this.isMockLocationDetected = false,
     this.pendingSyncCount = 0,
+    this.isProfileIncomplete = false,
+    this.hasAssignedSites = true,
+    this.siteMissingCoordinates = false,
+    this.locationError,
+    this.isLocationServiceDisabled = false,
+    this.isLocationPermissionDenied = false,
+    this.isLocationPermissionPermanentlyDenied = false,
+    this.isLocationTimeout = false,
+    this.lastLatitude,
+    this.lastLongitude,
+    this.gpsAccuracyMeters,
   });
 
   final Employee employee;
@@ -56,7 +79,30 @@ class HomeDashboardState {
   final bool isMockLocationDetected;
   final int pendingSyncCount;
 
+  // Live ERP & geofence validation state
+  final bool isProfileIncomplete;
+  final bool hasAssignedSites;
+  final bool siteMissingCoordinates;
+  final String? locationError;
+  final bool isLocationServiceDisabled;
+  final bool isLocationPermissionDenied;
+  final bool isLocationPermissionPermanentlyDenied;
+  final bool isLocationTimeout;
+  final double? lastLatitude;
+  final double? lastLongitude;
+  final double? gpsAccuracyMeters;
+
+  bool get isAttendanceBlocked =>
+      isProfileIncomplete ||
+      !hasAssignedSites ||
+      siteMissingCoordinates ||
+      locationError != null ||
+      !isInsideGeofence ||
+      isMockLocationDetected;
+
   bool get isNearBoundary =>
+      !siteMissingCoordinates &&
+      hasAssignedSites &&
       (currentDistanceMeters - selectedLocation.radiusMeters).abs() <= 25;
 
   HomeDashboardState copyWith({
@@ -78,6 +124,18 @@ class HomeDashboardState {
     bool? isOfflineMode,
     bool? isMockLocationDetected,
     int? pendingSyncCount,
+    bool? isProfileIncomplete,
+    bool? hasAssignedSites,
+    bool? siteMissingCoordinates,
+    String? locationError,
+    bool clearLocationError = false,
+    bool? isLocationServiceDisabled,
+    bool? isLocationPermissionDenied,
+    bool? isLocationPermissionPermanentlyDenied,
+    bool? isLocationTimeout,
+    double? lastLatitude,
+    double? lastLongitude,
+    double? gpsAccuracyMeters,
   }) {
     return HomeDashboardState(
       employee: employee ?? this.employee,
@@ -89,7 +147,8 @@ class HomeDashboardState {
       isPunchedIn: isPunchedIn ?? this.isPunchedIn,
       lastPunch: lastPunch ?? this.lastPunch,
       isInsideGeofence: isInsideGeofence ?? this.isInsideGeofence,
-      currentDistanceMeters: currentDistanceMeters ?? this.currentDistanceMeters,
+      currentDistanceMeters:
+          currentDistanceMeters ?? this.currentDistanceMeters,
       workedTodayLive: workedTodayLive ?? this.workedTodayLive,
       isLoading: isLoading ?? this.isLoading,
       isRefreshingLocation: isRefreshingLocation ?? this.isRefreshingLocation,
@@ -99,33 +158,106 @@ class HomeDashboardState {
       isMockLocationDetected:
           isMockLocationDetected ?? this.isMockLocationDetected,
       pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
+      isProfileIncomplete: isProfileIncomplete ?? this.isProfileIncomplete,
+      hasAssignedSites: hasAssignedSites ?? this.hasAssignedSites,
+      siteMissingCoordinates:
+          siteMissingCoordinates ?? this.siteMissingCoordinates,
+      locationError:
+          clearLocationError ? null : (locationError ?? this.locationError),
+      isLocationServiceDisabled: clearLocationError
+          ? false
+          : (isLocationServiceDisabled ?? this.isLocationServiceDisabled),
+      isLocationPermissionDenied: clearLocationError
+          ? false
+          : (isLocationPermissionDenied ?? this.isLocationPermissionDenied),
+      isLocationPermissionPermanentlyDenied: clearLocationError
+          ? false
+          : (isLocationPermissionPermanentlyDenied ??
+              this.isLocationPermissionPermanentlyDenied),
+      isLocationTimeout: clearLocationError
+          ? false
+          : (isLocationTimeout ?? this.isLocationTimeout),
+      lastLatitude: lastLatitude ?? this.lastLatitude,
+      lastLongitude: lastLongitude ?? this.lastLongitude,
+      gpsAccuracyMeters: gpsAccuracyMeters ?? this.gpsAccuracyMeters,
     );
   }
 }
 
 class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
-  AttendanceRepository get _repository => ref.read(attendanceRepositoryProvider);
+  AttendanceRepository get _repository =>
+      ref.read(attendanceRepositoryProvider);
   final AttendanceConfig _config = const AttendanceConfig();
   Timer? _tickerTimer;
+  bool _isDisposed = false;
 
   @override
   HomeDashboardState build() {
+    _isDisposed = false;
+    final auth = ref.read(authProvider);
+    ref.watch(
+      authProvider.select(
+        (a) => (
+          a.isAuthenticated,
+          a.isLiveErpSession,
+          a.userId,
+          a.profileCompleted,
+          a.fullName,
+        ),
+      ),
+    );
+
     ref.onDispose(() {
+      _isDisposed = true;
       _tickerTimer?.cancel();
     });
 
-    final initialState = _createInitialState();
+    final initialState = _createInitialState(auth);
 
-    // Schedule async init on next tick
     Future.microtask(() {
-      _initDashboard();
-      _startLiveTicker();
+      if (!_isDisposed) {
+        _initDashboard();
+        _startLiveTicker();
+      }
     });
 
     return initialState;
   }
 
-  static HomeDashboardState _createInitialState() {
+  static HomeDashboardState _createInitialState(AuthState auth) {
+    final now = DateTime.now();
+    if (auth.isLiveErpSession || kReleaseMode) {
+      return HomeDashboardState(
+        employee: auth.toEmployee(),
+        assignedLocations: const [],
+        selectedLocation: const WorkLocation(
+          id: '0',
+          name: 'Loading assigned site...',
+          locationType: LocationType.site,
+          latitude: 0.0,
+          longitude: 0.0,
+          radiusMeters: 200.0,
+          hasCoordinates: false,
+        ),
+        todayPunches: const [],
+        todaySessions: const [],
+        todaySummary: DaySummary(
+          date: now,
+          sessions: const [],
+          totalWorked: Duration.zero,
+          totalBreak: Duration.zero,
+          status: DayStatus.absent,
+        ),
+        isPunchedIn: false,
+        isInsideGeofence: false,
+        currentDistanceMeters: 0,
+        workedTodayLive: Duration.zero,
+        isLoading: true,
+        hasAssignedSites: false,
+        siteMissingCoordinates: true,
+      );
+    }
+
     const dummyEmp = Employee(
       id: 'emp_0142',
       name: 'Ramesh Patil',
@@ -146,7 +278,6 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
       radiusMeters: 200.0,
       isPrimary: true,
     );
-    final now = DateTime.now();
     return HomeDashboardState(
       employee: dummyEmp,
       assignedLocations: const [dummyLoc],
@@ -180,34 +311,74 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
   }
 
   Future<void> _initDashboard() async {
-    state = state.copyWith(isLoading: true);
+    if (_isDisposed) return;
+    state = state.copyWith(isLoading: true, clearLocationError: true);
+    final auth = ref.read(authProvider);
     final employee = await _repository.getCurrentEmployee();
-    final locations = await _repository.getAssignedLocations();
+    if (_isDisposed) return;
+
+    if ((auth.isLiveErpSession || kReleaseMode) && !auth.profileCompleted) {
+      state = state.copyWith(
+        employee: employee,
+        isProfileIncomplete: true,
+        isInsideGeofence: false,
+        isLoading: false,
+      );
+      return;
+    }
+
+    List<WorkLocation> locations = const [];
+    try {
+      locations = await _repository.getAssignedLocations();
+    } catch (e) {
+      if (_isDisposed) return;
+      state = state.copyWith(
+        employee: employee,
+        hasAssignedSites: false,
+        isInsideGeofence: false,
+        locationError: e.toString(),
+        isLoading: false,
+      );
+      return;
+    }
+    if (_isDisposed) return;
+
+    if (locations.isEmpty) {
+      state = state.copyWith(
+        employee: employee,
+        assignedLocations: const [],
+        hasAssignedSites: false,
+        isInsideGeofence: false,
+        isProfileIncomplete: false,
+        isLoading: false,
+      );
+      return;
+    }
+
     final selected = locations.firstWhere(
       (loc) => loc.isPrimary,
       orElse: () => locations.first,
     );
 
-    final punches = await _repository.getPunchesForDay(DateTime.now());
+    List<Punch> punches = const [];
+    try {
+      punches = await _repository.getPunchesForDay(DateTime.now());
+    } catch (_) {
+      punches = const [];
+    }
+    if (_isDisposed) return;
+
     final sessions = AttendanceLogic.buildSessions(punches);
     final summary = AttendanceLogic.calculateDaySummary(
       punches,
       _config,
       DateTime.now(),
     );
+    final isPunchedIn =
+        punches.isNotEmpty && punches.last.punchType == PunchType.punchIn;
 
-    final isPunchedIn = punches.isNotEmpty &&
-        punches.last.punchType == PunchType.punchIn;
-
-    final position = await _repository.getCurrentPosition();
-    final dist = GeoUtils.distanceInMeters(
-      position.latitude,
-      position.longitude,
-      selected.latitude,
-      selected.longitude,
-    ).round();
-
-    final isInside = dist <= selected.radiusMeters;
+    final geoCheck = await _evaluateGeofence(selected);
+    if (_isDisposed) return;
 
     state = state.copyWith(
       employee: employee,
@@ -218,16 +389,130 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
       todaySummary: summary,
       isPunchedIn: isPunchedIn,
       lastPunch: punches.isNotEmpty ? punches.last : null,
-      isInsideGeofence: isInside,
-      currentDistanceMeters: dist,
+      isInsideGeofence: geoCheck.isInside,
+      currentDistanceMeters: geoCheck.distanceMeters,
       workedTodayLive: summary.totalWorked,
       isMockOutside: _repository.isMockOutsideRadius,
+      isProfileIncomplete: false,
+      hasAssignedSites: true,
+      siteMissingCoordinates: geoCheck.missingCoords,
+      locationError: geoCheck.error,
+      clearLocationError: geoCheck.error == null,
+      isLocationServiceDisabled: geoCheck.isServiceDisabled,
+      isLocationPermissionDenied: geoCheck.isPermissionDenied,
+      isLocationPermissionPermanentlyDenied: geoCheck.isPermanentlyDenied,
+      isLocationTimeout: geoCheck.isTimeout,
+      lastLatitude: geoCheck.latitude,
+      lastLongitude: geoCheck.longitude,
+      gpsAccuracyMeters: geoCheck.accuracy,
+      isMockLocationDetected: geoCheck.isMocked,
       isLoading: false,
     );
   }
 
-  /// Debug toggle: switch between Inside and Outside site radius
+  Future<
+      ({
+        bool isInside,
+        int distanceMeters,
+        bool missingCoords,
+        String? error,
+        bool isServiceDisabled,
+        bool isPermissionDenied,
+        bool isPermanentlyDenied,
+        bool isTimeout,
+        double? latitude,
+        double? longitude,
+        double? accuracy,
+        bool isMocked,
+      })> _evaluateGeofence(WorkLocation location) async {
+    if (!location.hasCoordinates) {
+      return (
+        isInside: false,
+        distanceMeters: 0,
+        missingCoords: true,
+        error: null,
+        isServiceDisabled: false,
+        isPermissionDenied: false,
+        isPermanentlyDenied: false,
+        isTimeout: false,
+        latitude: null,
+        longitude: null,
+        accuracy: null,
+        isMocked: false,
+      );
+    }
+
+    try {
+      final position = await _repository.getCurrentPosition();
+      double? accuracy;
+      var isMocked = false;
+      final repo = _repository;
+      if (repo is ApiAttendanceRepository && repo.lastLocationResult != null) {
+        accuracy = repo.lastLocationResult!.accuracyMeters;
+        isMocked = repo.lastLocationResult!.isMocked;
+      }
+
+      final dist = GeoUtils.distanceInMeters(
+        position.latitude,
+        position.longitude,
+        location.latitude,
+        location.longitude,
+      ).round();
+
+      return (
+        isInside: dist <= location.radiusMeters,
+        distanceMeters: dist,
+        missingCoords: false,
+        error: null,
+        isServiceDisabled: false,
+        isPermissionDenied: false,
+        isPermanentlyDenied: false,
+        isTimeout: false,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        accuracy: accuracy,
+        isMocked: isMocked,
+      );
+    } on LocationException catch (e) {
+      return (
+        isInside: false,
+        distanceMeters: 0,
+        missingCoords: false,
+        error: e.message,
+        isServiceDisabled: e.isServiceDisabled,
+        isPermissionDenied: e.isPermissionDenied,
+        isPermanentlyDenied: e.isPermanentlyDenied,
+        isTimeout: e.isTimeout,
+        latitude: null,
+        longitude: null,
+        accuracy: null,
+        isMocked: false,
+      );
+    } catch (e) {
+      return (
+        isInside: false,
+        distanceMeters: 0,
+        missingCoords: false,
+        error: e.toString(),
+        isServiceDisabled: false,
+        isPermissionDenied: false,
+        isPermanentlyDenied: false,
+        isTimeout: false,
+        latitude: null,
+        longitude: null,
+        accuracy: null,
+        isMocked: false,
+      );
+    }
+  }
+
+  /// Debug toggle: switch between Inside and Outside site radius (Mock mode only)
   Future<void> toggleGeofenceRadius() async {
+    if (ref.read(authProvider).isLiveErpSession || kReleaseMode) {
+      await refreshLocation();
+      return;
+    }
+
     final newOutsideState = !state.isMockOutside;
     _repository.toggleMockRadius(newOutsideState);
 
@@ -259,7 +544,6 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
       (_repository as MockAttendanceRepository).updateEmployeeType(newType);
     }
 
-    // Auto-select office location if switching to office
     WorkLocation selected = state.selectedLocation;
     if (newType == EmployeeType.office) {
       selected = state.assignedLocations.firstWhere(
@@ -281,42 +565,72 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
 
   /// Change selected work location
   Future<void> selectLocation(WorkLocation location) async {
-    final position = await _repository.getCurrentPosition();
-    final dist = GeoUtils.distanceInMeters(
-      position.latitude,
-      position.longitude,
-      location.latitude,
-      location.longitude,
-    ).round();
-
-    final isInside = dist <= location.radiusMeters;
-
     state = state.copyWith(
       selectedLocation: location,
-      isInsideGeofence: isInside,
-      currentDistanceMeters: dist,
+      isRefreshingLocation: true,
+      clearLocationError: true,
     );
-  }
-
-  /// Refreshes mock GPS location
-  Future<void> refreshLocation() async {
-    state = state.copyWith(isRefreshingLocation: true);
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-
-    final position = await _repository.getCurrentPosition();
-    final dist = GeoUtils.distanceInMeters(
-      position.latitude,
-      position.longitude,
-      state.selectedLocation.latitude,
-      state.selectedLocation.longitude,
-    ).round();
-
-    final isInside = dist <= state.selectedLocation.radiusMeters;
+    final geoCheck = await _evaluateGeofence(location);
+    if (_isDisposed) return;
 
     state = state.copyWith(
       isRefreshingLocation: false,
-      isInsideGeofence: isInside,
-      currentDistanceMeters: dist,
+      isInsideGeofence: geoCheck.isInside,
+      currentDistanceMeters: geoCheck.distanceMeters,
+      siteMissingCoordinates: geoCheck.missingCoords,
+      locationError: geoCheck.error,
+      clearLocationError: geoCheck.error == null,
+      isLocationServiceDisabled: geoCheck.isServiceDisabled,
+      isLocationPermissionDenied: geoCheck.isPermissionDenied,
+      isLocationPermissionPermanentlyDenied: geoCheck.isPermanentlyDenied,
+      isLocationTimeout: geoCheck.isTimeout,
+      lastLatitude: geoCheck.latitude,
+      lastLongitude: geoCheck.longitude,
+      gpsAccuracyMeters: geoCheck.accuracy,
+      isMockLocationDetected: geoCheck.isMocked,
+    );
+  }
+
+  /// Refreshes GPS location
+  Future<void> refreshLocation() async {
+    if (_isDisposed) return;
+    state = state.copyWith(
+      isRefreshingLocation: true,
+      clearLocationError: true,
+    );
+
+    if (!ref.read(authProvider).isLiveErpSession && !kReleaseMode) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
+
+    if (!state.hasAssignedSites ||
+        state.siteMissingCoordinates ||
+        state.locationError != null) {
+      await _initDashboard();
+      if (!_isDisposed) {
+        state = state.copyWith(isRefreshingLocation: false);
+      }
+      return;
+    }
+
+    final geoCheck = await _evaluateGeofence(state.selectedLocation);
+    if (_isDisposed) return;
+
+    state = state.copyWith(
+      isRefreshingLocation: false,
+      isInsideGeofence: geoCheck.isInside,
+      currentDistanceMeters: geoCheck.distanceMeters,
+      siteMissingCoordinates: geoCheck.missingCoords,
+      locationError: geoCheck.error,
+      clearLocationError: geoCheck.error == null,
+      isLocationServiceDisabled: geoCheck.isServiceDisabled,
+      isLocationPermissionDenied: geoCheck.isPermissionDenied,
+      isLocationPermissionPermanentlyDenied: geoCheck.isPermanentlyDenied,
+      isLocationTimeout: geoCheck.isTimeout,
+      lastLatitude: geoCheck.latitude,
+      lastLongitude: geoCheck.longitude,
+      gpsAccuracyMeters: geoCheck.accuracy,
+      isMockLocationDetected: geoCheck.isMocked,
     );
   }
 
@@ -328,7 +642,13 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
 
   /// Reloads punches, sessions, day summary, and recalculates isPunchedIn
   Future<void> refreshDashboard() async {
-    final punches = await _repository.getPunchesForDay(DateTime.now());
+    List<Punch> punches = const [];
+    try {
+      punches = await _repository.getPunchesForDay(DateTime.now());
+    } catch (_) {
+      punches = state.todayPunches;
+    }
+
     final sessions = AttendanceLogic.buildSessions(punches);
     final summary = AttendanceLogic.calculateDaySummary(
       punches,
@@ -336,8 +656,8 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
       DateTime.now(),
     );
 
-    final isPunchedIn = punches.isNotEmpty &&
-        punches.last.punchType == PunchType.punchIn;
+    final isPunchedIn =
+        punches.isNotEmpty && punches.last.punchType == PunchType.punchIn;
 
     state = state.copyWith(
       todayPunches: punches,
@@ -349,9 +669,9 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
     );
   }
 
-  /// Direct toggle punch for dashboard testing (pre-Phase 3 selfie flow)
+  /// Direct toggle punch for dashboard testing (mock mode)
   Future<void> togglePunchDirect() async {
-    if (!state.isInsideGeofence) return;
+    if (state.isAttendanceBlocked) return;
 
     final newType = state.isPunchedIn ? PunchType.punchOut : PunchType.punchIn;
     final position = await _repository.getCurrentPosition();

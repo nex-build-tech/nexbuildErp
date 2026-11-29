@@ -12,6 +12,8 @@ class WorkLocation {
     required this.longitude,
     required this.radiusMeters,
     this.isPrimary = false,
+    this.code,
+    this.hasCoordinates = true,
   });
 
   final String id;
@@ -21,6 +23,8 @@ class WorkLocation {
   final double longitude;
   final double radiusMeters;
   final bool isPrimary;
+  final String? code;
+  final bool hasCoordinates;
 
   String get typeLabel => locationType == LocationType.site
       ? 'Construction site'
@@ -34,6 +38,8 @@ class WorkLocation {
     double? longitude,
     double? radiusMeters,
     bool? isPrimary,
+    String? code,
+    bool? hasCoordinates,
   }) {
     return WorkLocation(
       id: id ?? this.id,
@@ -43,6 +49,8 @@ class WorkLocation {
       longitude: longitude ?? this.longitude,
       radiusMeters: radiusMeters ?? this.radiusMeters,
       isPrimary: isPrimary ?? this.isPrimary,
+      code: code ?? this.code,
+      hasCoordinates: hasCoordinates ?? this.hasCoordinates,
     );
   }
 }

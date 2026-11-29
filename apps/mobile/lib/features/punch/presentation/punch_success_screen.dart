@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,7 @@ import '../../../core/widgets/info_card.dart';
 import '../../../core/widgets/key_value_row.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../data/models/punch.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../home/providers/home_dashboard_provider.dart';
 import '../providers/punch_provider.dart';
 
@@ -50,6 +52,7 @@ class _PunchSuccessScreenState extends ConsumerState<PunchSuccessScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final authState = ref.watch(authProvider);
     final homeState = ref.watch(homeDashboardProvider);
     final punchState = ref.watch(punchProvider);
 
@@ -57,6 +60,10 @@ class _PunchSuccessScreenState extends ConsumerState<PunchSuccessScreen> {
     final location = punchState.lastLocation ?? homeState.selectedLocation;
     final distance =
         punchState.lastDistanceMeters ?? homeState.currentDistanceMeters;
+    final isLivePunch = authState.isLiveErpSession ||
+        kReleaseMode ||
+        (punch?.selfiePath?.startsWith('/api/') ?? false) ||
+        (punch?.selfiePath?.startsWith('data:image/') ?? false);
 
     final isPunchIn = punch?.punchType != PunchType.punchOut;
     final punchTime = punch?.timestamp ?? DateTime.now();
@@ -189,22 +196,28 @@ class _PunchSuccessScreenState extends ConsumerState<PunchSuccessScreen> {
                         label: 'Location',
                         value: location.name,
                       ),
-                      const KeyValueRow(
+                      KeyValueRow(
                         label: 'GPS',
-                        value: '18.5204° N, 73.8567° E (accuracy ±8m)',
+                        value: isLivePunch && punch != null
+                            ? '${punch.latitude.toStringAsFixed(6)}, ${punch.longitude.toStringAsFixed(6)}'
+                            : '18.5204° N, 73.8567° E (accuracy ±8m)',
                       ),
                       KeyValueRow(
                         label: 'Geofence',
                         value:
                             '$distance m from centre (Allowed: ${location.radiusMeters.round()} m)',
                       ),
-                      const KeyValueRow(
+                      KeyValueRow(
                         label: 'Verification',
-                        value: 'Face verified (confidence 98.4%)',
+                        value: isLivePunch
+                            ? 'Watermarked photo & GPS verified'
+                            : 'Face verified (confidence 98.4%)',
                       ),
-                      const KeyValueRow(
+                      KeyValueRow(
                         label: 'Device',
-                        value: 'Samsung Galaxy M34 · Android 14',
+                        value: isLivePunch
+                            ? 'Android Camera & GPS'
+                            : 'Samsung Galaxy M34 · Android 14',
                         showDivider: false,
                       ),
                     ],

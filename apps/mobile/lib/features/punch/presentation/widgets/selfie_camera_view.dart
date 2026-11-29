@@ -7,10 +7,12 @@ import 'face_oval_guide_painter.dart';
 class SelfieCameraView extends StatefulWidget {
   const SelfieCameraView({
     required this.cameraService,
+    this.isLiveMode = false,
     super.key,
   });
 
   final CameraService cameraService;
+  final bool isLiveMode;
 
   @override
   State<SelfieCameraView> createState() => _SelfieCameraViewState();
@@ -123,7 +125,9 @@ class _SelfieCameraViewState extends State<SelfieCameraView> {
                     ),
                     const SizedBox(width: AppSpacing.xs),
                     Text(
-                      "Blink once to confirm it's live",
+                      widget.isLiveMode
+                          ? 'Real Camera · GPS & Kings Watermark'
+                          : "Blink once to confirm it's live",
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: AppColors.onSecondary,
                         fontWeight: FontWeight.w800,

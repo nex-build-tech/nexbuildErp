@@ -40,11 +40,11 @@ class ProfileState {
 }
 
 class ProfileNotifier extends Notifier<ProfileState> {
-  late final AttendanceRepository _repository;
+  AttendanceRepository get _repository => ref.read(attendanceRepositoryProvider);
 
   @override
   ProfileState build() {
-    _repository = ref.watch(attendanceRepositoryProvider);
+    ref.watch(attendanceRepositoryProvider);
 
     const dummyEmp = Employee(
       id: 'emp_0142',
