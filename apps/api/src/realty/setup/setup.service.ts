@@ -18,12 +18,19 @@ import {
   reSchemes,
   reSchemeStages,
   reSalesDropdownMasters,
+  reLetterTemplates,
   sites,
   companies,
 } from '../../database/schema';
-import { eq, ne, and, asc, desc, sql, isNull } from 'drizzle-orm';
+import { eq, ne, and, asc, desc, sql, isNull, or } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { validateSchemeStages, SchemeStageInput } from './scheme-validation.util';
+import {
+  LETTER_TEMPLATE_TYPES,
+  LETTER_MERGE_FIELDS,
+  DEFAULT_LETTER_TEMPLATES,
+  LetterTemplateType,
+} from './letter-templates.constants';
 
 @Injectable()
 export class SetupService implements OnModuleInit {
@@ -130,6 +137,28 @@ export class SetupService implements OnModuleInit {
             MODIFY COLUMN logo_url MEDIUMTEXT NULL,
             MODIFY COLUMN icon_url MEDIUMTEXT NULL,
             MODIFY COLUMN favicon_url MEDIUMTEXT NULL;
+        `);
+      } catch {}
+
+      // Ensure extended columns exist on re_letter_templates
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN site_id BIGINT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN subject VARCHAR(255) NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0;
         `);
       } catch {}
     } catch (err) {
@@ -1705,5 +1734,253 @@ export class SetupService implements OnModuleInit {
       .where(and(eq(companies.tenantId, tenantId), eq(companies.id, id)));
 
     return { message: 'Company deleted successfully' };
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // 12. LETTER TEMPLATES
+  // ═════════════════════════════════════════════════════════════════════════
+
+  getLetterMergeFields() {
+    return LETTER_MERGE_FIELDS;
+  }
+
+  async getLetterTemplates(
+    tenantId: number,
+    filters?: {
+      type?: string | undefined;
+      siteId?: number | undefined;
+      includeInactive?: boolean | undefined;
+    },
+  ) {
+    const conditions = [
+      eq(reLetterTemplates.tenantId, tenantId),
+      isNull(reLetterTemplates.deletedAt),
+    ];
+
+    if (filters?.type && filters.type !== 'all') {
+      conditions.push(eq(reLetterTemplates.type, filters.type as LetterTemplateType));
+    }
+
+    if (filters?.siteId) {
+      conditions.push(
+        or(eq(reLetterTemplates.siteId, filters.siteId), isNull(reLetterTemplates.siteId))!,
+      );
+    }
+
+    if (!filters?.includeInactive) {
+      conditions.push(eq(reLetterTemplates.active, true));
+    }
+
+    const rows = await this.dbService.db
+      .select({
+        id: reLetterTemplates.id,
+        uuid: reLetterTemplates.uuid,
+        tenantId: reLetterTemplates.tenantId,
+        siteId: reLetterTemplates.siteId,
+        siteName: sites.name,
+        type: reLetterTemplates.type,
+        name: reLetterTemplates.name,
+        subject: reLetterTemplates.subject,
+        bodyHtml: reLetterTemplates.bodyHtml,
+        active: reLetterTemplates.active,
+        isDefault: reLetterTemplates.isDefault,
+        createdBy: reLetterTemplates.createdBy,
+        createdAt: reLetterTemplates.createdAt,
+        updatedAt: reLetterTemplates.updatedAt,
+      })
+      .from(reLetterTemplates)
+      .leftJoin(sites, eq(reLetterTemplates.siteId, sites.id))
+      .where(and(...conditions))
+      .orderBy(asc(reLetterTemplates.type), desc(reLetterTemplates.isDefault), asc(reLetterTemplates.id));
+
+    return rows;
+  }
+
+  async getLetterTemplateById(tenantId: number, id: number) {
+    const [tpl] = await this.dbService.db
+      .select()
+      .from(reLetterTemplates)
+      .where(
+        and(
+          eq(reLetterTemplates.tenantId, tenantId),
+          eq(reLetterTemplates.id, id),
+          isNull(reLetterTemplates.deletedAt),
+        ),
+      );
+    if (!tpl) throw new NotFoundException('Letter template not found');
+    return tpl;
+  }
+
+  async createLetterTemplate(
+    tenantId: number,
+    data: {
+      type: string;
+      name: string;
+      subject?: string | null;
+      bodyHtml?: string | null;
+      siteId?: number | null;
+      active?: boolean;
+      isDefault?: boolean;
+    },
+    userId?: number,
+  ) {
+    if (!data.name?.trim()) {
+      throw new BadRequestException('Template name is required');
+    }
+    if (!LETTER_TEMPLATE_TYPES.includes(data.type as LetterTemplateType)) {
+      throw new BadRequestException(`Invalid template type: ${data.type}`);
+    }
+
+    const isDefault = Boolean(data.isDefault);
+    if (isDefault) {
+      await this.dbService.db
+        .update(reLetterTemplates)
+        .set({ isDefault: false })
+        .where(
+          and(
+            eq(reLetterTemplates.tenantId, tenantId),
+            eq(reLetterTemplates.type, data.type as LetterTemplateType),
+            isNull(reLetterTemplates.deletedAt),
+          ),
+        );
+    }
+
+    const [result] = await this.dbService.db.insert(reLetterTemplates).values({
+      uuid: uuidv4(),
+      tenantId,
+      siteId: data.siteId ? Number(data.siteId) : null,
+      type: data.type as LetterTemplateType,
+      name: data.name.trim(),
+      subject: data.subject?.trim() || null,
+      bodyHtml: data.bodyHtml || '',
+      active: data.active !== undefined ? Boolean(data.active) : true,
+      isDefault,
+      createdBy: userId || null,
+    });
+
+    return this.getLetterTemplateById(tenantId, result.insertId);
+  }
+
+  async updateLetterTemplate(
+    tenantId: number,
+    id: number,
+    data: {
+      type?: string;
+      name?: string;
+      subject?: string | null;
+      bodyHtml?: string | null;
+      siteId?: number | null;
+      active?: boolean;
+      isDefault?: boolean;
+    },
+  ) {
+    const existing = await this.getLetterTemplateById(tenantId, id);
+
+    const targetType = (data.type || existing.type) as LetterTemplateType;
+    if (data.type && !LETTER_TEMPLATE_TYPES.includes(targetType)) {
+      throw new BadRequestException(`Invalid template type: ${data.type}`);
+    }
+
+    if (data.isDefault === true) {
+      await this.dbService.db
+        .update(reLetterTemplates)
+        .set({ isDefault: false })
+        .where(
+          and(
+            eq(reLetterTemplates.tenantId, tenantId),
+            eq(reLetterTemplates.type, targetType),
+            ne(reLetterTemplates.id, id),
+            isNull(reLetterTemplates.deletedAt),
+          ),
+        );
+    }
+
+    const updateValues: Record<string, any> = {};
+    if (data.type !== undefined) updateValues.type = targetType;
+    if (data.name !== undefined) {
+      if (!data.name.trim()) throw new BadRequestException('Template name cannot be empty');
+      updateValues.name = data.name.trim();
+    }
+    if (data.subject !== undefined) updateValues.subject = data.subject?.trim() || null;
+    if (data.bodyHtml !== undefined) updateValues.bodyHtml = data.bodyHtml;
+    if (data.siteId !== undefined) updateValues.siteId = data.siteId ? Number(data.siteId) : null;
+    if (data.active !== undefined) updateValues.active = Boolean(data.active);
+    if (data.isDefault !== undefined) updateValues.isDefault = Boolean(data.isDefault);
+
+    if (Object.keys(updateValues).length > 0) {
+      await this.dbService.db
+        .update(reLetterTemplates)
+        .set(updateValues)
+        .where(and(eq(reLetterTemplates.tenantId, tenantId), eq(reLetterTemplates.id, id)));
+    }
+
+    return this.getLetterTemplateById(tenantId, id);
+  }
+
+  async duplicateLetterTemplate(tenantId: number, id: number, userId?: number) {
+    const existing = await this.getLetterTemplateById(tenantId, id);
+    return this.createLetterTemplate(
+      tenantId,
+      {
+        type: existing.type,
+        name: `${existing.name} (Copy)`,
+        subject: existing.subject,
+        bodyHtml: existing.bodyHtml,
+        siteId: existing.siteId,
+        active: existing.active,
+        isDefault: false,
+      },
+      userId,
+    );
+  }
+
+  async seedDefaultLetterTemplates(tenantId: number, userId?: number) {
+    const existing = await this.dbService.db
+      .select({ type: reLetterTemplates.type })
+      .from(reLetterTemplates)
+      .where(and(eq(reLetterTemplates.tenantId, tenantId), isNull(reLetterTemplates.deletedAt)));
+
+    const existingTypes = new Set(existing.map((e) => e.type));
+    const toInsert = DEFAULT_LETTER_TEMPLATES.filter((t) => !existingTypes.has(t.type));
+
+    let seededCount = 0;
+    for (const tpl of toInsert) {
+      await this.dbService.db.insert(reLetterTemplates).values({
+        uuid: uuidv4(),
+        tenantId,
+        siteId: null,
+        type: tpl.type,
+        name: tpl.name,
+        subject: tpl.subject,
+        bodyHtml: tpl.bodyHtml,
+        active: true,
+        isDefault: tpl.isDefault,
+        createdBy: userId || null,
+      });
+      seededCount++;
+    }
+
+    return {
+      seeded: seededCount,
+      skipped: DEFAULT_LETTER_TEMPLATES.length - seededCount,
+      message:
+        seededCount > 0
+          ? `Seeded ${seededCount} standard RERA letter template(s).`
+          : 'All standard letter template categories already exist.',
+    };
+  }
+
+  async deleteLetterTemplate(tenantId: number, id: number) {
+    await this.getLetterTemplateById(tenantId, id);
+    await this.dbService.db
+      .update(reLetterTemplates)
+      .set({
+        deletedAt: new Date(),
+        active: false,
+        isDefault: false,
+      })
+      .where(and(eq(reLetterTemplates.tenantId, tenantId), eq(reLetterTemplates.id, id)));
+
+    return { message: 'Letter template deleted successfully' };
   }
 }

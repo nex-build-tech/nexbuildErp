@@ -3,7 +3,7 @@ import { Navigate, useLocation, useOutlet } from "react-router";
 
 // Local Imports
 import { useAuthContext } from "@/app/contexts/auth/context";
-import { GHOST_ENTRY_PATH, REDIRECT_URL_KEY } from "@/constants/app";
+import { GHOST_ENTRY_PATH, HOME_PATH, REDIRECT_URL_KEY } from "@/constants/app";
 
 // ----------------------------------------------------------------------
 
@@ -32,7 +32,7 @@ export default function AuthGuard() {
   }
 
   if (user && user.profileCompleted !== false && location.pathname === "/profile-setup") {
-    return <Navigate to="/" replace />;
+    return <Navigate to={HOME_PATH} replace />;
   }
 
   return <>{outlet}</>;

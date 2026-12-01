@@ -11,6 +11,7 @@ import { RealtyPricingService } from '../common/pricing.service';
 import { RealtyLedgerService, StageDue } from '../common/ledger.service';
 import { RealtyInterestService } from '../common/interest.service';
 import { encryptAadhaar, decryptAadhaar, maskAadhaar } from '../common/encryption.util';
+import { resolveLetterMergeFields } from '../setup/letter-templates.constants';
 import { randomUUID } from 'crypto';
 
 export interface CompleteStageDto {
@@ -63,7 +64,9 @@ export interface TransferBookingDto {
 
 export interface IssueLetterDto {
   bookingId: number;
+  templateId?: number | undefined;
   templateType: 'demand' | 'allotment' | 'welcome' | 'agreement_intimation' | 'possession' | 'noc' | 'reminder' | 'interest' | 'cancellation' | 'other';
+  channel?: string | undefined;
   customSubject?: string | undefined;
   customBody?: string | undefined;
 }
@@ -2089,54 +2092,94 @@ export class PostSalesService implements OnModuleInit {
     return this.db.db
       .select()
       .from(schema.reLetterTemplates)
-      .where(eq(schema.reLetterTemplates.tenantId, tenantId));
+      .where(
+        and(
+          eq(schema.reLetterTemplates.tenantId, tenantId),
+          eq(schema.reLetterTemplates.active, true),
+          isNull(schema.reLetterTemplates.deletedAt),
+        ),
+      )
+      .orderBy(asc(schema.reLetterTemplates.type), desc(schema.reLetterTemplates.isDefault));
   }
 
   async issueLetter(tenantId: number, _userId: number, dto: IssueLetterDto) {
     const bookingDetail = await this.getBookingCustomer360(tenantId, dto.bookingId);
     const b = bookingDetail.booking;
     const app = bookingDetail.applicants[0];
-    const unit = b?.unit;
+    const coApp = bookingDetail.applicants[1];
+    const unit = b?.unit as any;
 
     const templates = await this.getLetterTemplates(tenantId);
-    let template = templates.find((t) => t.type === dto.templateType);
+    const effectiveSiteId = b?.site?.id || unit?.siteId;
+    const template = dto.templateId
+      ? templates.find((t) => t.id === Number(dto.templateId))
+      : templates.find((t) => t.type === dto.templateType && (t.siteId === null || t.siteId === effectiveSiteId));
 
     const customerName = `${app?.firstName || 'Valued Customer'} ${app?.lastName || ''}`.trim();
+    const coApplicantName = coApp ? `${coApp.firstName || ''} ${coApp.lastName || ''}`.trim() : 'N/A';
     const unitNo = unit?.unitNo || 'N/A';
     const agreementValue = parseFloat(b?.agreementValue || '0').toLocaleString('en-IN');
-    const outstanding = bookingDetail.kpis.totalOutstanding.toLocaleString('en-IN');
+    const totalReceived = Number(bookingDetail.kpis.totalReceived || 0).toLocaleString('en-IN');
+    const outstanding = Number(bookingDetail.kpis.totalOutstanding || 0).toLocaleString('en-IN');
     const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const bookingDate = b?.bookingDate
+      ? new Date(b.bookingDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : today;
 
-    let subject = dto.customSubject || `Letter from Kings Heights: ${dto.templateType.toUpperCase()}`;
+    const mergeValues: Record<string, string> = {
+      customer_name: customerName,
+      co_applicant_name: coApplicantName,
+      customer_email: app?.email || '',
+      customer_mobile: app?.mobile || '',
+      customer_address: app?.correspondenceAddress || app?.permanentAddress || '',
+      project_name: (b as any)?.site?.name || 'Kings Heights',
+      wing_name: unit?.wing?.name || 'Tower A',
+      floor_no: String(unit?.floorNo || ''),
+      unit_no: unitNo,
+      unit_type: unit?.unitType?.name || '',
+      carpet_area: unit?.carpetArea ? `${unit.carpetArea} sq.ft.` : '',
+      rera_reg_no: 'P51800045678',
+      booking_no: b?.bookingNo || '',
+      booking_date: bookingDate,
+      agreement_value: agreementValue,
+      total_received: totalReceived,
+      outstanding_amount: outstanding,
+      stage_name: 'Milestone Installment',
+      due_date: today,
+      bank_name: 'Lending Bank',
+      company_name: 'Kings Builders & Developers',
+      date: today,
+      letter_no: 'PENDING',
+    };
+
+    let subject =
+      dto.customSubject ||
+      template?.subject ||
+      `Letter from ${mergeValues.project_name}: ${dto.templateType.toUpperCase()}`;
     let body = dto.customBody || template?.bodyHtml || '';
 
     // If template was not seeded yet, fallback to high-quality template
     if (!body) {
       if (dto.templateType === 'demand') {
-        subject = `Demand Intimation for Unit ${unitNo} - Kings Heights`;
-        body = `Dear ${customerName},<br><br>This is to intimate you that the milestone construction for your unit <strong>${unitNo}</strong> has been achieved. Please find the demand for ₹${outstanding} due within 15 days.<br><br>Thank you,<br>Kings Builders & Developers`;
+        subject = `Demand Intimation for Unit ${unitNo} - ${mergeValues.project_name}`;
+        body = `Dear ${customerName},<br><br>This is to intimate you that the milestone construction for your unit <strong>${unitNo}</strong> has been achieved. Please find the demand for ₹${outstanding} due within 15 days.<br><br>Thank you,<br>${mergeValues.company_name}`;
       } else if (dto.templateType === 'allotment') {
-        subject = `Allotment Letter for Apartment ${unitNo} - Kings Heights`;
-        body = `Dear ${customerName},<br><br>We take immense pleasure in issuing this Provisional Allotment Letter for Unit <strong>${unitNo}</strong> at Kings Heights with an Agreement Value of ₹${agreementValue}.<br><br>Warm Regards,<br>Kings Builders & Developers`;
+        subject = `Allotment Letter for Apartment ${unitNo} - ${mergeValues.project_name}`;
+        body = `Dear ${customerName},<br><br>We take immense pleasure in issuing this Provisional Allotment Letter for Unit <strong>${unitNo}</strong> at ${mergeValues.project_name} with an Agreement Value of ₹${agreementValue}.<br><br>Warm Regards,<br>${mergeValues.company_name}`;
       } else {
         subject = `Communication for Unit ${unitNo}`;
-        body = `Dear ${customerName},<br><br>Regarding your booking for Unit ${unitNo} at Kings Heights on ${today}. Current outstanding balance: ₹${outstanding}.<br><br>Regards,<br>Kings Builders`;
+        body = `Dear ${customerName},<br><br>Regarding your booking for Unit ${unitNo} at ${mergeValues.project_name} on ${today}. Current outstanding balance: ₹${outstanding}.<br><br>Regards,<br>${mergeValues.company_name}`;
       }
     } else {
-      // Replace merge fields
-      body = body
-        .replace(/{{customer_name}}/g, customerName)
-        .replace(/{{unit_no}}/g, unitNo)
-        .replace(/{{agreement_value}}/g, agreementValue)
-        .replace(/{{outstanding_amount}}/g, outstanding)
-        .replace(/{{date}}/g, today);
+      subject = resolveLetterMergeFields(subject, mergeValues);
+      body = resolveLetterMergeFields(body, mergeValues);
     }
 
     const [letterResult] = await this.db.db.insert(schema.reLettersIssued).values({
       tenantId,
       bookingId: dto.bookingId,
       templateId: template?.id || 1,
-      sentVia: 'email',
+      sentVia: dto.channel || 'email',
       sentAt: new Date(),
       pdfUrl: null,
     });

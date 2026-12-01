@@ -7,7 +7,14 @@ import { RouteObject } from "react-router";
  */
 const publicRoutes: RouteObject = {
   id: "public",
-  children: [],
+  children: [
+    {
+      index: true,
+      lazy: async () => ({
+        Component: (await import("@/app/pages/Landing")).default,
+      }),
+    },
+  ],
 };
 
 export { publicRoutes };

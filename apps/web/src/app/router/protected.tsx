@@ -73,7 +73,7 @@ const protectedRoutes: RouteObject = {
       Component: DynamicLayout,
       children: [
         {
-          index: true,
+          path: "dashboard",
           element: <SmartRedirect />,
         },
         {
