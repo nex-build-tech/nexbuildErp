@@ -24,7 +24,7 @@ class AuthState {
     this.hasCompletedPermissions = false,
     this.accessToken,
     this.tenantSlug = 'kings',
-    this.apiBaseUrl = 'https://dazclothess.com/api/v1',
+    this.apiBaseUrl = 'https://nexbuilderp.com/api/v1',
     this.userId,
     this.username,
     this.fullName,

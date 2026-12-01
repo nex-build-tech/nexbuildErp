@@ -748,13 +748,13 @@ void main() {
       },
     );
 
-    test('Fresh defaults use https://dazclothess.com/api/v1 and tenant kings', () {
+    test('Fresh defaults use https://nexbuilderp.com/api/v1 and tenant kings', () {
       final client = ErpApiClient();
-      expect(client.baseUrl, 'https://dazclothess.com/api/v1');
+      expect(client.baseUrl, 'https://nexbuilderp.com/api/v1');
       expect(client.tenantSlug, 'kings');
 
       const authState = AuthState();
-      expect(authState.apiBaseUrl, 'https://dazclothess.com/api/v1');
+      expect(authState.apiBaseUrl, 'https://nexbuilderp.com/api/v1');
       expect(authState.tenantSlug, 'kings');
     });
   });

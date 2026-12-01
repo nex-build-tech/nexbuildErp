@@ -21,7 +21,7 @@ class ErpApiClient {
           baseUrl ??
               const String.fromEnvironment(
                 'API_BASE_URL',
-                defaultValue: 'https://dazclothess.com/api/v1',
+                defaultValue: 'https://nexbuilderp.com/api/v1',
               ),
         ),
         _tenantSlug = tenantSlug.trim();

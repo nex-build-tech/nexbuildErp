@@ -315,7 +315,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: _serverUrlController,
                     decoration: const InputDecoration(
                       labelText: 'API Base URL',
-                      hintText: 'https://dazclothess.com/api/v1',
+                      hintText: 'https://nexbuilderp.com/api/v1',
                       border: OutlineInputBorder(
                         borderRadius: AppSpacing.borderRadiusInput,
                       ),
