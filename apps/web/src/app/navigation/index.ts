@@ -31,6 +31,47 @@ export {
   trushiftAttendance,
 };
 
+/**
+ * Executive Overview for Boss / Directors
+ * Crisp, read-only analytics, cashflow, and inventory overview without operational data entry clutter.
+ */
+export const bossOverview: NavigationTree = {
+  id: "bossOverview",
+  type: "root",
+  title: "EXECUTIVE OVERVIEW",
+  icon: "bossOverview",
+  childs: [
+    {
+      id: "bossOverview.sales",
+      path: "/realty/dashboard",
+      type: "item",
+      title: "Pre-Sales & Pipeline Overview",
+      icon: "realtySales.dashboard",
+    },
+    {
+      id: "bossOverview.postSales",
+      path: "/realty/post-sales",
+      type: "item",
+      title: "Post-Sales & Cashflow Overview",
+      icon: "realtyPostSales.dashboard",
+    },
+    {
+      id: "bossOverview.inventory",
+      path: "/realty/inventory",
+      type: "item",
+      title: "Live Inventory & Elevation Grid",
+      icon: "realtySales.inventory",
+    },
+    {
+      id: "bossOverview.reports",
+      path: "/realty/reports",
+      type: "item",
+      title: "Financial & MIS Reports",
+      icon: "realtyPostSales.reports",
+    },
+  ],
+};
+
 export const navigation: NavigationTree[] = [
   dashboards,
   masters,
@@ -40,7 +81,6 @@ export const navigation: NavigationTree[] = [
   siteOperations,
   realtySales,
   realtyPostSales,
-  cpPortal,
   realtySetup,
   trushiftAttendance,
   realtyComingSoon,
@@ -72,18 +112,11 @@ export function isSalesRole(role?: string | { code?: string } | null): boolean {
 
 /**
  * Helper to check whether Channel Partner Portal is enabled for the tenant
+ * (Currently hidden from menu for all roles)
  */
 export function isCpPortalEnabled(
-  tenantModules?: Array<{ moduleCode: string; enabled: boolean }> | string[] | null
+  _tenantModules?: Array<{ moduleCode: string; enabled: boolean }> | string[] | null
 ): boolean {
-  if (!tenantModules) return false;
-  if (Array.isArray(tenantModules)) {
-    const match = tenantModules.find((m: any) =>
-      (typeof m === "string" ? m : m?.moduleCode) === "REALTY_CP_PORTAL"
-    );
-    if (!match) return false;
-    return typeof match === "string" ? true : Boolean(match.enabled);
-  }
   return false;
 }
 
@@ -108,91 +141,106 @@ export function isAttendanceEnabled(
 /**
  * Returns role-tailored navigation segments.
  * For sales roles, returns strictly sales-related modules.
- * Partner Portal is configurable: only shown if REALTY_CP_PORTAL module is enabled for the tenant.
  * Trushift Attendance is configurable: shown for Admin when ATTENDANCE module is enabled.
+ * Channel Partner Portal is hidden from all roles.
  */
 export function getNavigationForRole(
   role?: string | { code?: string } | null,
-  tenantModules?: Array<{ moduleCode: string; enabled: boolean }> | string[] | null
+  _tenantModules?: Array<{ moduleCode: string; enabled: boolean }> | string[] | null
 ): NavigationTree[] {
   const code = getRoleCode(role);
-  const showCpPortal = isCpPortalEnabled(tenantModules);
-  const showAttendance = isAttendanceEnabled(tenantModules);
 
-  // Platform Super Admin
+  // 1. Platform Super Admin (Full SaaS + Realty Setup + Sales Masters)
   if (code === "super_admin") {
+    const superAdminRealtySetup: NavigationTree = {
+      ...realtySetup,
+      childs: [
+        ...(realtySetup.childs || []),
+        {
+          id: "realtySetup.masters",
+          path: "/realty/setup/masters",
+          type: "item" as const,
+          title: "Sales Dropdown Masters",
+          transKey: "nav.realtySetup.masters",
+          icon: "realtySetup.masters",
+        },
+      ],
+    };
+
     return [
       superAdmin,
-      ...(showAttendance ? [trushiftAttendance] : []),
-      ...navigation.filter((item) => {
-        if (item.id === "cpPortal") return showCpPortal;
-        if (item.id === "trushiftAttendance") return showAttendance;
-        return true;
-      }),
+      trushiftAttendance,
+      realtySales,
+      realtyPostSales,
+      superAdminRealtySetup,
     ];
   }
 
-  // Tenant Admin: Full Realty, Sales, Setup, and Trushift Attendance (if enabled)
-  if (code === "admin") {
+  // 2. Boss / Director / Owner: "Boss. Only overview.. will not do anything.. quick overview.."
+  if (code === "boss" || code === "owner" || code === "director") {
+    return [bossOverview];
+  }
+
+  // 3. Tenant Admin: "admin pre, post sales, setup.. trushift attendance."
+  if (code === "admin" || code === "administrator") {
     return [
       realtySales,
-      ...(showCpPortal ? [cpPortal] : []),
       realtyPostSales,
       realtySetup,
-      ...(showAttendance ? [trushiftAttendance] : []),
+      trushiftAttendance,
     ];
   }
 
-  // Head of Sales: Sales execution, CP Desk, Project/Pricing setup, and Sales Masters
+  // 4. Sales Head: "for sales head..show pre sales, post sales.."
   if (code === "sales_head") {
     return [
       realtySales,
-      ...(showCpPortal ? [cpPortal] : []),
-      realtySetup,
+      realtyPostSales,
     ];
   }
 
-  // Direct Sales Closers & Pre-Sales Executives: Strictly sales related modules
-  if (isSalesRole(code)) {
+  // 5. Sales Executive & Pre-Sales: "sales execetive will have access.. pre and post sales.."
+  if (
+    code === "sales_exec" ||
+    code === "sales_executive" ||
+    code === "presales" ||
+    code === "sales" ||
+    isSalesRole(code)
+  ) {
     return [
       realtySales,
-      ...(showCpPortal ? [cpPortal] : []),
+      realtyPostSales,
     ];
   }
 
-  // Channel Partner Portal
+  // 6. Channel Partner Portal (hidden from menu)
   if (code === "channel_partner" || code.includes("partner")) {
-    return showCpPortal ? [cpPortal] : [];
+    return [];
   }
 
-  // CRM & Post-Sales
+  // 7. CRM / Collections Specialist
   if (code.includes("crm") || code.includes("collection")) {
     return [realtyPostSales];
   }
 
-  // Site Operations & Construction
+  // 8. Site Operations & Construction
   if (code === "site_engineer" || code === "site") {
     return [siteOperations, inventory, contractors];
   }
 
-  // Procurement & Stores
+  // 9. Procurement & Stores
   if (code === "procurement_mgr" || code === "purchase") {
     return [procurement, inventory, masters];
   }
 
-  // Contractors & Billing
+  // 10. Contractors & Billing
   if (code === "contractor_lead" || code === "contractor") {
     return [contractors, siteOperations];
   }
 
-  // Default: Full ERP navigation (Executive, Owner, Admin)
-  return navigation.filter((item) => {
-    if (item.id === "cpPortal") {
-      return showCpPortal;
-    }
-    if (item.id === "trushiftAttendance") {
-      return showAttendance;
-    }
-    return true;
-  });
+  // Default: Fallback to Pre-Sales and Post-Sales
+  return [
+    realtySales,
+    realtyPostSales,
+  ];
 }

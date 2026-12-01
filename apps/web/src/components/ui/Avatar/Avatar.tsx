@@ -93,7 +93,7 @@ export const AvatarInner = forwardRef(
     return (
       <Component
         className={clsx(
-          "avatar relative inline-flex shrink-0",
+          "avatar rounded-full relative inline-flex shrink-0",
           className,
           classNames?.root,
         )}

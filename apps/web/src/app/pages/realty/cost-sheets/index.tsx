@@ -16,6 +16,17 @@ import {
   ExclamationCircleIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSelect, FormInput, FormActions } from "../_shared/FormModal";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import {
+  printHtmlDocument,
+  getActiveCompanyLogo,
+  getActiveCompanyName,
+  KINGS_EMBLEM_SVG,
+} from "../_shared/realtyPrintUtils";
 
 interface CostSheetItem {
   id: number;
@@ -99,6 +110,20 @@ export default function RealtyCostSheetsPage() {
   const [schemeOptions, setSchemeOptions] = useState<SchemeOption[]>([]);
   const [parkingOptions, setParkingOptions] = useState<ParkingOption[]>([]);
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+    loading: filterLoading,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
   // Generator Form
   const [formUnitId, setFormUnitId] = useState<number | "">("");
   const [formSchemeId, setFormSchemeId] = useState<number | "">("");
@@ -109,8 +134,11 @@ export default function RealtyCostSheetsPage() {
 
   useEffect(() => {
     fetchCostSheets();
-    loadGeneratorOptions();
-  }, []);
+    const sId = selectedSiteId || filteredSites[0]?.id;
+    if (sId) {
+      loadGeneratorOptions(sId);
+    }
+  }, [selectedSiteId, selectedCompanyId, filterLoading]);
 
   // When form parameters change, recalculate live preview
   useEffect(() => {
@@ -124,7 +152,13 @@ export default function RealtyCostSheetsPage() {
   const fetchCostSheets = async () => {
     try {
       setLoading(true);
-      const res = await axios.get("/realty/inventory/cost-sheets?siteId=1");
+      const params: any = {};
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
+      const res = await axios.get("/realty/inventory/cost-sheets", { params });
       setCostSheets(res.data?.data || res.data || []);
     } catch (err) {
       console.error("Failed to load cost sheets", err);
@@ -133,12 +167,14 @@ export default function RealtyCostSheetsPage() {
     }
   };
 
-  const loadGeneratorOptions = async () => {
+  const loadGeneratorOptions = async (siteIdToLoad?: number | null) => {
+    const sId = siteIdToLoad !== undefined ? siteIdToLoad : selectedSiteId;
+    if (!sId) return;
     try {
       const [uRes, scRes, pkRes] = await Promise.all([
-        axios.get("/realty/setup/units?siteId=1"),
-        axios.get("/realty/setup/schemes?siteId=1"),
-        axios.get("/realty/setup/parking-slots?siteId=1"),
+        axios.get(`/realty/setup/units?siteId=${sId}`),
+        axios.get(`/realty/setup/schemes?siteId=${sId}`),
+        axios.get(`/realty/setup/parking-slots?siteId=${sId}`),
       ]);
 
       const units = uRes.data?.data || uRes.data || [];
@@ -161,7 +197,7 @@ export default function RealtyCostSheetsPage() {
     setCalculating(true);
     try {
       const res = await axios.post("/realty/inventory/cost-sheets/calculate", {
-        siteId: 1,
+        siteId: selectedSiteId || 1,
         unitId: Number(formUnitId),
         schemeId: formSchemeId ? Number(formSchemeId) : undefined,
         parkingSlotId: formParkingId ? Number(formParkingId) : undefined,
@@ -183,7 +219,7 @@ export default function RealtyCostSheetsPage() {
     setSaving(true);
     try {
       const res = await axios.post("/realty/inventory/cost-sheets", {
-        siteId: 1,
+        siteId: selectedSiteId || 1,
         unitId: Number(formUnitId),
         schemeId: formSchemeId ? Number(formSchemeId) : undefined,
         parkingSlotId: formParkingId ? Number(formParkingId) : undefined,
@@ -353,27 +389,42 @@ export default function RealtyCostSheetsPage() {
     return true;
   });
 
+  const costSheetsPagination = usePagination(filteredSheets, 10);
+
   return (
     <Page title="Cost Sheets & Quotations">
       <div className="space-y-6 pb-16">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-5 dark:border-dark-700">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b pb-4 dark:border-dark-700">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Cost Sheets &amp; Quotations</span>
+            </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-dark-100 flex items-center gap-2.5">
               <CurrencyRupeeIcon className="size-7 text-primary-600" />
               Cost Sheets &amp; Quotations
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              RERA-compliant pricing, statutory taxes, milestone payment schedules, and discount approval workflow.
-            </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
             <Button
               color="primary"
               onClick={() => {
-                if (unitOptions.length === 0) {
-                  loadGeneratorOptions();
+                if (unitOptions.length === 0 && selectedSiteId) {
+                  loadGeneratorOptions(selectedSiteId);
                 }
                 if (!formUnitId && unitOptions.length > 0) {
                   setFormUnitId(unitOptions[0].id);
@@ -432,94 +483,103 @@ export default function RealtyCostSheetsPage() {
               No cost sheets found. Click "Generate Cost Sheet" above to create one.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
-                  <tr>
-                    <th className="py-2.5 px-3">#</th>
-                    <th className="py-2.5 px-3">Unit</th>
-                    <th className="py-2.5 px-3">Prospect Lead</th>
-                    <th className="py-2.5 px-3">Payment Scheme</th>
-                    <th className="py-2.5 px-3">Agreement Value</th>
-                    <th className="py-2.5 px-3">Discount</th>
-                    <th className="py-2.5 px-3">Grand Total (Incl GST)</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
-                  {filteredSheets.map((cs) => {
-                    const totals = cs.totals || {};
-                    return (
-                      <tr key={cs.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
-                        <td className="py-2.5 px-3 font-mono text-slate-400">#{cs.id}</td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-primary-600">{cs.unitNo}</td>
-                        <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-dark-200">
-                          {cs.leadName || <span className="text-slate-400">Walk-in Client</span>}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-600 dark:text-dark-300">
-                          {cs.schemeName || "Standard CLP"}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-slate-800 dark:text-dark-100">
-                          ₹{(totals.netAgreementValue || 0).toLocaleString("en-IN")}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono">
-                          {parseFloat(cs.discountPct) > 0 ? (
-                            <span className="text-amber-600 font-bold">
-                              {parseFloat(cs.discountPct).toFixed(2)}% (₹{(totals.discountAmt || 0).toLocaleString("en-IN")})
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">None</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-                          ₹{(totals.grandTotalInclGst || 0).toLocaleString("en-IN")}
-                        </td>
-                        <td className="py-2.5 px-3">{renderStatusWithTooltip(cs)}</td>
-                        <td className="py-2.5 px-3 text-right space-x-1.5">
-                          <Button
-                            variant="outlined"
-                            onClick={() => handleOpenPrintModal(cs.id)}
-                            className="text-[11px] py-1 px-2.5"
-                          >
-                            <PrinterIcon className="size-3.5 mr-1" /> View / Print
-                          </Button>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">#</th>
+                      <th className="py-2.5 px-3">Unit</th>
+                      <th className="py-2.5 px-3">Prospect Lead</th>
+                      <th className="py-2.5 px-3">Payment Scheme</th>
+                      <th className="py-2.5 px-3">Agreement Value</th>
+                      <th className="py-2.5 px-3">Discount</th>
+                      <th className="py-2.5 px-3">Grand Total (Incl GST)</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
+                    {costSheetsPagination.paginatedItems.map((cs) => {
+                      const totals = cs.totals || {};
+                      return (
+                        <tr key={cs.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
+                          <td className="py-2.5 px-3 font-mono text-slate-400">#{cs.id}</td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-primary-600">{cs.unitNo}</td>
+                          <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-dark-200">
+                            {cs.leadName || <span className="text-slate-400">Walk-in Client</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 dark:text-dark-300">
+                            {cs.schemeName || "Standard CLP"}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-slate-800 dark:text-dark-100">
+                            ₹{(totals.netAgreementValue || 0).toLocaleString("en-IN")}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono">
+                            {parseFloat(cs.discountPct) > 0 ? (
+                              <span className="text-amber-600 font-bold">
+                                {parseFloat(cs.discountPct).toFixed(2)}% (₹{(totals.discountAmt || 0).toLocaleString("en-IN")})
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">None</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
+                            ₹{(totals.grandTotalInclGst || 0).toLocaleString("en-IN")}
+                          </td>
+                          <td className="py-2.5 px-3">{renderStatusWithTooltip(cs)}</td>
+                          <td className="py-2.5 px-3 text-right space-x-1.5">
+                            <Button
+                              variant="outlined"
+                              onClick={() => handleOpenPrintModal(cs.id)}
+                              className="text-[11px] py-1 px-2.5"
+                            >
+                              <PrinterIcon className="size-3.5 mr-1" /> View / Print
+                            </Button>
 
-                          {isSalesHead && cs.status === "pending_approval" && (
-                            <>
-                              <Button
-                                color="success"
-                                onClick={() => {
-                                  setApprovingCs(cs);
-                                  setApprovalRemarks("");
-                                  setApprovalError("");
-                                }}
-                                className="text-[11px] py-1 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white"
-                                title="Approve Discount (Sales Head only)"
-                              >
-                                Approve
-                              </Button>
-                              <Button
-                                color="error"
-                                onClick={() => {
-                                  setRejectingCs(cs);
-                                  setRejectRemarks("");
-                                  setRejectError("");
-                                }}
-                                className="text-[11px] py-1 px-2.5 border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                title="Reject Discount (Sales Head only)"
-                              >
-                                Reject
-                              </Button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            {isSalesHead && cs.status === "pending_approval" && (
+                              <>
+                                <Button
+                                  color="success"
+                                  onClick={() => {
+                                    setApprovingCs(cs);
+                                    setApprovalRemarks("");
+                                    setApprovalError("");
+                                  }}
+                                  className="text-[11px] py-1 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                                  title="Approve Discount (Sales Head only)"
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  color="error"
+                                  onClick={() => {
+                                    setRejectingCs(cs);
+                                    setRejectRemarks("");
+                                    setRejectError("");
+                                  }}
+                                  className="text-[11px] py-1 px-2.5 border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                  title="Reject Discount (Sales Head only)"
+                                >
+                                  Reject
+                                </Button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                currentPage={costSheetsPagination.currentPage}
+                pageSize={costSheetsPagination.pageSize}
+                totalItems={costSheetsPagination.totalItems}
+                onPageChange={costSheetsPagination.setCurrentPage}
+                onPageSizeChange={costSheetsPagination.setPageSize}
+              />
+            </>
           )}
         </Card>
 
@@ -826,10 +886,17 @@ export default function RealtyCostSheetsPage() {
                 <div className="flex items-center gap-3">
                   <Button
                     color="primary"
-                    onClick={() => window.print()}
-                    className="text-xs flex items-center gap-1.5"
+                    onClick={() => {
+                      const elem = document.getElementById("cost-sheet-print-document");
+                      if (elem) {
+                        printHtmlDocument(`Cost-Sheet-${activeSheetDetails.costSheet.id}`, elem.innerHTML);
+                      } else {
+                        window.print();
+                      }
+                    }}
+                    className="text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold"
                   >
-                    <PrinterIcon className="size-4" /> Print Quotation (A4)
+                    <PrinterIcon className="size-4" /> Print Quotation (Clean A4)
                   </Button>
                   <Button variant="outlined" onClick={() => setPrintModalOpen(false)} className="text-xs">
                     Close
@@ -841,19 +908,33 @@ export default function RealtyCostSheetsPage() {
               <div id="cost-sheet-print-document" className="p-8 space-y-6 text-slate-800 text-xs bg-white">
                 {/* Letterhead Header */}
                 <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
-                  <div>
-                    <h1 className="text-xl font-extrabold uppercase tracking-wide text-slate-900">
-                      {activeSheetDetails.tenant?.name || "Kings Builders & Developers"}
-                    </h1>
-                    <p className="text-slate-600 font-medium text-[11px] mt-0.5">
-                      Site: {activeSheetDetails.site?.name || "Kings Heights Tower A & B"}
-                    </p>
-                    <p className="text-slate-500 text-[10px] font-mono mt-0.5">
-                      MahaRERA Registration No:{" "}
-                      <span className="font-bold text-slate-800">
-                        {activeSheetDetails.projectSettings?.reraNo || "P51800028471"}
-                      </span>
-                    </p>
+                  <div className="flex items-center gap-3">
+                    {getActiveCompanyLogo() ? (
+                      <img
+                        src={getActiveCompanyLogo()!}
+                        alt={getActiveCompanyName()}
+                        className="max-h-12 max-w-[160px] object-contain shrink-0"
+                      />
+                    ) : (
+                      <div
+                        className="shrink-0"
+                        dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
+                      />
+                    )}
+                    <div>
+                      <h1 className="text-xl font-extrabold uppercase tracking-wide text-slate-900">
+                        {getActiveCompanyName()}
+                      </h1>
+                      <p className="text-slate-600 font-medium text-[11px] mt-0.5">
+                        Site: {activeSheetDetails.site?.name || "Kings Heights Tower A & B"}
+                      </p>
+                      <p className="text-slate-500 text-[10px] font-mono mt-0.5">
+                        MahaRERA Registration No:{" "}
+                        <span className="font-bold text-slate-800">
+                          {activeSheetDetails.projectSettings?.reraNo || "P51800028471"}
+                        </span>
+                      </p>
+                    </div>
                   </div>
 
                   <div className="text-right space-y-1">

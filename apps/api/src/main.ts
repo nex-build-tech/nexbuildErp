@@ -23,12 +23,12 @@ async function bootstrap(): Promise<void> {
   // ── Pino logger ────────────────────────────────────────────────────────
   app.useLogger(app.get(Logger));
 
-  // ── Security middleware ────────────────────────────────────────────────
+  // ── Security middleware & body limits ──────────────────────────────────
   app.use(helmet());
   app.use(compression());
   app.use(cookieParser());
-  app.useBodyParser('json', { limit: '8mb' });
-  app.useBodyParser('urlencoded', { extended: true, limit: '8mb' });
+  app.useBodyParser('json', { limit: '15mb' });
+  app.useBodyParser('urlencoded', { limit: '15mb', extended: true });
 
   // ── CORS ───────────────────────────────────────────────────────────────
   const config = app.get(ConfigService);

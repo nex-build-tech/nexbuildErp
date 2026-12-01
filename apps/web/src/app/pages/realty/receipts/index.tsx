@@ -19,6 +19,18 @@ import {
   PencilSquareIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import {
+  printHtmlDocument,
+  generateReceiptPrintHtml,
+  getActiveCompanyLogo,
+  getActiveCompanyName,
+  KINGS_EMBLEM_SVG,
+} from "../_shared/realtyPrintUtils";
 
 interface ReceiptItem {
   id: number;
@@ -107,10 +119,29 @@ export default function RealtyReceiptsPage() {
   // Toast
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
   const fetchReceipts = async () => {
     try {
       setLoading(true);
-      const res = await axios.get("/realty/post-sales/receipts");
+      const params: any = {};
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
+      const res = await axios.get("/realty/post-sales/receipts", { params });
       const raw = res.data?.data !== undefined ? res.data.data : res.data;
       setReceipts(Array.isArray(raw) ? raw : []);
     } catch (err: any) {
@@ -123,7 +154,13 @@ export default function RealtyReceiptsPage() {
 
   const fetchBookings = async () => {
     try {
-      const res = await axios.get("/realty/post-sales/bookings");
+      const params: any = {};
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
+      const res = await axios.get("/realty/post-sales/bookings", { params });
       const raw = res.data?.data !== undefined ? res.data.data : res.data;
       const rawList = Array.isArray(raw) ? raw : [];
       const list = rawList.map((b: any) => ({
@@ -144,7 +181,7 @@ export default function RealtyReceiptsPage() {
   useEffect(() => {
     fetchReceipts();
     fetchBookings();
-  }, []);
+  }, [selectedSiteId, selectedCompanyId]);
 
   // Workflow Step 3: Auto-trigger New Receipt if coming from Booking Approval
   useEffect(() => {
@@ -397,21 +434,36 @@ export default function RealtyReceiptsPage() {
     return true;
   });
 
+  const receiptsPagination = usePagination(filteredReceipts, 20);
+
   return (
     <Page title="Receipts & Collections Register">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Post-Sales &amp; Collections</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Receipts &amp; Collections</span>
+            </div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <BanknotesIcon className="size-7 text-primary-600" />
               Receipts &amp; Collections Register
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Manage payment vouchers, maker-checker approvals, Section 194-IA TDS, bounce handling, and Tally ERP synchronization.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
             <Button variant="outlined" onClick={handleExportReceiptsCSV} className="text-xs py-2 px-3 flex items-center gap-1.5">
               <ArrowDownTrayIcon className="size-4 text-slate-500" />
               Export Register
@@ -532,7 +584,7 @@ export default function RealtyReceiptsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredReceipts.map((r) => {
+                  receiptsPagination.pagedItems.map((r) => {
                     const gross = Number(r.amount) || 0;
                     const tds = Number(r.tdsAmount) || 0;
                     return (
@@ -644,6 +696,7 @@ export default function RealtyReceiptsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={receiptsPagination} />
         </Card>
 
         {/* MODAL 1: New Receipt */}
@@ -969,9 +1022,21 @@ export default function RealtyReceiptsPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="outlined" onClick={() => window.print()} className="text-xs py-1.5 px-3 flex items-center gap-1">
+                  <Button
+                    variant="outlined"
+                    onClick={() =>
+                      printHtmlDocument(
+                        `Receipt-${viewingReceipt.receiptNo}`,
+                        generateReceiptPrintHtml({
+                          receipt: viewingReceipt,
+                          numberToWords: numberToWordsINR,
+                        })
+                      )
+                    }
+                    className="text-xs py-1.5 px-3 flex items-center gap-1 bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold"
+                  >
                     <PrinterIcon className="size-4" />
-                    Print Both Copies
+                    Print Both Copies (Clean A4)
                   </Button>
                   <button onClick={() => setViewingReceipt(null)} className="text-slate-400 hover:text-slate-600">
                     <XMarkIcon className="size-5" />
@@ -980,18 +1045,32 @@ export default function RealtyReceiptsPage() {
               </div>
 
               {/* Render COPY 1: CUSTOMER COPY */}
-              <div className="border border-slate-300 rounded-lg p-5 mb-6 relative">
-                <div className="absolute top-3 right-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                  [ CUSTOMER COPY ]
-                </div>
-                <div className="flex justify-between items-start mb-3">
-                  <div>
-                    <h3 className="font-bold text-base text-blue-900">KINGS BUILDERS &amp; DEVELOPERS</h3>
-                    <p className="text-[11px] text-slate-500">Kings Heights Tower A &amp; B, Pune | MahaRERA: P52100012345</p>
+              <div className="border border-slate-300 rounded-lg p-5 mb-6 relative bg-white">
+                <div className="flex justify-between items-start mb-3 border-b pb-2">
+                  <div className="flex items-center gap-2.5">
+                    {getActiveCompanyLogo() ? (
+                      <img
+                        src={getActiveCompanyLogo()!}
+                        alt={getActiveCompanyName()}
+                        className="max-h-9 max-w-[130px] object-contain shrink-0"
+                      />
+                    ) : (
+                      <div
+                        className="shrink-0"
+                        dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
+                      />
+                    )}
+                    <div>
+                      <h3 className="font-extrabold text-sm text-slate-900 uppercase">{getActiveCompanyName()}</h3>
+                      <p className="text-[10px] text-slate-500">Kings Heights Tower A &amp; B, Pune | MahaRERA: P52100012345</p>
+                    </div>
                   </div>
                   <div className="text-right text-xs">
-                    <p><b>Receipt No:</b> {viewingReceipt.receiptNo}</p>
-                    <p><b>Date:</b> {new Date(viewingReceipt.receiptDate).toLocaleDateString("en-IN")}</p>
+                    <span className="inline-block bg-slate-900 text-white font-mono text-[9px] font-bold px-2 py-0.5 rounded uppercase mb-1">
+                      CUSTOMER COPY
+                    </span>
+                    <p className="font-mono"><b>Receipt No:</b> {viewingReceipt.receiptNo}</p>
+                    <p className="font-mono"><b>Date:</b> {new Date(viewingReceipt.receiptDate).toLocaleDateString("en-IN")}</p>
                   </div>
                 </div>
 
@@ -1023,17 +1102,31 @@ export default function RealtyReceiptsPage() {
 
               {/* Render COPY 2: OFFICE COPY */}
               <div className="border border-slate-300 rounded-lg p-5 bg-slate-50 relative">
-                <div className="absolute top-3 right-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                  [ OFFICE / ACCOUNTS COPY ]
-                </div>
-                <div className="flex justify-between items-start mb-3">
-                  <div>
-                    <h3 className="font-bold text-base text-blue-900">KINGS BUILDERS &amp; DEVELOPERS</h3>
-                    <p className="text-[11px] text-slate-500">Accounts &amp; Collections Section</p>
+                <div className="flex justify-between items-start mb-3 border-b pb-2">
+                  <div className="flex items-center gap-2.5">
+                    {getActiveCompanyLogo() ? (
+                      <img
+                        src={getActiveCompanyLogo()!}
+                        alt={getActiveCompanyName()}
+                        className="max-h-9 max-w-[130px] object-contain shrink-0"
+                      />
+                    ) : (
+                      <div
+                        className="shrink-0"
+                        dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
+                      />
+                    )}
+                    <div>
+                      <h3 className="font-extrabold text-sm text-slate-900 uppercase">{getActiveCompanyName()}</h3>
+                      <p className="text-[10px] text-slate-500">Accounts &amp; Collections Section</p>
+                    </div>
                   </div>
                   <div className="text-right text-xs">
-                    <p><b>Receipt No:</b> {viewingReceipt.receiptNo}</p>
-                    <p><b>Date:</b> {new Date(viewingReceipt.receiptDate).toLocaleDateString("en-IN")}</p>
+                    <span className="inline-block bg-slate-900 text-white font-mono text-[9px] font-bold px-2 py-0.5 rounded uppercase mb-1">
+                      OFFICE / ACCOUNTS COPY
+                    </span>
+                    <p className="font-mono"><b>Receipt No:</b> {viewingReceipt.receiptNo}</p>
+                    <p className="font-mono"><b>Date:</b> {new Date(viewingReceipt.receiptDate).toLocaleDateString("en-IN")}</p>
                   </div>
                 </div>
 

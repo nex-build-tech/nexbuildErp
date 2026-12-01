@@ -2,6 +2,15 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import {
+  printHtmlDocument,
+  generateLetterPrintHtml,
+  getActiveCompanyLogo,
+  getActiveCompanyName,
+  KINGS_EMBLEM_SVG,
+} from "../_shared/realtyPrintUtils";
 import {
   EnvelopeIcon,
   PlusIcon,
@@ -35,6 +44,7 @@ interface LetterItem {
 }
 
 export default function RealtyCustomerLettersPage() {
+  const siteFilter = useCompanySite();
   const [letters, setLetters] = useState<LetterItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [bookingOptions, setBookingOptions] = useState<BookingOption[]>([]);
@@ -55,7 +65,13 @@ export default function RealtyCustomerLettersPage() {
   const fetchLetters = async () => {
     try {
       setLoading(true);
-      const res = await axios.get("/realty/post-sales/letters");
+      const params: any = {};
+      if (siteFilter.selectedSiteId) {
+        params.siteId = siteFilter.selectedSiteId;
+      } else if (siteFilter.selectedCompanyId !== "all") {
+        params.companyId = siteFilter.selectedCompanyId;
+      }
+      const res = await axios.get("/realty/post-sales/letters", { params });
       const raw = res.data?.data !== undefined ? res.data.data : res.data;
       setLetters(Array.isArray(raw) ? raw : []);
     } catch (err: any) {
@@ -68,7 +84,13 @@ export default function RealtyCustomerLettersPage() {
 
   const fetchBookings = async () => {
     try {
-      const res = await axios.get("/realty/post-sales/bookings");
+      const params: any = {};
+      if (siteFilter.selectedSiteId) {
+        params.siteId = siteFilter.selectedSiteId;
+      } else if (siteFilter.selectedCompanyId !== "all") {
+        params.companyId = siteFilter.selectedCompanyId;
+      }
+      const res = await axios.get("/realty/post-sales/bookings", { params });
       const raw = res.data?.data !== undefined ? res.data.data : res.data;
       const rawList = Array.isArray(raw) ? raw : [];
       const list = rawList.map((b: any) => ({
@@ -89,7 +111,7 @@ export default function RealtyCustomerLettersPage() {
   useEffect(() => {
     fetchLetters();
     fetchBookings();
-  }, []);
+  }, [siteFilter.selectedSiteId, siteFilter.selectedCompanyId]);
 
   const handleIssueLetter = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,22 +164,29 @@ export default function RealtyCustomerLettersPage() {
   };
 
   const letterList = Array.isArray(letters) ? letters : [];
+  const lettersPagination = usePagination(letterList, 20);
 
   return (
     <Page title="Customer Communication & Letters">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <EnvelopeIcon className="size-7 text-primary-600" />
               Customer Communication &amp; Letters
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Manage statutory customer correspondence: Allotment Letters, Demand Reminders, Bank NOCs, and Possession Notices.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CompanySiteSelector
+              companies={siteFilter.companies}
+              filteredSites={siteFilter.filteredSites}
+              selectedCompanyId={siteFilter.selectedCompanyId}
+              selectedSiteId={siteFilter.selectedSiteId}
+              onCompanyChange={siteFilter.setSelectedCompanyId}
+              onSiteChange={siteFilter.setSelectedSiteId}
+              loading={siteFilter.loading}
+            />
             <Button
               variant="outlined"
               onClick={fetchLetters}
@@ -226,7 +255,7 @@ export default function RealtyCustomerLettersPage() {
                     </td>
                   </tr>
                 ) : (
-                  letterList.map((ltr) => (
+                  lettersPagination.pagedItems.map((ltr) => (
                     <tr key={ltr.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                         {ltr.letterNo || `LTR-${ltr.id}`}
@@ -263,8 +292,7 @@ export default function RealtyCustomerLettersPage() {
                           <button
                             title="Print Document"
                             onClick={() => {
-                              setViewingLetter(ltr);
-                              setTimeout(() => window.print(), 300);
+                              printHtmlDocument(`Letter-${ltr.letterNo || ltr.id}`, generateLetterPrintHtml({ letter: ltr }));
                             }}
                             className="p-1.5 text-blue-600 hover:text-blue-800 dark:hover:text-blue-400 rounded hover:bg-blue-50 dark:hover:bg-blue-950"
                           >
@@ -278,6 +306,7 @@ export default function RealtyCustomerLettersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={lettersPagination} />
         </Card>
 
         {/* MODAL 1: Issue Letter */}
@@ -369,18 +398,41 @@ export default function RealtyCustomerLettersPage() {
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
               <div className="flex justify-between items-start border-b pb-4 mb-4">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight text-blue-900">
-                    KINGS BUILDERS &amp; DEVELOPERS
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Kings Heights Tower A &amp; B, Pune - 411038 | MahaRERA: P52100012345
-                  </p>
+                <div className="flex items-center gap-3">
+                  {getActiveCompanyLogo() ? (
+                    <img
+                      src={getActiveCompanyLogo()!}
+                      alt={getActiveCompanyName()}
+                      className="max-h-11 max-w-[150px] object-contain shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className="shrink-0"
+                      dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
+                    />
+                  )}
+                  <div>
+                    <h2 className="text-lg font-extrabold tracking-tight text-slate-900 uppercase">
+                      {getActiveCompanyName()}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Kings Heights Tower A &amp; B, Pune - 411038 | MahaRERA: P52100012345
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="outlined" onClick={() => window.print()} className="text-xs py-1.5 px-3 flex items-center gap-1">
+                  <Button
+                    variant="outlined"
+                    onClick={() =>
+                      printHtmlDocument(
+                        `Letter-${viewingLetter.letterNo || viewingLetter.id}`,
+                        generateLetterPrintHtml({ letter: viewingLetter })
+                      )
+                    }
+                    className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-50 text-primary-700 border-primary-300"
+                  >
                     <PrinterIcon className="size-4" />
-                    Print
+                    Print (Clean A4)
                   </Button>
                   <button onClick={() => setViewingLetter(null)} className="text-slate-400 hover:text-slate-600">
                     <XMarkIcon className="size-5" />

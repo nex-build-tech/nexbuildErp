@@ -73,12 +73,17 @@ export class SetupController {
   }
 
   @Get('wings')
-  @ApiOperation({ summary: 'List wings in phase' })
+  @ApiOperation({ summary: 'List wings in phase or site' })
   getWings(
     @CurrentTenant() tenant: TenantContext,
     @Query('phaseId') phaseId?: string,
+    @Query('siteId') siteId?: string,
   ) {
-    return this.setupService.getWings(tenant.id, phaseId ? parseInt(phaseId, 10) : undefined);
+    return this.setupService.getWings(
+      tenant.id,
+      phaseId ? parseInt(phaseId, 10) : undefined,
+      siteId ? parseInt(siteId, 10) : undefined,
+    );
   }
 
   @Post('wings')
@@ -99,13 +104,39 @@ export class SetupController {
     return this.setupService.createWing(tenant.id, body, user?.id);
   }
 
+  @Patch('wings/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Update wing details' })
+  updateWing(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { name?: string; totalFloors?: number },
+  ) {
+    return this.setupService.updateWing(tenant.id, id, body);
+  }
+
+  @Delete('wings/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Delete wing' })
+  deleteWing(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.deleteWing(tenant.id, id);
+  }
+
   @Get('floors')
-  @ApiOperation({ summary: 'List floors in wing' })
+  @ApiOperation({ summary: 'List floors in wing or site' })
   getFloors(
     @CurrentTenant() tenant: TenantContext,
     @Query('wingId') wingId?: string,
+    @Query('siteId') siteId?: string,
   ) {
-    return this.setupService.getFloors(tenant.id, wingId ? parseInt(wingId, 10) : undefined);
+    return this.setupService.getFloors(
+      tenant.id,
+      wingId ? parseInt(wingId, 10) : undefined,
+      siteId ? parseInt(siteId, 10) : undefined,
+    );
   }
 
   @Post('bulk-structure')
@@ -161,6 +192,16 @@ export class SetupController {
     return this.setupService.updateUnitType(tenant.id, id, body);
   }
 
+  @Delete('unit-types/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Delete unit type configuration' })
+  deleteUnitType(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.deleteUnitType(tenant.id, id);
+  }
+
   // ── 4. UNITS & BULK GENERATOR ───────────────────────────────────────────
   @Get('units')
   @ApiOperation({ summary: 'List inventory units with filters' })
@@ -188,6 +229,27 @@ export class SetupController {
     @Body() body: any,
   ) {
     return this.setupService.createUnit(tenant.id, body, user?.id);
+  }
+
+  @Patch('units/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Update single inventory unit' })
+  updateUnit(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: any,
+  ) {
+    return this.setupService.updateUnit(tenant.id, id, body);
+  }
+
+  @Delete('units/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Delete inventory unit' })
+  deleteUnit(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.deleteUnit(tenant.id, id);
   }
 
   @Post('bulk-generate-units')
@@ -240,6 +302,27 @@ export class SetupController {
     return this.setupService.createParkingSlot(tenant.id, body, user?.id);
   }
 
+  @Patch('parking-slots/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Update parking slot' })
+  updateParkingSlot(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: any,
+  ) {
+    return this.setupService.updateParkingSlot(tenant.id, id, body);
+  }
+
+  @Delete('parking-slots/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Delete parking slot' })
+  deleteParkingSlot(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.deleteParkingSlot(tenant.id, id);
+  }
+
   @Post('bulk-parking-slots')
   @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
   @ApiOperation({ summary: 'Batch generate numbered parking slots' })
@@ -263,8 +346,11 @@ export class SetupController {
   // ── 6. CHARGE HEADS & PRICE LIST ─────────────────────────────────────────
   @Get('charge-heads')
   @ApiOperation({ summary: 'List standard other-charge heads' })
-  getChargeHeads(@CurrentTenant() tenant: TenantContext) {
-    return this.setupService.getChargeHeads(tenant.id);
+  getChargeHeads(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.setupService.getChargeHeads(tenant.id, includeInactive === 'true');
   }
 
   @Post('charge-heads')
@@ -329,6 +415,17 @@ export class SetupController {
     return this.setupService.createPayStage(tenant.id, body, user?.id);
   }
 
+  @Post('pay-stages/seed-defaults')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Seed standard A-U construction milestone pay stages for a site' })
+  seedDefaultPayStages(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Body() body: { siteId: number },
+  ) {
+    return this.setupService.seedDefaultPayStages(tenant.id, Number(body.siteId), user?.id);
+  }
+
   @Patch('pay-stages/:id')
   @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
   @ApiOperation({ summary: 'Update pay stage status or DPR linkage' })
@@ -345,8 +442,13 @@ export class SetupController {
   getSchemes(
     @CurrentTenant() tenant: TenantContext,
     @Query('siteId') siteId?: string,
+    @Query('includeInactive') includeInactive?: string,
   ) {
-    return this.setupService.getSchemes(tenant.id, siteId ? parseInt(siteId, 10) : undefined);
+    return this.setupService.getSchemes(
+      tenant.id,
+      siteId ? parseInt(siteId, 10) : undefined,
+      includeInactive === 'true',
+    );
   }
 
   @Get('schemes/:id')
@@ -410,8 +512,9 @@ export class SetupController {
   getSalesMasters(
     @CurrentTenant() tenant: TenantContext,
     @Query('category') category?: string,
+    @Query('includeInactive') includeInactive?: string,
   ) {
-    return this.setupService.getSalesMasters(tenant.id, category);
+    return this.setupService.getSalesMasters(tenant.id, category, includeInactive === 'true');
   }
 
   @Post('sales-masters')
@@ -447,9 +550,13 @@ export class SetupController {
 
   // ── 11. COMPANIES (Tenant Legal Entities / Subsidiaries) ──────────────────
   @Get('companies')
-  @ApiOperation({ summary: 'List all companies under the current tenant with linked projects' })
-  getCompanies(@CurrentTenant() tenant: TenantContext) {
-    return this.setupService.getCompanies(tenant.id);
+  @ApiOperation({ summary: 'List companies under the current tenant with linked projects' })
+  getCompanies(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('status') status?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.setupService.getCompanies(tenant.id, status, includeInactive === 'true');
   }
 
   @Get('companies/:id')
@@ -490,5 +597,89 @@ export class SetupController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.setupService.deleteCompany(tenant.id, id);
+  }
+
+  // ── 12. LETTER TEMPLATES ────────────────────────────────────────────────
+  @Get('letter-templates/merge-fields')
+  @ApiOperation({ summary: 'Get supported merge fields catalog for letter templates' })
+  getLetterMergeFields() {
+    return this.setupService.getLetterMergeFields();
+  }
+
+  @Post('letter-templates/seed-defaults')
+  @Permissions(PERMISSIONS.REALTY_LETTER_MANAGE)
+  @ApiOperation({ summary: 'Seed standard RERA-compliant letter templates for missing categories' })
+  seedDefaultLetterTemplates(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+  ) {
+    return this.setupService.seedDefaultLetterTemplates(tenant.id, user?.id);
+  }
+
+  @Get('letter-templates')
+  @ApiOperation({ summary: 'List letter templates with optional type, site, and status filters' })
+  getLetterTemplates(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('type') type?: string,
+    @Query('siteId') siteId?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.setupService.getLetterTemplates(tenant.id, {
+      type,
+      siteId: siteId ? parseInt(siteId, 10) : undefined,
+      includeInactive: includeInactive === 'true',
+    });
+  }
+
+  @Get('letter-templates/:id')
+  @ApiOperation({ summary: 'Get single letter template by ID' })
+  getLetterTemplateById(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.getLetterTemplateById(tenant.id, id);
+  }
+
+  @Post('letter-templates')
+  @Permissions(PERMISSIONS.REALTY_LETTER_MANAGE)
+  @ApiOperation({ summary: 'Create a new letter template with merge fields' })
+  createLetterTemplate(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Body() body: any,
+  ) {
+    return this.setupService.createLetterTemplate(tenant.id, body, user?.id);
+  }
+
+  @Patch('letter-templates/:id')
+  @Permissions(PERMISSIONS.REALTY_LETTER_MANAGE)
+  @ApiOperation({ summary: 'Update a letter template' })
+  updateLetterTemplate(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: any,
+  ) {
+    return this.setupService.updateLetterTemplate(tenant.id, id, body);
+  }
+
+  @Post('letter-templates/:id/duplicate')
+  @Permissions(PERMISSIONS.REALTY_LETTER_MANAGE)
+  @ApiOperation({ summary: 'Duplicate an existing letter template' })
+  duplicateLetterTemplate(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.duplicateLetterTemplate(tenant.id, id, user?.id);
+  }
+
+  @Delete('letter-templates/:id')
+  @Permissions(PERMISSIONS.REALTY_LETTER_MANAGE)
+  @ApiOperation({ summary: 'Soft-delete a letter template' })
+  deleteLetterTemplate(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.deleteLetterTemplate(tenant.id, id);
   }
 }

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
 import {
   CurrencyRupeeIcon,
   DocumentCheckIcon,
@@ -42,6 +43,7 @@ interface DashboardData {
 }
 
 export default function RealtyPostSalesDashboardPage() {
+  const siteFilter = useCompanySite();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,13 @@ export default function RealtyPostSalesDashboardPage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await axios.get("/realty/dashboard/post-sales");
+      const params: any = {};
+      if (siteFilter.selectedSiteId) {
+        params.siteId = siteFilter.selectedSiteId;
+      } else if (siteFilter.selectedCompanyId !== "all") {
+        params.companyId = siteFilter.selectedCompanyId;
+      }
+      const res = await axios.get("/realty/dashboard/post-sales", { params });
       const d = res.data?.data || res.data;
       setData(d);
     } catch (err: any) {
@@ -63,7 +71,7 @@ export default function RealtyPostSalesDashboardPage() {
 
   useEffect(() => {
     fetchDashboard();
-  }, []);
+  }, [siteFilter.selectedSiteId, siteFilter.selectedCompanyId]);
 
   const formatLakhCrore = (amount: number) => {
     if (!amount) return "₹0";
@@ -80,17 +88,23 @@ export default function RealtyPostSalesDashboardPage() {
     <Page title="Post-Sales & Collections Dashboard">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <CurrencyRupeeIcon className="size-7 text-primary-600" />
               Post-Sales &amp; Collections Dashboard
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Reconciled collections, demand progress, aging distribution, and recovery performance.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CompanySiteSelector
+              companies={siteFilter.companies}
+              filteredSites={siteFilter.filteredSites}
+              selectedCompanyId={siteFilter.selectedCompanyId}
+              selectedSiteId={siteFilter.selectedSiteId}
+              onCompanyChange={siteFilter.setSelectedCompanyId}
+              onSiteChange={siteFilter.setSelectedSiteId}
+              loading={siteFilter.loading}
+            />
             <Button
               variant="outlined"
               onClick={fetchDashboard}

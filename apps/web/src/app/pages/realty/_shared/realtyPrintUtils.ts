@@ -1,0 +1,736 @@
+/**
+ * Central Enterprise Print Engine & Document Generator for Realty
+ * Guarantees clean, 100% white-page A4 printing without application chrome, sidebars, or backdrops.
+ * Emits official corporate letterhead with Company Logo & emblem across:
+ * - Customer Letters
+ * - Official Receipt Vouchers (Customer & Office copies)
+ * - Statement of Account (SOA / Customer Ledger)
+ * - Milestone Demand Intimation Notices
+ * - Booking Dossiers, Allotment Letters & Cost Sheets
+ */
+
+import { DEFAULT_KINGS_BUILDERS_LOGO } from "./defaultLogo";
+
+export interface RealtyCompanyDetails {
+  id?: number;
+  name?: string;
+  legalName?: string;
+  cin?: string;
+  gstin?: string;
+  pan?: string;
+  address?: string;
+  city?: string;
+  pincode?: string;
+  email?: string;
+  phone?: string;
+  bankName?: string;
+  bankAccountNo?: string;
+  bankIfsc?: string;
+  bankBranch?: string;
+  logoUrl?: string | null;
+  iconUrl?: string | null;
+  faviconUrl?: string | null;
+  reraNo?: string;
+}
+
+export const DEFAULT_REALTY_COMPANY: RealtyCompanyDetails = {
+  name: 'Kings Builders & Developers',
+  legalName: 'Kings Builders & Developers Pvt. Ltd.',
+  cin: 'U45200MH2012PTC234567',
+  gstin: '27AABCK3333C1Z3',
+  pan: 'AABCK3333C',
+  address: 'Kings Corporate Park, BKC Bandra East, Mumbai - 400051',
+  phone: '+91 22 6123 4567',
+  email: 'sales@kingsbuilders.com',
+  bankName: 'HDFC Bank Ltd.',
+  bankAccountNo: '50200012345678',
+  bankIfsc: 'HDFC0000060',
+  bankBranch: 'BKC, Mumbai',
+  reraNo: 'P52100012345',
+  iconUrl: DEFAULT_KINGS_BUILDERS_LOGO,
+};
+
+/**
+ * Retrieve the active selected company from global storage
+ */
+export function getSelectedCompanyDetails(): RealtyCompanyDetails | null {
+  try {
+    const raw = localStorage.getItem("builderp_realty_selected_company_data");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Resolves the effective company to use on prints:
+ * User's currently selected company takes top priority!
+ */
+export function resolveEffectiveCompany(targetCompany?: RealtyCompanyDetails): RealtyCompanyDetails {
+  const selectedComp = getSelectedCompanyDetails();
+  if (selectedComp && selectedComp.id) {
+    return {
+      ...DEFAULT_REALTY_COMPANY,
+      ...(targetCompany || {}),
+      ...selectedComp,
+    };
+  }
+  return {
+    ...DEFAULT_REALTY_COMPANY,
+    ...(targetCompany || {}),
+  };
+}
+
+/**
+ * Pure vector gold architectural crown emblem for print & letterheads
+ */
+export const KINGS_EMBLEM_SVG = `
+<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" style="width: 44px; height: 44px; flex-shrink: 0; display: inline-block; vertical-align: middle;">
+  <defs>
+    <linearGradient id="pGoldEmblem" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="50%" stop-color="#d97706" />
+      <stop offset="100%" stop-color="#92400e" />
+    </linearGradient>
+    <linearGradient id="pShineEmblem" x1="16" y1="4" x2="16" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="60%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+  </defs>
+  <path d="M16 4.5L21.5 12.5L28.5 7.5L25.5 22.5C25.5 23.33 24.83 24 24 24H8C7.17 24 6.5 23.33 6.5 22.5L3.5 7.5L10.5 12.5L16 4.5Z" fill="url(#pGoldEmblem)" stroke="#b45309" stroke-width="0.75" stroke-linejoin="round" />
+  <path d="M16 7.5L19.5 13L24 9.5L22 21H10L8 9.5L12.5 13L16 7.5Z" fill="url(#pShineEmblem)" fill-opacity="0.85" />
+  <rect x="7" y="24" width="18" height="3.5" rx="1" fill="#78350f" />
+  <circle cx="16" cy="4.5" r="1.5" fill="#fef3c7" stroke="#b45309" stroke-width="0.5" />
+  <circle cx="3.5" cy="7.5" r="1.2" fill="#fef3c7" stroke="#b45309" stroke-width="0.5" />
+  <circle cx="28.5" cy="7.5" r="1.2" fill="#fef3c7" stroke="#b45309" stroke-width="0.5" />
+</svg>
+`;
+
+/**
+ * Formats numbers into INR currency string with symbol
+ */
+export function formatINR(val: number | string | null | undefined): string {
+  const num = typeof val === 'number' ? val : parseFloat(val || '0') || 0;
+  return '₹' + num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+/**
+ * Resolves effective company logo / icon URL from selected company, entity data, or tenant
+ */
+export function getActiveCompanyLogo(company?: RealtyCompanyDetails): string | null {
+  const eff = resolveEffectiveCompany(company);
+
+  // 1. Check iconUrl (uploaded base64 icon or image URL)
+  if (eff.iconUrl && typeof eff.iconUrl === 'string' && eff.iconUrl.trim()) {
+    return eff.iconUrl;
+  }
+
+  // 2. Check logoUrl
+  if (eff.logoUrl && typeof eff.logoUrl === 'string' && eff.logoUrl.trim()) {
+    return eff.logoUrl;
+  }
+
+  // 3. Fallback to tenant logo in localStorage if any
+  try {
+    const local = localStorage.getItem('builderp_tenant_logo');
+    if (local && local.trim()) return local;
+  } catch {}
+
+  // 4. Default company logo
+  return DEFAULT_KINGS_BUILDERS_LOGO;
+}
+
+/**
+ * Helper to get the active company name for headers
+ */
+export function getActiveCompanyName(company?: RealtyCompanyDetails): string {
+  const eff = resolveEffectiveCompany(company);
+  return eff.legalName || eff.name || 'Kings Builders & Developers';
+}
+
+/**
+ * Builds standard publication letterhead with corporate logo
+ */
+export function buildStandardLetterheadHtml(options: {
+  title: string;
+  subTitle?: string;
+  refNo?: string;
+  date?: string;
+  company?: RealtyCompanyDetails;
+  siteName?: string;
+}): string {
+  const company = resolveEffectiveCompany(options.company);
+  const logoUrl = getActiveCompanyLogo(company);
+  const companyName = company.legalName || company.name || 'Kings Builders & Developers';
+  const siteName = options.siteName || 'Kings Heights Tower A & B, Pune';
+  const reraNo = company.reraNo || 'P52100012345';
+  const currentDate = options.date || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const logoHtml = logoUrl
+    ? `<img src="${logoUrl}" alt="${companyName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
+    : `<div style="display: flex; align-items: center; gap: 8px;">${KINGS_EMBLEM_SVG}<span style="font-weight: 800; font-size: 15px; color: #b45309; letter-spacing: 0.5px;">${companyName}</span></div>`;
+
+  return `
+    <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+        <div style="flex: 1;">
+          <div style="margin-bottom: 4px;">
+            ${logoHtml}
+          </div>
+          <div style="font-weight: 800; font-size: 13.5px; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">
+            ${companyName}
+          </div>
+          ${company.address ? `<div style="font-size: 10px; color: #475569; margin-top: 2px; line-height: 1.4;">${company.address}</div>` : ''}
+          <div style="font-size: 10px; color: #475569; margin-top: 2px; line-height: 1.4;">
+            Site: ${siteName} &nbsp;|&nbsp; MahaRERA Reg No: <strong>${reraNo}</strong>
+          </div>
+          <div style="font-size: 9.5px; color: #64748b; margin-top: 2px; font-family: monospace;">
+            <strong>CIN:</strong> ${company.cin || 'N/A'} &nbsp;|&nbsp; <strong>GSTIN:</strong> ${company.gstin || 'N/A'} &nbsp;|&nbsp; <strong>PAN:</strong> ${company.pan || 'N/A'}
+          </div>
+        </div>
+
+        <div style="text-align: right; flex-shrink: 0;">
+          <div style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 4px 10px; border-radius: 4px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; font-family: monospace;">
+            ${options.title}
+          </div>
+          ${options.subTitle ? `<div style="font-size: 10px; color: #64748b; margin-top: 3px; font-weight: 500;">${options.subTitle}</div>` : ''}
+          ${options.refNo ? `<div style="font-size: 10px; color: #334155; margin-top: 4px; font-family: monospace;"><strong>Ref:</strong> ${options.refNo}</div>` : ''}
+          <div style="font-size: 10px; color: #334155; font-family: monospace; margin-top: 1px;">
+            <strong>Date:</strong> ${currentDate}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * ═════════════════════════════════════════════════════════════════════════
+ * 1. OFFICIAL CUSTOMER LETTER HTML GENERATOR
+ * ═════════════════════════════════════════════════════════════════════════
+ */
+export function generateLetterPrintHtml(options: {
+  letter: any;
+  company?: RealtyCompanyDetails;
+  siteName?: string;
+}): string {
+  const { letter } = options;
+  const headerHtml = buildStandardLetterheadHtml({
+    title: 'OFFICIAL COMMUNICATION',
+    subTitle: letter.templateType ? `Category: ${letter.templateType.toUpperCase()}` : undefined,
+    refNo: letter.letterNo || `LTR-${letter.id}`,
+    date: letter.issueDate ? new Date(letter.issueDate).toLocaleDateString('en-IN') : undefined,
+    company: options.company,
+    siteName: options.siteName,
+  });
+
+  const subject = letter.subject || `NOTICE / COMMUNICATION - UNIT ${letter.unitNo || 'ALLOTTED'}`;
+
+  return `
+    ${headerHtml}
+
+    <!-- Addressee Details -->
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 11px;">
+      <div style="font-size: 10px; color: #64748b; text-transform: uppercase; font-weight: 700; margin-bottom: 2px;">To,</div>
+      <div style="font-weight: 800; font-size: 13px; color: #0f172a;">${letter.customerName || 'Valued Purchaser'}</div>
+      <div style="color: #475569; margin-top: 2px;">
+        <strong>Unit Allotted:</strong> Unit No. ${letter.unitNo || 'N/A'} &nbsp;|&nbsp; <strong>Booking Ref:</strong> ${letter.bookingNo || 'N/A'}
+      </div>
+    </div>
+
+    <!-- Subject Line -->
+    <div style="font-weight: 800; font-size: 11.5px; color: #0f172a; margin-bottom: 14px; text-decoration: underline; line-height: 1.4;">
+      ${subject}
+    </div>
+
+    <!-- Letter Body -->
+    <div style="font-size: 11px; color: #1e293b; line-height: 1.6; margin-bottom: 24px;">
+      <p style="margin-bottom: 12px;">Dear Sir / Madam,</p>
+      ${letter.content ? `
+        <div style="margin-bottom: 14px; white-space: pre-line;">${letter.content}</div>
+      ` : `
+        <p style="margin-bottom: 12px; text-align: justify;">
+          This is in reference to your allotment of Unit No. <strong>${letter.unitNo || 'N/A'}</strong> in our project. We hereby confirm that all records and statutory milestones are documented with developer compliance.
+        </p>
+        <p style="margin-bottom: 12px; text-align: justify;">
+          Please feel free to contact your dedicated CRM executive or relationship desk for any further clarifications or assistance.
+        </p>
+      `}
+      <p style="margin-top: 16px;">
+        Thanking you and assuring you of our highest commitments at all times.
+      </p>
+    </div>
+
+    <!-- Signatures -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 40px; padding-top: 14px; border-top: 1px solid #e2e8f0;">
+      <div>
+        <div style="font-weight: 700; font-size: 11px; color: #0f172a;">${options.company?.legalName || options.company?.name || 'Kings Builders & Developers'}</div>
+        <div style="font-size: 10px; color: #64748b;">Customer Relationship Management</div>
+      </div>
+      <div style="text-align: center; width: 200px;">
+        <div style="border-bottom: 1px dashed #0f172a; margin-bottom: 6px;"></div>
+        <div style="font-weight: 700; font-size: 10.5px; color: #0f172a;">Authorized Signatory</div>
+        <div style="font-size: 9.5px; color: #64748b;">(With Company Seal)</div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * ═════════════════════════════════════════════════════════════════════════
+ * 2. TWO-COPY OFFICIAL RECEIPT VOUCHER (CUSTOMER + ACCOUNTS COPY)
+ * ═════════════════════════════════════════════════════════════════════════
+ */
+export function generateReceiptPrintHtml(options: {
+  receipt: any;
+  company?: RealtyCompanyDetails;
+  siteName?: string;
+  numberToWords?: (num: number) => string;
+}): string {
+  const { receipt } = options;
+  const company = resolveEffectiveCompany(options.company);
+  const logoUrl = getActiveCompanyLogo(company);
+  const companyName = company.legalName || company.name || 'Kings Builders & Developers';
+  const siteName = options.siteName || 'Kings Heights Tower A & B, Pune';
+  const receiptNo = receipt.receiptNo || `RC-${receipt.id}`;
+  const receiptDate = receipt.receiptDate ? new Date(receipt.receiptDate).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN');
+  const amountNumber = formatINR(receipt.amount);
+  const amountWords = options.numberToWords
+    ? options.numberToWords(Number(receipt.amount))
+    : `${receipt.amount} Rupees Only`;
+
+  const logoSmallHtml = logoUrl
+    ? `<img src="${logoUrl}" alt="${companyName}" style="max-height: 38px; max-width: 140px; object-fit: contain; margin-bottom: 2px;" />`
+    : `<div style="display: flex; align-items: center; gap: 6px;">${KINGS_EMBLEM_SVG}<span style="font-weight: 800; font-size: 13px; color: #b45309;">KINGS BUILDERS</span></div>`;
+
+  const renderSingleCopy = (copyLabel: string, footerNote: string) => `
+    <div style="border: 1.5px solid #0f172a; border-radius: 6px; padding: 12px 16px; margin-bottom: 12px; background-color: #ffffff;">
+      <!-- Voucher Header -->
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 8px;">
+        <div style="flex: 1;">
+          ${logoSmallHtml}
+          <div style="font-weight: 800; font-size: 12.5px; color: #0f172a; text-transform: uppercase;">
+            ${companyName}
+          </div>
+          <div style="font-size: 9.5px; color: #475569;">
+            Site: ${siteName} &nbsp;|&nbsp; MahaRERA Reg: <strong>${company.reraNo || 'P52100012345'}</strong>
+          </div>
+        </div>
+
+        <div style="text-align: right; flex-shrink: 0;">
+          <div style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 2px 8px; border-radius: 3px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; font-family: monospace;">
+            ${copyLabel}
+          </div>
+          <div style="font-size: 10px; color: #0f172a; margin-top: 3px; font-family: monospace;">
+            <strong>Receipt No:</strong> <span style="font-weight: 700;">${receiptNo}</span>
+          </div>
+          <div style="font-size: 10px; color: #475569; font-family: monospace;">
+            <strong>Date:</strong> ${receiptDate}
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment Particulars -->
+      <table style="width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 8px;">
+        <tbody>
+          <tr>
+            <td style="padding: 3px 6px; width: 22%; font-weight: 600; color: #475569;">Received From:</td>
+            <td style="padding: 3px 6px; width: 78%; font-weight: 800; color: #0f172a;">
+              ${receipt.customerName || 'Valued Purchaser'} (Unit No: ${receipt.unitNo || 'N/A'}, Booking Ref: ${receipt.bookingNo || 'N/A'})
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Amount in Figures:</td>
+            <td style="padding: 3px 6px; font-family: monospace; font-weight: 800; font-size: 12px; color: #166534;">
+              ${amountNumber}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Amount in Words:</td>
+            <td style="padding: 3px 6px; font-style: italic; font-weight: 600; color: #1e293b;">
+              Rupees ${amountWords}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Payment Instrument:</td>
+            <td style="padding: 3px 6px; color: #334155;">
+              Mode: <strong>${(receipt.mode || 'ONLINE').toUpperCase()}</strong> &nbsp;|&nbsp; Ref / Chq No: <strong>${receipt.instrumentNo || 'N/A'}</strong> &nbsp;|&nbsp; Drawn Bank: <strong>${receipt.drawnOnBank || 'N/A'}</strong>
+            </td>
+          </tr>
+          ${receipt.tdsApplicable ? `
+            <tr>
+              <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Section 194-IA TDS:</td>
+              <td style="padding: 3px 6px; color: #15803d; font-weight: 700;">
+                ₹${Number(receipt.tdsAmount || 0).toLocaleString('en-IN')} TDS deducted by purchaser.
+              </td>
+            </tr>
+          ` : ''}
+          ${receipt.narration ? `
+            <tr>
+              <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Payment For:</td>
+              <td style="padding: 3px 6px; color: #64748b;">
+                ${receipt.narration}
+              </td>
+            </tr>
+          ` : ''}
+        </tbody>
+      </table>
+
+      <!-- Voucher Footer & Signatures -->
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; pt-2; border-top: 1px dashed #cbd5e1; font-size: 9.5px; color: #64748b;">
+        <div>${footerNote}</div>
+        <div style="text-align: center; width: 160px;">
+          <div style="border-bottom: 1px solid #94a3b8; margin-bottom: 3px; height: 18px;"></div>
+          <div style="font-weight: 700; color: #0f172a;">Authorized Signatory</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return `
+    <div style="padding: 4px;">
+      <!-- COPY 1: CUSTOMER COPY -->
+      ${renderSingleCopy('CUSTOMER RECEIPT VOUCHER', 'Subject to realization of payment instrument.')}
+
+      <!-- Perforation Line -->
+      <div style="display: flex; align-items: center; justify-content: center; margin: 10px 0; color: #64748b; font-size: 9.5px; font-family: monospace;">
+        <span style="border-top: 1px dashed #94a3b8; flex: 1;"></span>
+        <span style="padding: 0 10px; text-transform: uppercase;">✂ Cut Here — Perforation Line ✂</span>
+        <span style="border-top: 1px dashed #94a3b8; flex: 1;"></span>
+      </div>
+
+      <!-- COPY 2: OFFICE / ACCOUNTS COPY -->
+      ${renderSingleCopy('OFFICE / ACCOUNTS COPY', 'Entered into General Ledger &amp; Builder ERP Voucher.')}
+    </div>
+  `;
+}
+
+/**
+ * ═════════════════════════════════════════════════════════════════════════
+ * 3. STATEMENT OF ACCOUNT (SOA / CUSTOMER LEDGER) HTML GENERATOR
+ * ═════════════════════════════════════════════════════════════════════════
+ */
+export function generateSoaPrintHtml(options: {
+  ledgerData: any;
+  company?: RealtyCompanyDetails;
+  siteName?: string;
+}): string {
+  const { ledgerData } = options;
+  const headerHtml = buildStandardLetterheadHtml({
+    title: 'STATEMENT OF ACCOUNT (SOA)',
+    subTitle: 'Official Customer Financial Ledger',
+    refNo: ledgerData.booking?.bookingNo ? `BK-${ledgerData.booking.bookingNo}` : undefined,
+    date: new Date().toLocaleDateString('en-IN'),
+    company: options.company,
+    siteName: options.siteName,
+  });
+
+  const customer = ledgerData.customer || {};
+  const booking = ledgerData.booking || {};
+  const entries = ledgerData.entries || [];
+  const summary = ledgerData.summary || {};
+
+  return `
+    ${headerHtml}
+
+    <!-- Customer & Unit Particulars Box -->
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10.5px; border: 1px solid #cbd5e1;">
+      <tbody>
+        <tr style="background-color: #f8fafc;">
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; width: 18%; font-weight: 700; color: #475569;">Customer Name:</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; width: 32%; font-weight: 800; color: #0f172a;">${customer.name || 'Valued Purchaser'}</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; width: 18%; font-weight: 700; color: #475569;">Booking No:</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; width: 32%; font-family: monospace; font-weight: 700;">${booking.bookingNo || 'N/A'}</td>
+        </tr>
+        <tr>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569; background-color: #f8fafc;">Mobile / Email:</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">${customer.mobile || '-'} | ${customer.email || '-'}</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569; background-color: #f8fafc;">Unit Allotted:</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 800; color: #0f172a;">Unit No. ${booking.unitNo || 'N/A'}</td>
+        </tr>
+        <tr style="background-color: #f8fafc;">
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569;">PAN No:</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-family: monospace;">${customer.pan || '-'}</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569;">Total Consideration:</td>
+          <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 800; color: #0f172a; font-family: monospace;">${formatINR(booking.grandTotal || booking.agreementValue)}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Ledger Transactions Table -->
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 10px;">
+      <thead>
+        <tr style="background-color: #0f172a; color: #ffffff;">
+          <th style="padding: 6px 8px; border: 1px solid #0f172a; text-align: left; width: 75px;">Date</th>
+          <th style="padding: 6px 8px; border: 1px solid #0f172a; text-align: center; width: 65px;">Type</th>
+          <th style="padding: 6px 8px; border: 1px solid #0f172a; text-align: left;">Narration / Milestone Description</th>
+          <th style="padding: 6px 8px; border: 1px solid #0f172a; text-align: right; width: 95px;">Debit (₹)</th>
+          <th style="padding: 6px 8px; border: 1px solid #0f172a; text-align: right; width: 95px;">Credit (₹)</th>
+          <th style="padding: 6px 8px; border: 1px solid #0f172a; text-align: right; width: 105px;">Balance (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${entries.map((e: any, idx: number) => `
+          <tr style="background-color: ${idx % 2 === 0 ? '#ffffff' : '#fcfcfc'};">
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-family: monospace;">${e.entryDate ? new Date(e.entryDate).toLocaleDateString('en-IN') : '-'}</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700; text-transform: uppercase; font-size: 9px;">${e.docType || 'TXN'}</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">${e.narration || '-'}</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace;">${e.debit > 0 ? formatINR(e.debit) : '-'}</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #15803d;">${e.credit > 0 ? formatINR(e.credit) : '-'}</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">${formatINR(e.runningBalance)}</td>
+          </tr>
+        `).join('')}
+        <tr style="background-color: #f1f5f9; font-weight: 800; font-size: 11px;">
+          <td colspan="3" style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; color: #0f172a;">
+            CLOSING BALANCE OUTSTANDING:
+          </td>
+          <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace;">${formatINR(summary.totalDebit)}</td>
+          <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #15803d;">${formatINR(summary.totalCredit)}</td>
+          <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: ${summary.closingBalance > 0 ? '#b91c1c' : '#15803d'}; font-size: 11.5px;">
+            ${formatINR(summary.closingBalance)}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Footer Signatures -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 30px; padding-top: 10px;">
+      <div style="font-size: 9.5px; color: #64748b;">
+        <div>Computer generated Statement of Account.</div>
+        <div>Generated on: ${new Date().toLocaleDateString('en-IN')} &nbsp;|&nbsp; BuildERP Financial System</div>
+      </div>
+      <div style="text-align: center; width: 220px;">
+        <div style="border-bottom: 1px dashed #0f172a; margin-bottom: 4px;"></div>
+        <div style="font-weight: 700; font-size: 10.5px; color: #0f172a; text-transform: uppercase;">
+          For ${getActiveCompanyName(options.company)}
+        </div>
+        <div style="font-size: 9.5px; color: #64748b;">Accounts &amp; Collections Authorized Signatory</div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * ═════════════════════════════════════════════════════════════════════════
+ * 4. DEMAND INTIMATION NOTICE HTML GENERATOR
+ * ═════════════════════════════════════════════════════════════════════════
+ */
+export function generateDemandPrintHtml(options: {
+  demand: any;
+  company?: RealtyCompanyDetails;
+  siteName?: string;
+}): string {
+  const { demand } = options;
+  const headerHtml = buildStandardLetterheadHtml({
+    title: 'DEMAND INTIMATION NOTICE',
+    subTitle: `Stage Milestone: ${demand.stageName || 'Construction Stage'}`,
+    refNo: demand.demandNo || `DM-${demand.id}`,
+    date: demand.demandDate ? new Date(demand.demandDate).toLocaleDateString('en-IN') : undefined,
+    company: options.company,
+    siteName: options.siteName,
+  });
+
+  const dueDate = demand.dueDate ? new Date(demand.dueDate).toLocaleDateString('en-IN') : 'Within 15 days';
+  const principalAmount = parseFloat(demand.principalAmount || demand.amount || '0') || 0;
+  const gstAmount = parseFloat(demand.gstAmount || demand.gstAmt || '0') || 0;
+  const totalDue = principalAmount + gstAmount;
+
+  return `
+    ${headerHtml}
+
+    <!-- Notice Particulars Box -->
+    <div style="display: flex; justify-content: space-between; gap: 14px; background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 10.5px;">
+      <div style="flex: 1;">
+        <div style="font-weight: 700; color: #475569; text-transform: uppercase; font-size: 9.5px;">Allottee Name:</div>
+        <div style="font-weight: 800; font-size: 12.5px; color: #0f172a; margin-top: 2px;">${demand.customerName || 'Allottee'}</div>
+        <div style="color: #475569; margin-top: 2px;">
+          Unit Allotted: <strong>Unit No. ${demand.unitNo || '-'}</strong> &nbsp;|&nbsp; Booking Ref: <strong>${demand.bookingNo || '-'}</strong>
+        </div>
+      </div>
+      <div style="text-align: right; flex-shrink: 0;">
+        <div style="font-size: 10px; color: #475569;">Milestone Trigger:</div>
+        <div style="font-weight: 800; color: #0f172a; font-size: 11px;">${demand.stageName || 'Slab Completion'}</div>
+        <div style="color: #b91c1c; font-weight: 700; margin-top: 2px; font-size: 11px;">
+          Due Date: ${dueDate}
+        </div>
+      </div>
+    </div>
+
+    <!-- Letter Body -->
+    <div style="font-size: 11px; color: #1e293b; line-height: 1.55; margin-bottom: 14px;">
+      <p style="margin-bottom: 8px;">Dear Sir / Madam,</p>
+      <p style="margin-bottom: 10px; text-align: justify;">
+        We take pleasure in informing you that the milestone of <strong>"${demand.stageName || 'Prescribed Construction Milestone'}"</strong> for your unit in our project has been successfully completed in accordance with the registered Agreement for Sale.
+      </p>
+      <p style="margin-bottom: 10px; text-align: justify;">
+        You are kindly requested to remit the milestone installment payment on or before <strong>${dueDate}</strong> as per the itemized breakdown below:
+      </p>
+    </div>
+
+    <!-- Demand Amounts Table -->
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11px;">
+      <thead>
+        <tr style="background-color: #0f172a; color: #ffffff;">
+          <th style="padding: 6px 10px; border: 1px solid #0f172a; text-align: left;">Particulars</th>
+          <th style="padding: 6px 10px; border: 1px solid #0f172a; text-align: right; width: 140px;">Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">Milestone Principal Installment Consideration:</td>
+          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 600;">${formatINR(principalAmount)}</td>
+        </tr>
+        <tr>
+          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">Applicable Goods &amp; Services Tax (GST):</td>
+          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">${formatINR(gstAmount)}</td>
+        </tr>
+        <tr style="background-color: #f1f5f9; font-weight: 800;">
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; color: #0f172a; font-size: 12px;">TOTAL INSTALLMENT DEMAND PAYABLE:</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; text-align: right; color: #0f172a; font-size: 12.5px; font-family: monospace;">${formatINR(totalDue)}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Escrow Bank Account Remittance Instructions -->
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-size: 10px;">
+      <div style="font-weight: 800; font-size: 10.5px; color: #0f172a; text-transform: uppercase; margin-bottom: 4px;">
+        MahaRERA Designated Escrow Bank Account for Remittance:
+      </div>
+      <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; color: #334155;">
+        <div><strong>Beneficiary:</strong> ${options.company?.legalName || options.company?.name || 'Kings Builders & Developers'}</div>
+        <div><strong>Bank Name:</strong> ${options.company?.bankName || 'HDFC Bank Ltd.'}</div>
+        <div><strong>Account No:</strong> <span style="font-family: monospace; font-weight: 700;">${options.company?.bankAccountNo || '50200012345678'}</span></div>
+        <div><strong>IFSC Code:</strong> <span style="font-family: monospace; font-weight: 700;">${options.company?.bankIfsc || 'HDFC0000060'}</span></div>
+        <div><strong>Branch:</strong> ${options.company?.bankBranch || 'BKC, Mumbai'}</div>
+      </div>
+    </div>
+
+    <!-- Signatures -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 30px;">
+      <div style="font-size: 9.5px; color: #64748b;">
+        <div>* Cheque/DD should be drawn in favour of the beneficiary name mentioned above.</div>
+        <div>* Delayed payment attracts statutory interest as per MahaRERA rules.</div>
+      </div>
+      <div style="text-align: center; width: 220px;">
+        <div style="border-bottom: 1px dashed #0f172a; margin-bottom: 4px;"></div>
+        <div style="font-weight: 800; font-size: 10.5px; color: #0f172a; text-transform: uppercase;">
+          For ${options.company?.legalName || options.company?.name || 'Kings Builders & Developers'}
+        </div>
+        <div style="font-size: 9.5px; color: #64748b;">Authorized Signatory</div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * ═════════════════════════════════════════════════════════════════════════
+ * ISOLATED PURE IFRAME PRINT ENGINE
+ * Guarantees that only the clean A4 document is printed (no app UI, no backdrop)
+ * ═════════════════════════════════════════════════════════════════════════
+ */
+export function printHtmlDocument(title: string, bodyHtml: string) {
+  // Remove any previously orphaned print iframes
+  const existingIframe = document.getElementById('nexbuild-isolated-print-frame');
+  if (existingIframe) {
+    existingIframe.remove();
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.id = 'nexbuild-isolated-print-frame';
+  iframe.style.position = 'fixed';
+  iframe.style.top = '-10000px';
+  iframe.style.left = '-10000px';
+  iframe.style.width = '210mm';
+  iframe.style.height = '297mm';
+  iframe.style.border = 'none';
+  iframe.style.zIndex = '-9999';
+  document.body.appendChild(iframe);
+
+  const fullHtml = `
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <title>${title}</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 10mm 14mm 10mm 14mm;
+          }
+          * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          html, body {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 11px;
+            line-height: 1.45;
+          }
+          table {
+            width: 100%;
+            border-collapse: collapse;
+          }
+          th, td {
+            border: 1px solid #cbd5e1;
+            padding: 5px 8px;
+            font-size: 10.5px;
+          }
+          th {
+            background-color: #f8fafc;
+            font-weight: 700;
+            text-align: left;
+            color: #1e293b;
+          }
+          p {
+            margin: 0 0 6px 0;
+          }
+        </style>
+      </head>
+      <body>
+        ${bodyHtml}
+      </body>
+    </html>
+  `;
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    const printWindow = window.open('', '_blank');
+    if (printWindow) {
+      printWindow.document.write(fullHtml);
+      printWindow.document.close();
+      printWindow.focus();
+      setTimeout(() => {
+        printWindow.print();
+        printWindow.close();
+      }, 500);
+    }
+    return;
+  }
+
+  doc.open();
+  doc.write(fullHtml);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch (e) {
+      console.error('Error invoking print dialog:', e);
+    } finally {
+      setTimeout(() => {
+        iframe.remove();
+      }, 2000);
+    }
+  }, 350);
+}

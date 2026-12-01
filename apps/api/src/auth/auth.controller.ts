@@ -19,6 +19,8 @@ import {
   EnableTotpDto,
   VerifyTotpDto,
   DisableTotpDto,
+  VerifyOtpDto,
+  ResendOtpDto,
   UpdateProfileDto,
 } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -77,6 +79,36 @@ export class AuthController {
     });
 
     return result;
+  }
+
+  @Post('otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify 6-digit Mobile OTP during two-step login' })
+  async verifyOtp(
+    @Body() dto: VerifyOtpDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+    const result = await this.authService.verifyMobileOtp(dto.userId, dto.otp, ipAddress, userAgent);
+
+    res.cookie('refresh_token', result.refreshToken, {
+      httpOnly: true,
+      secure: process.env['NODE_ENV'] === 'production',
+      sameSite: 'lax',
+      path: '/api/v1/auth',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    return result;
+  }
+
+  @Post('otp/resend')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Resend 6-digit Mobile OTP' })
+  async resendOtp(@Body() dto: ResendOtpDto) {
+    return this.authService.resendMobileOtp(dto.userId);
   }
 
   @Post('2fa/generate')

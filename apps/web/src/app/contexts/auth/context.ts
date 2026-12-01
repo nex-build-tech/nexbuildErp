@@ -13,15 +13,27 @@ export interface TenantInfo {
   modules?: Array<{ moduleCode: string; enabled: boolean }> | string[];
 }
 
+export interface OtpChallenge {
+  userId: number;
+  username: string;
+  fullName?: string;
+  phone?: string;
+  message?: string;
+}
+
 export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   isInitialized: boolean;
   errorMessage: string | null;
+  otpChallenge: OtpChallenge | null;
   user: User | null;
   tenant: TenantInfo | null;
-  login: (credentials: { username: string; password: string }) => Promise<void>;
-  logout: () => Promise<void>;
+  login: (credentials: { username: string; password: string; otpCode?: string }) => Promise<OtpChallenge | void>;
+  verifyOtp: (payload: { userId: number; otp: string }) => Promise<void>;
+  resendOtp: (userId: number) => Promise<{ success: boolean; message: string }>;
+  cancelOtp: () => void;
+  logout: (reason?: string) => Promise<void>;
   refreshUser: () => Promise<User | null>;
 }
 

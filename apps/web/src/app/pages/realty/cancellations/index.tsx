@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   XCircleIcon,
   ArrowsRightLeftIcon,
@@ -33,6 +35,7 @@ interface CancellationItem {
 }
 
 export default function RealtyCancellationsPage() {
+  const siteFilter = useCompanySite();
   const [activeTab, setActiveTab] = useState<"cancellations" | "transfers">("cancellations");
   const [cancellations, setCancellations] = useState<CancellationItem[]>([]);
   const [bookingOptions, setBookingOptions] = useState<BookingOption[]>([]);
@@ -64,9 +67,15 @@ export default function RealtyCancellationsPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
+      const params: any = {};
+      if (siteFilter.selectedSiteId) {
+        params.siteId = siteFilter.selectedSiteId;
+      } else if (siteFilter.selectedCompanyId !== "all") {
+        params.companyId = siteFilter.selectedCompanyId;
+      }
       const [cancelRes, bookingsRes] = await Promise.all([
-        axios.get("/realty/reports/cancellations"),
-        axios.get("/realty/post-sales/bookings"),
+        axios.get("/realty/reports/cancellations", { params }),
+        axios.get("/realty/post-sales/bookings", { params }),
       ]);
       const cRaw = cancelRes.data?.data?.rows || cancelRes.data?.rows || [];
       setCancellations(Array.isArray(cRaw) ? cRaw : []);
@@ -92,7 +101,7 @@ export default function RealtyCancellationsPage() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [siteFilter.selectedSiteId, siteFilter.selectedCompanyId]);
 
   const handleBookingSelectForCancel = (bId: number) => {
     setCancelBookingId(bId);
@@ -171,21 +180,29 @@ export default function RealtyCancellationsPage() {
     return `₹${n.toLocaleString("en-IN")}`;
   };
 
+  const cancellationsPagination = usePagination(cancellations, 20);
+
   return (
     <Page title="Cancellations & Unit Transfers">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <XCircleIcon className="size-7 text-primary-600" />
               Cancellations &amp; Unit Transfers
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Manage allotment surrenders, forfeiture calculations, RERA statutory refunds, and secondary buyer endorsements.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CompanySiteSelector
+              companies={siteFilter.companies}
+              filteredSites={siteFilter.filteredSites}
+              selectedCompanyId={siteFilter.selectedCompanyId}
+              selectedSiteId={siteFilter.selectedSiteId}
+              onCompanyChange={siteFilter.setSelectedCompanyId}
+              onSiteChange={siteFilter.setSelectedSiteId}
+              loading={siteFilter.loading}
+            />
             <Button variant="outlined" onClick={fetchData} disabled={loading} className="text-xs py-2 px-3 flex items-center gap-1.5">
               <ArrowPathIcon className={`size-4 ${loading ? "animate-spin" : ""}`} />
               Refresh
@@ -281,7 +298,7 @@ export default function RealtyCancellationsPage() {
                       </td>
                     </tr>
                   ) : (
-                    cancellations.map((c) => (
+                    cancellationsPagination.pagedItems.map((c) => (
                       <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                           {c.cancellationNo}
@@ -313,6 +330,7 @@ export default function RealtyCancellationsPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination pagination={cancellationsPagination} />
           </Card>
         ) : (
           <Card className="p-8 text-center">

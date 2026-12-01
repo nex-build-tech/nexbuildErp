@@ -2,14 +2,16 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  OnModuleInit,
 } from '@nestjs/common';
-import { eq, and, desc, asc, inArray } from 'drizzle-orm';
+import { eq, ne, and, desc, asc, inArray, sql, isNull } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '../../database/schema';
 import { RealtyPricingService } from '../common/pricing.service';
 import { RealtyLedgerService, StageDue } from '../common/ledger.service';
 import { RealtyInterestService } from '../common/interest.service';
 import { encryptAadhaar, decryptAadhaar, maskAadhaar } from '../common/encryption.util';
+import { resolveLetterMergeFields } from '../setup/letter-templates.constants';
 import { randomUUID } from 'crypto';
 
 export interface CompleteStageDto {
@@ -62,7 +64,9 @@ export interface TransferBookingDto {
 
 export interface IssueLetterDto {
   bookingId: number;
+  templateId?: number | undefined;
   templateType: 'demand' | 'allotment' | 'welcome' | 'agreement_intimation' | 'possession' | 'noc' | 'reminder' | 'interest' | 'cancellation' | 'other';
+  channel?: string | undefined;
   customSubject?: string | undefined;
   customBody?: string | undefined;
 }
@@ -131,13 +135,124 @@ export interface CreateBookingDto {
 }
 
 @Injectable()
-export class PostSalesService {
+export class PostSalesService implements OnModuleInit {
   constructor(
     private readonly db: DatabaseService,
     private readonly pricingService: RealtyPricingService,
     private readonly ledgerService: RealtyLedgerService,
     private readonly interestService: RealtyInterestService
   ) {}
+
+  async onModuleInit() {
+    try {
+      await this.db.db.execute(sql`
+        CREATE TABLE IF NOT EXISTS re_booking_activities (
+          id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          tenant_id BIGINT NOT NULL,
+          booking_id BIGINT NOT NULL,
+          type VARCHAR(50) NOT NULL DEFAULT 'note',
+          content TEXT NOT NULL,
+          performed_by BIGINT NULL,
+          performed_by_name VARCHAR(150) NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_b_act_booking (booking_id),
+          INDEX idx_b_act_tenant (tenant_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
+    } catch (err) {
+      console.error('Failed to ensure re_booking_activities table:', err);
+    }
+
+    try {
+      const docCols = [
+        `ALTER TABLE re_booking_documents ADD COLUMN title VARCHAR(255) NULL;`,
+        `ALTER TABLE re_booking_documents ADD COLUMN verification_status VARCHAR(50) NOT NULL DEFAULT 'pending';`,
+        `ALTER TABLE re_booking_documents ADD COLUMN verified_by BIGINT NULL;`,
+        `ALTER TABLE re_booking_documents ADD COLUMN verified_by_name VARCHAR(150) NULL;`,
+        `ALTER TABLE re_booking_documents ADD COLUMN verified_at TIMESTAMP NULL;`,
+        `ALTER TABLE re_booking_documents ADD COLUMN verification_remarks TEXT NULL;`,
+      ];
+      for (const colQuery of docCols) {
+        try {
+          await this.db.db.execute(sql.raw(colQuery));
+        } catch {
+          // Column already exists or already modified
+        }
+      }
+    } catch (err) {
+      console.error('Failed to ensure re_booking_documents columns:', err);
+    }
+  }
+
+  async logBookingActivity(
+    tenantId: number,
+    bookingId: number,
+    type: string,
+    content: string,
+    userId?: number,
+    userName?: string
+  ) {
+    try {
+      await this.db.db.insert(schema.reBookingActivities).values({
+        tenantId,
+        bookingId,
+        type,
+        content,
+        performedBy: userId || null,
+        performedByName: userName || null,
+      });
+    } catch (e) {
+      console.error('Failed to log booking activity:', e);
+    }
+  }
+
+  async getBookingActivities(tenantId: number, bookingId: number) {
+    try {
+      const activities = await this.db.db
+        .select()
+        .from(schema.reBookingActivities)
+        .where(
+          and(
+            eq(schema.reBookingActivities.bookingId, bookingId),
+            eq(schema.reBookingActivities.tenantId, tenantId)
+          )
+        )
+        .orderBy(desc(schema.reBookingActivities.createdAt));
+      return activities;
+    } catch (e) {
+      console.error('Failed to get booking activities:', e);
+      return [];
+    }
+  }
+
+  async addBookingNote(
+    tenantId: number,
+    bookingId: number,
+    userId: number,
+    userName: string,
+    content: string
+  ) {
+    if (!content || !content.trim()) {
+      throw new BadRequestException('Note content is required');
+    }
+    const booking = await this.db.db.query.reBookings.findFirst({
+      where: and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)),
+    });
+    if (!booking) {
+      throw new NotFoundException(`Booking ID ${bookingId} not found`);
+    }
+
+    await this.db.db.insert(schema.reBookingActivities).values({
+      tenantId,
+      bookingId,
+      type: 'note',
+      content: content.trim(),
+      performedBy: userId,
+      performedByName: userName || 'User',
+    });
+
+    return { success: true, message: 'Note added successfully' };
+  }
 
   // ════════════════════════════════════════════════════════════════════════════
   // 1. DOCUMENT NUMBER GENERATOR
@@ -480,6 +595,14 @@ export class PostSalesService {
       });
     }
 
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'system',
+      `Booking created with Booking No ${bookingNo}. Net Agreement Value: ₹${calc.netAgreementValue.toLocaleString('en-IN')}, Status: ${initialStatus}.`,
+      userId
+    );
+
     return {
       success: true,
       bookingId,
@@ -495,10 +618,26 @@ export class PostSalesService {
   // 3. LIST BOOKINGS
   // ════════════════════════════════════════════════════════════════════════════
 
+  private async getCompanySiteIds(tenantId: number, companyId: number): Promise<number[]> {
+    const compSites = await this.db.db
+      .select({ id: schema.sites.id })
+      .from(schema.sites)
+      .where(
+        and(
+          eq(schema.sites.tenantId, tenantId),
+          eq(schema.sites.companyId, companyId),
+          isNull(schema.sites.deletedAt),
+          ne(schema.sites.status, 'inactive')
+        )
+      );
+    return compSites.map((s) => s.id);
+  }
+
   async listBookings(
     tenantId: number,
     query?: {
       siteId?: number | undefined;
+      companyId?: number | undefined;
       status?: string | undefined;
       search?: string | undefined;
     }
@@ -507,6 +646,10 @@ export class PostSalesService {
 
     if (query?.siteId) {
       conditions.push(eq(schema.reUnits.siteId, query.siteId));
+    } else if (query?.companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, query.companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reUnits.siteId, siteIds));
     }
     if (query?.status) {
       conditions.push(eq(schema.reBookings.status, query.status as any));
@@ -617,9 +760,34 @@ export class PostSalesService {
         })
       : null;
 
+    const site = unit?.siteId
+      ? await this.db.db.query.sites.findFirst({
+          where: eq(schema.sites.id, unit.siteId),
+        })
+      : null;
+
+    let company: any = null;
+    if (site?.companyId) {
+      company = await this.db.db.query.companies.findFirst({
+        where: eq(schema.companies.id, site.companyId),
+      });
+    }
+    if (!company) {
+      company = await this.db.db.query.companies.findFirst({
+        where: eq(schema.companies.tenantId, tenantId),
+      });
+    }
+
+    const tenant = await this.db.db.query.tenants.findFirst({
+      where: eq(schema.tenants.id, tenantId),
+    });
+
     const enrichedBooking = {
       ...booking,
       unit: unit ? { ...unit, floor: floorRecord, unitType: unitTypeRecord } : null,
+      site,
+      company,
+      tenant: tenant ? { id: tenant.id, name: tenant.name, logoUrl: tenant.logoUrl } : null,
       scheme,
       lead,
       channelPartner,
@@ -759,8 +927,12 @@ export class PostSalesService {
     const totalOutstanding = Math.max(0, totalDemanded - totalReceived);
     const balanceAgreementValue = Math.max(0, grandTotal - totalReceived);
 
+    const activities = await this.getBookingActivities(tenantId, bookingId);
+
     return {
       booking: enrichedBooking,
+      company: company || null,
+      tenant: tenant ? { id: tenant.id, name: tenant.name, logoUrl: tenant.logoUrl } : null,
       approval: approval || null,
       kpis: {
         agreementValue,
@@ -776,6 +948,7 @@ export class PostSalesService {
       parkings,
       documents,
       charges,
+      activities,
     };
   }
 
@@ -851,6 +1024,14 @@ export class PostSalesService {
       });
     }
 
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'approval',
+      `Booking approved by Sales Head. Remarks: "${remarks.trim()}"`,
+      userId
+    );
+
     return { success: true, status: 'booked', remarks: remarks.trim() };
   }
 
@@ -921,6 +1102,14 @@ export class PostSalesService {
         actedAt: now,
       });
     }
+
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'rejection',
+      `Booking rejected by Sales Head. Remarks: "${remarks.trim()}". Unit released back to inventory.`,
+      userId
+    );
 
     return { success: true, status: 'cancelled', remarks: remarks.trim(), message: 'Booking rejected and unit released back to inventory' };
   }
@@ -1107,9 +1296,22 @@ export class PostSalesService {
 
   async listDemands(
     tenantId: number,
-    query?: { siteId?: number | undefined; bookingId?: number | undefined; status?: string | undefined; search?: string | undefined }
+    query?: {
+      siteId?: number | undefined;
+      companyId?: number | undefined;
+      bookingId?: number | undefined;
+      status?: string | undefined;
+      search?: string | undefined;
+    }
   ) {
     const conditions = [eq(schema.reDemands.tenantId, tenantId)];
+    if (query?.siteId) {
+      conditions.push(eq(schema.reUnits.siteId, query.siteId));
+    } else if (query?.companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, query.companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reUnits.siteId, siteIds));
+    }
     if (query?.bookingId) {
       conditions.push(eq(schema.reDemands.bookingId, query.bookingId));
     }
@@ -1349,9 +1551,22 @@ export class PostSalesService {
 
   async listReceipts(
     tenantId: number,
-    query?: { bookingId?: number | undefined; status?: string | undefined; search?: string | undefined }
+    query?: {
+      siteId?: number | undefined;
+      companyId?: number | undefined;
+      bookingId?: number | undefined;
+      status?: string | undefined;
+      search?: string | undefined;
+    }
   ) {
     const conditions = [eq(schema.reReceipts.tenantId, tenantId)];
+    if (query?.siteId) {
+      conditions.push(eq(schema.reUnits.siteId, query.siteId));
+    } else if (query?.companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, query.companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reUnits.siteId, siteIds));
+    }
     if (query?.bookingId) {
       conditions.push(eq(schema.reReceipts.bookingId, query.bookingId));
     }
@@ -1877,54 +2092,94 @@ export class PostSalesService {
     return this.db.db
       .select()
       .from(schema.reLetterTemplates)
-      .where(eq(schema.reLetterTemplates.tenantId, tenantId));
+      .where(
+        and(
+          eq(schema.reLetterTemplates.tenantId, tenantId),
+          eq(schema.reLetterTemplates.active, true),
+          isNull(schema.reLetterTemplates.deletedAt),
+        ),
+      )
+      .orderBy(asc(schema.reLetterTemplates.type), desc(schema.reLetterTemplates.isDefault));
   }
 
   async issueLetter(tenantId: number, _userId: number, dto: IssueLetterDto) {
     const bookingDetail = await this.getBookingCustomer360(tenantId, dto.bookingId);
     const b = bookingDetail.booking;
     const app = bookingDetail.applicants[0];
-    const unit = b?.unit;
+    const coApp = bookingDetail.applicants[1];
+    const unit = b?.unit as any;
 
     const templates = await this.getLetterTemplates(tenantId);
-    let template = templates.find((t) => t.type === dto.templateType);
+    const effectiveSiteId = b?.site?.id || unit?.siteId;
+    const template = dto.templateId
+      ? templates.find((t) => t.id === Number(dto.templateId))
+      : templates.find((t) => t.type === dto.templateType && (t.siteId === null || t.siteId === effectiveSiteId));
 
     const customerName = `${app?.firstName || 'Valued Customer'} ${app?.lastName || ''}`.trim();
+    const coApplicantName = coApp ? `${coApp.firstName || ''} ${coApp.lastName || ''}`.trim() : 'N/A';
     const unitNo = unit?.unitNo || 'N/A';
     const agreementValue = parseFloat(b?.agreementValue || '0').toLocaleString('en-IN');
-    const outstanding = bookingDetail.kpis.totalOutstanding.toLocaleString('en-IN');
+    const totalReceived = Number(bookingDetail.kpis.totalReceived || 0).toLocaleString('en-IN');
+    const outstanding = Number(bookingDetail.kpis.totalOutstanding || 0).toLocaleString('en-IN');
     const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const bookingDate = b?.bookingDate
+      ? new Date(b.bookingDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : today;
 
-    let subject = dto.customSubject || `Letter from Kings Heights: ${dto.templateType.toUpperCase()}`;
+    const mergeValues: Record<string, string> = {
+      customer_name: customerName,
+      co_applicant_name: coApplicantName,
+      customer_email: app?.email || '',
+      customer_mobile: app?.mobile || '',
+      customer_address: app?.correspondenceAddress || app?.permanentAddress || '',
+      project_name: (b as any)?.site?.name || 'Kings Heights',
+      wing_name: unit?.wing?.name || 'Tower A',
+      floor_no: String(unit?.floorNo || ''),
+      unit_no: unitNo,
+      unit_type: unit?.unitType?.name || '',
+      carpet_area: unit?.carpetArea ? `${unit.carpetArea} sq.ft.` : '',
+      rera_reg_no: 'P51800045678',
+      booking_no: b?.bookingNo || '',
+      booking_date: bookingDate,
+      agreement_value: agreementValue,
+      total_received: totalReceived,
+      outstanding_amount: outstanding,
+      stage_name: 'Milestone Installment',
+      due_date: today,
+      bank_name: 'Lending Bank',
+      company_name: 'Kings Builders & Developers',
+      date: today,
+      letter_no: 'PENDING',
+    };
+
+    let subject =
+      dto.customSubject ||
+      template?.subject ||
+      `Letter from ${mergeValues.project_name}: ${dto.templateType.toUpperCase()}`;
     let body = dto.customBody || template?.bodyHtml || '';
 
     // If template was not seeded yet, fallback to high-quality template
     if (!body) {
       if (dto.templateType === 'demand') {
-        subject = `Demand Intimation for Unit ${unitNo} - Kings Heights`;
-        body = `Dear ${customerName},<br><br>This is to intimate you that the milestone construction for your unit <strong>${unitNo}</strong> has been achieved. Please find the demand for ₹${outstanding} due within 15 days.<br><br>Thank you,<br>Kings Builders & Developers`;
+        subject = `Demand Intimation for Unit ${unitNo} - ${mergeValues.project_name}`;
+        body = `Dear ${customerName},<br><br>This is to intimate you that the milestone construction for your unit <strong>${unitNo}</strong> has been achieved. Please find the demand for ₹${outstanding} due within 15 days.<br><br>Thank you,<br>${mergeValues.company_name}`;
       } else if (dto.templateType === 'allotment') {
-        subject = `Allotment Letter for Apartment ${unitNo} - Kings Heights`;
-        body = `Dear ${customerName},<br><br>We take immense pleasure in issuing this Provisional Allotment Letter for Unit <strong>${unitNo}</strong> at Kings Heights with an Agreement Value of ₹${agreementValue}.<br><br>Warm Regards,<br>Kings Builders & Developers`;
+        subject = `Allotment Letter for Apartment ${unitNo} - ${mergeValues.project_name}`;
+        body = `Dear ${customerName},<br><br>We take immense pleasure in issuing this Provisional Allotment Letter for Unit <strong>${unitNo}</strong> at ${mergeValues.project_name} with an Agreement Value of ₹${agreementValue}.<br><br>Warm Regards,<br>${mergeValues.company_name}`;
       } else {
         subject = `Communication for Unit ${unitNo}`;
-        body = `Dear ${customerName},<br><br>Regarding your booking for Unit ${unitNo} at Kings Heights on ${today}. Current outstanding balance: ₹${outstanding}.<br><br>Regards,<br>Kings Builders`;
+        body = `Dear ${customerName},<br><br>Regarding your booking for Unit ${unitNo} at ${mergeValues.project_name} on ${today}. Current outstanding balance: ₹${outstanding}.<br><br>Regards,<br>${mergeValues.company_name}`;
       }
     } else {
-      // Replace merge fields
-      body = body
-        .replace(/{{customer_name}}/g, customerName)
-        .replace(/{{unit_no}}/g, unitNo)
-        .replace(/{{agreement_value}}/g, agreementValue)
-        .replace(/{{outstanding_amount}}/g, outstanding)
-        .replace(/{{date}}/g, today);
+      subject = resolveLetterMergeFields(subject, mergeValues);
+      body = resolveLetterMergeFields(body, mergeValues);
     }
 
     const [letterResult] = await this.db.db.insert(schema.reLettersIssued).values({
       tenantId,
       bookingId: dto.bookingId,
       templateId: template?.id || 1,
-      sentVia: 'email',
+      sentVia: dto.channel || 'email',
       sentAt: new Date(),
       pdfUrl: null,
     });
@@ -1940,10 +2195,17 @@ export class PostSalesService {
     };
   }
 
-  async listLettersIssued(tenantId: number, bookingId?: number) {
+  async listLettersIssued(tenantId: number, bookingId?: number, siteId?: number, companyId?: number) {
     const conditions = [eq(schema.reLettersIssued.tenantId, tenantId)];
     if (bookingId) {
       conditions.push(eq(schema.reLettersIssued.bookingId, bookingId));
+    }
+    if (siteId) {
+      conditions.push(eq(schema.reUnits.siteId, siteId));
+    } else if (companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reUnits.siteId, siteIds));
     }
 
     const rows = await this.db.db
@@ -2220,7 +2482,229 @@ export class PostSalesService {
     };
   }
 
-  // ── 8. BOOKING & RECEIPT LIFECYCLE EXTENSIONS (Update/Delete) ──────────────
+  // ── 8. BOOKING & RECEIPT LIFECYCLE EXTENSIONS (Update/Delete/Modify) ──────
+  async updateBooking(
+    tenantId: number,
+    bookingId: number,
+    userId: number,
+    userName: string,
+    dto: {
+      status?: 'draft' | 'pending_approval' | 'booked' | 'agreement_done' | 'registered' | 'possession' | 'cancelled' | 'transferred';
+      bookingDate?: string;
+      agreementDate?: string;
+      registrationDate?: string;
+      registrationNo?: string;
+      loanBank?: string;
+      loanAmount?: number;
+      possessionDate?: string;
+      remarks?: string;
+      applicant?: {
+        title?: string;
+        firstName?: string;
+        lastName?: string;
+        mobile?: string;
+        email?: string;
+        pan?: string;
+        permanentAddress?: string;
+        city?: string;
+        pincode?: string;
+        occupation?: string;
+      };
+    }
+  ) {
+    const booking = await this.db.db.query.reBookings.findFirst({
+      where: and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)),
+    });
+    if (!booking) {
+      throw new NotFoundException(`Booking ID ${bookingId} not found`);
+    }
+
+    const updates: any = {};
+    const changes: string[] = [];
+
+    if (dto.status && dto.status !== booking.status) {
+      updates.status = dto.status;
+      changes.push(`status changed from ${booking.status} to ${dto.status}`);
+
+      // If status changed to agreement_done, registered, or possession, sync unit status
+      if (['agreement_done', 'registered', 'possession'].includes(dto.status)) {
+        await this.db.db
+          .update(schema.reUnits)
+          .set({ status: dto.status === 'possession' ? 'booked' : dto.status as any })
+          .where(eq(schema.reUnits.id, booking.unitId));
+      } else if (dto.status === 'cancelled') {
+        await this.db.db
+          .update(schema.reUnits)
+          .set({ status: 'available' })
+          .where(eq(schema.reUnits.id, booking.unitId));
+      }
+    }
+
+    if (dto.bookingDate !== undefined) {
+      updates.bookingDate = dto.bookingDate ? new Date(dto.bookingDate) : booking.bookingDate;
+    }
+    if (dto.agreementDate !== undefined) {
+      updates.agreementDate = dto.agreementDate ? new Date(dto.agreementDate) : null;
+      changes.push(`agreement date set to ${dto.agreementDate}`);
+    }
+    if (dto.registrationDate !== undefined) {
+      updates.registrationDate = dto.registrationDate ? new Date(dto.registrationDate) : null;
+      changes.push(`registration date set to ${dto.registrationDate}`);
+    }
+    if (dto.registrationNo !== undefined) {
+      updates.registrationNo = dto.registrationNo || null;
+      changes.push(`registration no set to ${dto.registrationNo}`);
+    }
+    if (dto.loanBank !== undefined) {
+      updates.loanBank = dto.loanBank || null;
+      changes.push(`loan bank updated to ${dto.loanBank}`);
+    }
+    if (dto.loanAmount !== undefined) {
+      updates.loanAmount = dto.loanAmount ? String(dto.loanAmount) : null;
+      changes.push(`loan amount updated to ₹${dto.loanAmount}`);
+    }
+    if (dto.possessionDate !== undefined) {
+      updates.possessionDate = dto.possessionDate ? new Date(dto.possessionDate) : null;
+      changes.push(`possession date set to ${dto.possessionDate}`);
+    }
+    if (dto.remarks !== undefined) {
+      changes.push('remarks updated');
+    }
+
+    updates.updatedAt = new Date();
+
+    await this.db.db
+      .update(schema.reBookings)
+      .set(updates)
+      .where(and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)));
+
+    // Update primary applicant if provided
+    if (dto.applicant) {
+      const appUpdates: any = { updatedAt: new Date() };
+      if (dto.applicant.title !== undefined) appUpdates.title = dto.applicant.title;
+      if (dto.applicant.firstName) appUpdates.firstName = dto.applicant.firstName;
+      if (dto.applicant.lastName) appUpdates.lastName = dto.applicant.lastName;
+      if (dto.applicant.mobile) appUpdates.mobile = dto.applicant.mobile;
+      if (dto.applicant.email !== undefined) appUpdates.email = dto.applicant.email;
+      if (dto.applicant.pan) appUpdates.pan = dto.applicant.pan.toUpperCase();
+      if (dto.applicant.permanentAddress !== undefined) appUpdates.permanentAddress = dto.applicant.permanentAddress;
+      if (dto.applicant.city !== undefined) appUpdates.city = dto.applicant.city;
+      if (dto.applicant.pincode !== undefined) appUpdates.pincode = dto.applicant.pincode;
+      if (dto.applicant.occupation !== undefined) appUpdates.occupation = dto.applicant.occupation;
+
+      await this.db.db
+        .update(schema.reBookingApplicants)
+        .set(appUpdates)
+        .where(
+          and(
+            eq(schema.reBookingApplicants.bookingId, bookingId),
+            eq(schema.reBookingApplicants.type, 'primary'),
+            eq(schema.reBookingApplicants.tenantId, tenantId)
+          )
+        );
+      changes.push('primary applicant details updated');
+    }
+
+    if (changes.length > 0) {
+      await this.logBookingActivity(
+        tenantId,
+        bookingId,
+        'update',
+        `Booking updated: ${changes.join(', ')}`,
+        userId,
+        userName
+      );
+    }
+
+    return { success: true, message: 'Booking updated successfully' };
+  }
+
+  async addCoApplicant(
+    tenantId: number,
+    bookingId: number,
+    userId: number,
+    userName: string,
+    dto: any
+  ) {
+    const existing = await this.db.db
+      .select()
+      .from(schema.reBookingApplicants)
+      .where(
+        and(
+          eq(schema.reBookingApplicants.bookingId, bookingId),
+          eq(schema.reBookingApplicants.tenantId, tenantId)
+        )
+      );
+    const coCount = existing.filter((a) => a.type !== 'primary').length;
+    if (coCount >= 3) {
+      throw new BadRequestException('Maximum 3 co-applicants allowed per booking');
+    }
+    const nextType = (`co${coCount + 1}`) as 'co1' | 'co2' | 'co3';
+
+    await this.db.db.insert(schema.reBookingApplicants).values({
+      uuid: randomUUID(),
+      tenantId,
+      bookingId,
+      type: nextType,
+      title: dto.title || 'Mr.',
+      firstName: dto.firstName,
+      middleName: dto.middleName || null,
+      lastName: dto.lastName,
+      pan: dto.pan ? dto.pan.toUpperCase() : null,
+      aadhaarEnc: dto.aadhaar ? encryptAadhaar(dto.aadhaar.replace(/\D/g, '')) : null,
+      mobile: dto.mobile || null,
+      email: dto.email || null,
+      relation: dto.relation || 'Co-Owner',
+      createdBy: userId,
+    });
+
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'update',
+      `Added co-applicant: ${dto.firstName} ${dto.lastName} (${dto.relation || 'Co-Owner'})`,
+      userId,
+      userName
+    );
+
+    return { success: true, message: 'Co-applicant added successfully' };
+  }
+
+  async deleteApplicant(tenantId: number, applicantId: number, userId: number, userName: string) {
+    const [app] = await this.db.db
+      .select()
+      .from(schema.reBookingApplicants)
+      .where(
+        and(
+          eq(schema.reBookingApplicants.id, applicantId),
+          eq(schema.reBookingApplicants.tenantId, tenantId)
+        )
+      )
+      .limit(1);
+
+    if (!app) {
+      throw new NotFoundException(`Applicant ID ${applicantId} not found`);
+    }
+    if (app.type === 'primary') {
+      throw new BadRequestException('Cannot delete primary applicant');
+    }
+
+    await this.db.db
+      .delete(schema.reBookingApplicants)
+      .where(eq(schema.reBookingApplicants.id, applicantId));
+
+    await this.logBookingActivity(
+      tenantId,
+      app.bookingId,
+      'update',
+      `Removed co-applicant: ${app.firstName} ${app.lastName}`,
+      userId,
+      userName
+    );
+
+    return { success: true, message: 'Co-applicant removed' };
+  }
+
   async deleteBooking(tenantId: number, bookingId: number, _userId: number) {
     const booking = await this.db.db.query.reBookings.findFirst({
       where: and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)),
@@ -2253,6 +2737,142 @@ export class PostSalesService {
     await this.db.db.delete(schema.reBookings).where(eq(schema.reBookings.id, bookingId));
 
     return { message: `Booking ${booking.bookingNo} deleted successfully and Unit released back to inventory.` };
+  }
+
+  async addBookingDocument(
+    tenantId: number,
+    bookingId: number,
+    userId: number,
+    userName: string,
+    data: {
+      title: string;
+      type?: 'pan' | 'aadhaar' | 'photo' | 'agreement' | 'registration' | 'allotment' | 'other';
+      fileUrl?: string;
+      isPrivate?: boolean;
+    }
+  ) {
+    if (!data.title || !data.title.trim()) {
+      throw new BadRequestException('Document title is required');
+    }
+    const booking = await this.db.db.query.reBookings.findFirst({
+      where: and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)),
+    });
+    if (!booking) {
+      throw new NotFoundException(`Booking ID ${bookingId} not found`);
+    }
+
+    const docType = data.type || 'other';
+    const fileUrl = data.fileUrl && data.fileUrl.trim()
+      ? data.fileUrl.trim()
+      : `/uploads/documents/booking-${bookingId}-${Date.now()}.pdf`;
+
+    const [inserted] = await this.db.db.insert(schema.reBookingDocuments).values({
+      tenantId,
+      bookingId,
+      title: data.title.trim(),
+      type: docType,
+      fileUrl,
+      isPrivate: data.isPrivate ?? true,
+      verificationStatus: 'pending',
+      createdBy: userId,
+    });
+
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'document_upload',
+      `Uploaded document: "${data.title.trim()}" (${docType.toUpperCase()})`,
+      userId,
+      userName
+    );
+
+    return { success: true, documentId: (inserted as any)?.insertId };
+  }
+
+  async verifyBookingDocument(
+    tenantId: number,
+    bookingId: number,
+    documentId: number,
+    userId: number,
+    userName: string,
+    verification: {
+      status: 'verified' | 'rejected';
+      remarks?: string;
+    }
+  ) {
+    if (!['verified', 'rejected'].includes(verification.status)) {
+      throw new BadRequestException('Verification status must be "verified" or "rejected"');
+    }
+
+    const doc = await this.db.db.query.reBookingDocuments.findFirst({
+      where: and(
+        eq(schema.reBookingDocuments.id, documentId),
+        eq(schema.reBookingDocuments.bookingId, bookingId),
+        eq(schema.reBookingDocuments.tenantId, tenantId)
+      ),
+    });
+    if (!doc) {
+      throw new NotFoundException(`Document ID ${documentId} not found`);
+    }
+
+    await this.db.db
+      .update(schema.reBookingDocuments)
+      .set({
+        verificationStatus: verification.status,
+        verifiedBy: userId,
+        verifiedByName: userName,
+        verifiedAt: new Date(),
+        verificationRemarks: verification.remarks ? verification.remarks.trim() : null,
+      })
+      .where(eq(schema.reBookingDocuments.id, documentId));
+
+    const statusLabel = verification.status === 'verified' ? 'Verified ✓' : 'Rejected ✕';
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'document_verification',
+      `Document "${doc.title || doc.type}" marked as ${statusLabel} by ${userName}${
+        verification.remarks ? `: "${verification.remarks.trim()}"` : ''
+      }`,
+      userId,
+      userName
+    );
+
+    return { success: true, message: `Document marked as ${verification.status}` };
+  }
+
+  async deleteBookingDocument(
+    tenantId: number,
+    bookingId: number,
+    documentId: number,
+    userId: number,
+    userName: string
+  ) {
+    const doc = await this.db.db.query.reBookingDocuments.findFirst({
+      where: and(
+        eq(schema.reBookingDocuments.id, documentId),
+        eq(schema.reBookingDocuments.bookingId, bookingId),
+        eq(schema.reBookingDocuments.tenantId, tenantId)
+      ),
+    });
+    if (!doc) {
+      throw new NotFoundException(`Document ID ${documentId} not found`);
+    }
+
+    await this.db.db
+      .delete(schema.reBookingDocuments)
+      .where(eq(schema.reBookingDocuments.id, documentId));
+
+    await this.logBookingActivity(
+      tenantId,
+      bookingId,
+      'document_delete',
+      `Deleted document: "${doc.title || doc.type}"`,
+      userId,
+      userName
+    );
+
+    return { success: true, message: 'Document removed' };
   }
 
   async updateReceipt(tenantId: number, receiptId: number, _userId: number, dto: any) {

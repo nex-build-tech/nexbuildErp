@@ -120,6 +120,12 @@ void main() {
 
       await tester.pumpAndSettle();
 
+      // Navigate to previous month so day 15 is always in the past
+      final prevBtn = find.byTooltip('Previous month');
+      expect(prevBtn, findsOneWidget);
+      await tester.tap(prevBtn);
+      await tester.pumpAndSettle();
+
       // Tap day 15 in the calendar grid
       final day15 = find.text('15');
       expect(day15, findsOneWidget);

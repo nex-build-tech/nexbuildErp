@@ -33,23 +33,21 @@ export class RolesController {
   constructor(private readonly rolesService: RolesService) {}
 
   /**
-   * Helper to verify caller is super_admin or admin
+   * Helper to verify caller is super_admin
    */
   private checkAdminAccess(req: AuthenticatedRequest) {
     const roleCode = (req.user?.roleCode || '').toLowerCase();
-    const isAllowed =
+    const isSuperAdmin =
       roleCode === 'super_admin' ||
-      roleCode === 'admin' ||
-      roleCode === 'boss' ||
       (req.user?.roles &&
-        req.user.roles.some((r) => ['super_admin', 'admin', 'boss'].includes(r.toLowerCase())));
+        req.user.roles.some((r) => r.toLowerCase() === 'super_admin'));
 
-    if (!isAllowed) {
+    if (!isSuperAdmin) {
       throw new ForbiddenException(
-        'Access Denied: Only Platform Super Admin and Tenant Administrators can manage roles and permissions.',
+        'Access Denied: Only Platform Super Admin can manage roles and permissions.',
       );
     }
-    return roleCode === 'super_admin';
+    return true;
   }
 
   @Get()

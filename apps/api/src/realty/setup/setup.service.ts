@@ -18,12 +18,19 @@ import {
   reSchemes,
   reSchemeStages,
   reSalesDropdownMasters,
+  reLetterTemplates,
   sites,
   companies,
 } from '../../database/schema';
-import { eq, and, asc, desc, sql } from 'drizzle-orm';
+import { eq, ne, and, asc, desc, sql, isNull, or } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { validateSchemeStages, SchemeStageInput } from './scheme-validation.util';
+import {
+  LETTER_TEMPLATE_TYPES,
+  LETTER_MERGE_FIELDS,
+  DEFAULT_LETTER_TEMPLATES,
+  LetterTemplateType,
+} from './letter-templates.constants';
 
 @Injectable()
 export class SetupService implements OnModuleInit {
@@ -73,7 +80,7 @@ export class SetupService implements OnModuleInit {
           bank_account_no VARCHAR(50),
           bank_ifsc VARCHAR(20),
           bank_branch VARCHAR(100),
-          logo_url TEXT,
+          logo_url MEDIUMTEXT,
           status ENUM('active', 'inactive') DEFAULT 'active' NOT NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP NOT NULL,
@@ -89,6 +96,71 @@ export class SetupService implements OnModuleInit {
       if (Number(existing[0]?.count || 0) === 0) {
         await this.seedDefaultSalesMasters(1);
       }
+
+      // Ensure banner and images columns exist on re_project_settings
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_project_settings ADD COLUMN banner_url MEDIUMTEXT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_project_settings ADD COLUMN images_json MEDIUMTEXT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_project_settings ADD COLUMN brochure_url TEXT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_project_settings
+            MODIFY COLUMN banner_url MEDIUMTEXT NULL,
+            MODIFY COLUMN images_json MEDIUMTEXT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE companies ADD COLUMN icon_url MEDIUMTEXT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE companies ADD COLUMN favicon_url MEDIUMTEXT NULL;
+        `);
+      } catch {}
+      // Upgrade existing TEXT image columns to MEDIUMTEXT for base64 data URIs
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE companies
+            MODIFY COLUMN logo_url MEDIUMTEXT NULL,
+            MODIFY COLUMN icon_url MEDIUMTEXT NULL,
+            MODIFY COLUMN favicon_url MEDIUMTEXT NULL;
+        `);
+      } catch {}
+
+      // Ensure extended columns exist on re_letter_templates
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN site_id BIGINT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN subject VARCHAR(255) NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_letter_templates ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0;
+        `);
+      } catch {}
     } catch (err) {
       console.error('Failed to initialize re_sales_dropdown_masters:', err);
     }
@@ -120,7 +192,7 @@ export class SetupService implements OnModuleInit {
     };
   }
 
-  async upsertProjectSettings(tenantId: number, siteId: number, data: Partial<typeof reProjectSettings.$inferInsert>) {
+  async upsertProjectSettings(tenantId: number, siteId: number, data: Partial<typeof reProjectSettings.$inferInsert> & Record<string, any>) {
     const [site] = await this.dbService.db
       .select()
       .from(sites)
@@ -130,6 +202,53 @@ export class SetupService implements OnModuleInit {
     if (!site) {
       throw new NotFoundException(`Site ID ${siteId} not found`);
     }
+
+    const parseDateOrNull = (val: any): Date | null => {
+      if (!val) return null;
+      if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (!trimmed) return null;
+        const d = new Date(trimmed);
+        return isNaN(d.getTime()) ? null : d;
+      }
+      return null;
+    };
+
+    const parseDecimalString = (val: any, fallback?: string): string | undefined => {
+      if (val === undefined || val === null || val === '') {
+        return fallback;
+      }
+      return String(val);
+    };
+
+    const parseNumber = (val: any, fallback?: number): number | undefined => {
+      if (val === undefined || val === null || val === '') {
+        return fallback;
+      }
+      const num = Number(val);
+      return isNaN(num) ? fallback : num;
+    };
+
+    const sanitizedData = {
+      reraNo: data.reraNo || null,
+      launchDate: parseDateOrNull(data.launchDate),
+      possessionDate: parseDateOrNull(data.possessionDate),
+      stampDutyPct: parseDecimalString(data.stampDutyPct, '6.0000'),
+      metroCessPct: parseDecimalString(data.metroCessPct, '0.0000'),
+      registrationPct: parseDecimalString(data.registrationPct, '1.0000'),
+      registrationCap: parseDecimalString(data.registrationCap, '30000.00'),
+      interestRatePa: parseDecimalString(data.interestRatePa),
+      interestGraceDays: parseNumber(data.interestGraceDays, 10),
+      gstRateUnderConstruction: parseDecimalString(data.gstRateUnderConstruction, '5.0000'),
+      holdHoursDefault: parseNumber(data.holdHoursDefault, 48),
+      cpTagValidityDays: parseNumber(data.cpTagValidityDays, 60),
+      letterheadHtml: data.letterheadHtml || null,
+      bankDetailsText: data.bankDetailsText || null,
+      bannerUrl: data.bannerUrl || null,
+      imagesJson: data.imagesJson ? (typeof data.imagesJson === 'string' ? data.imagesJson : JSON.stringify(data.imagesJson)) : null,
+      brochureUrl: data.brochureUrl || null,
+    };
 
     const [existing] = await this.dbService.db
       .select()
@@ -141,7 +260,7 @@ export class SetupService implements OnModuleInit {
       await this.dbService.db
         .update(reProjectSettings)
         .set({
-          ...data,
+          ...sanitizedData,
           updatedAt: new Date(),
         })
         .where(eq(reProjectSettings.id, existing.id));
@@ -155,20 +274,7 @@ export class SetupService implements OnModuleInit {
       await this.dbService.db.insert(reProjectSettings).values({
         uuid: uuidv4(),
         siteId,
-        reraNo: data.reraNo,
-        launchDate: data.launchDate,
-        possessionDate: data.possessionDate,
-        stampDutyPct: data.stampDutyPct ? String(data.stampDutyPct) : '6.0000',
-        metroCessPct: data.metroCessPct ? String(data.metroCessPct) : '0.0000',
-        registrationPct: data.registrationPct ? String(data.registrationPct) : '1.0000',
-        registrationCap: data.registrationCap ? String(data.registrationCap) : '30000.00',
-        interestRatePa: data.interestRatePa ? String(data.interestRatePa) : undefined,
-        interestGraceDays: data.interestGraceDays ?? 10,
-        gstRateUnderConstruction: data.gstRateUnderConstruction ? String(data.gstRateUnderConstruction) : '5.0000',
-        holdHoursDefault: data.holdHoursDefault ?? 48,
-        cpTagValidityDays: data.cpTagValidityDays ?? 60,
-        letterheadHtml: data.letterheadHtml,
-        bankDetailsText: data.bankDetailsText,
+        ...sanitizedData,
       });
 
       const [created] = await this.dbService.db
@@ -213,19 +319,93 @@ export class SetupService implements OnModuleInit {
     return created;
   }
 
-  async getWings(tenantId: number, phaseId?: number) {
+  async getWings(tenantId: number, phaseId?: number, siteId?: number) {
     if (phaseId) {
       return this.dbService.db
         .select()
         .from(reWings)
-        .where(and(eq(reWings.tenantId, tenantId), eq(reWings.phaseId, phaseId)))
+        .where(and(eq(reWings.tenantId, tenantId), eq(reWings.phaseId, phaseId), isNull(reWings.deletedAt)))
+        .orderBy(asc(reWings.name));
+    }
+    if (siteId) {
+      return this.dbService.db
+        .select({
+          id: reWings.id,
+          uuid: reWings.uuid,
+          tenantId: reWings.tenantId,
+          phaseId: reWings.phaseId,
+          name: reWings.name,
+          totalFloors: reWings.totalFloors,
+          createdBy: reWings.createdBy,
+          createdAt: reWings.createdAt,
+          updatedAt: reWings.updatedAt,
+          deletedAt: reWings.deletedAt,
+        })
+        .from(reWings)
+        .innerJoin(rePhases, eq(reWings.phaseId, rePhases.id))
+        .where(and(eq(reWings.tenantId, tenantId), eq(rePhases.siteId, siteId), isNull(reWings.deletedAt)))
         .orderBy(asc(reWings.name));
     }
     return this.dbService.db
       .select()
       .from(reWings)
-      .where(eq(reWings.tenantId, tenantId))
+      .where(and(eq(reWings.tenantId, tenantId), isNull(reWings.deletedAt)))
       .orderBy(asc(reWings.name));
+  }
+
+  async updateWing(
+    tenantId: number,
+    id: number,
+    data: { name?: string; totalFloors?: number }
+  ) {
+    const [wing] = await this.dbService.db
+      .select()
+      .from(reWings)
+      .where(and(eq(reWings.tenantId, tenantId), eq(reWings.id, id), isNull(reWings.deletedAt)))
+      .limit(1);
+    if (!wing) throw new NotFoundException('Wing not found');
+
+    const updateData: any = { updatedAt: new Date() };
+    if (data.name) updateData.name = data.name;
+    if (data.totalFloors !== undefined) updateData.totalFloors = Number(data.totalFloors);
+
+    await this.dbService.db
+      .update(reWings)
+      .set(updateData)
+      .where(and(eq(reWings.tenantId, tenantId), eq(reWings.id, id)));
+
+    const [updated] = await this.dbService.db
+      .select()
+      .from(reWings)
+      .where(and(eq(reWings.tenantId, tenantId), eq(reWings.id, id)));
+    return updated;
+  }
+
+  async deleteWing(tenantId: number, id: number) {
+    const [wing] = await this.dbService.db
+      .select()
+      .from(reWings)
+      .where(and(eq(reWings.tenantId, tenantId), eq(reWings.id, id), isNull(reWings.deletedAt)))
+      .limit(1);
+    if (!wing) throw new NotFoundException('Wing not found');
+
+    const unitCount = await this.dbService.db
+      .select({ count: sql<number>`count(*)` })
+      .from(reUnits)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.wingId, id), isNull(reUnits.deletedAt)));
+
+    if (Number(unitCount[0]?.count || 0) > 0) {
+      throw new BadRequestException(
+        `Cannot delete wing "${wing.name}" because it has ${unitCount[0]?.count || 0} unit(s) linked to it. Please remove or reassign the units first.`
+      );
+    }
+
+    await this.dbService.db
+      .update(reWings)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(reWings.tenantId, tenantId), eq(reWings.id, id)));
+
+    return { success: true, message: `Wing "${wing.name}" deleted successfully` };
   }
 
   async createWing(
@@ -279,18 +459,38 @@ export class SetupService implements OnModuleInit {
     return wing;
   }
 
-  async getFloors(tenantId: number, wingId?: number) {
+  async getFloors(tenantId: number, wingId?: number, siteId?: number) {
     if (wingId) {
       return this.dbService.db
         .select()
         .from(reFloors)
-        .where(and(eq(reFloors.tenantId, tenantId), eq(reFloors.wingId, wingId)))
+        .where(and(eq(reFloors.tenantId, tenantId), eq(reFloors.wingId, wingId), isNull(reFloors.deletedAt)))
+        .orderBy(asc(reFloors.levelNo));
+    }
+    if (siteId) {
+      return this.dbService.db
+        .select({
+          id: reFloors.id,
+          uuid: reFloors.uuid,
+          tenantId: reFloors.tenantId,
+          wingId: reFloors.wingId,
+          name: reFloors.name,
+          levelNo: reFloors.levelNo,
+          createdBy: reFloors.createdBy,
+          createdAt: reFloors.createdAt,
+          updatedAt: reFloors.updatedAt,
+          deletedAt: reFloors.deletedAt,
+        })
+        .from(reFloors)
+        .innerJoin(reWings, eq(reFloors.wingId, reWings.id))
+        .innerJoin(rePhases, eq(reWings.phaseId, rePhases.id))
+        .where(and(eq(reFloors.tenantId, tenantId), eq(rePhases.siteId, siteId), isNull(reFloors.deletedAt)))
         .orderBy(asc(reFloors.levelNo));
     }
     return this.dbService.db
       .select()
       .from(reFloors)
-      .where(eq(reFloors.tenantId, tenantId))
+      .where(and(eq(reFloors.tenantId, tenantId), isNull(reFloors.deletedAt)))
       .orderBy(asc(reFloors.levelNo));
   }
 
@@ -346,7 +546,7 @@ export class SetupService implements OnModuleInit {
     return this.dbService.db
       .select()
       .from(reUnitTypes)
-      .where(eq(reUnitTypes.tenantId, tenantId))
+      .where(and(eq(reUnitTypes.tenantId, tenantId), isNull(reUnitTypes.deletedAt)))
       .orderBy(asc(reUnitTypes.code));
   }
 
@@ -384,13 +584,40 @@ export class SetupService implements OnModuleInit {
         ...data,
         updatedAt: new Date(),
       })
-      .where(and(eq(reUnitTypes.tenantId, tenantId), eq(reUnitTypes.id, id)));
+      .where(and(eq(reUnitTypes.tenantId, tenantId), eq(reUnitTypes.id, id), isNull(reUnitTypes.deletedAt)));
 
     const [updated] = await this.dbService.db
       .select()
       .from(reUnitTypes)
       .where(and(eq(reUnitTypes.tenantId, tenantId), eq(reUnitTypes.id, id)));
     return updated;
+  }
+
+  async deleteUnitType(tenantId: number, id: number) {
+    const [ut] = await this.dbService.db
+      .select()
+      .from(reUnitTypes)
+      .where(and(eq(reUnitTypes.tenantId, tenantId), eq(reUnitTypes.id, id), isNull(reUnitTypes.deletedAt)))
+      .limit(1);
+    if (!ut) throw new NotFoundException('Unit configuration not found');
+
+    const unitCount = await this.dbService.db
+      .select({ count: sql<number>`count(*)` })
+      .from(reUnits)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.unitTypeId, id), isNull(reUnits.deletedAt)));
+
+    if (Number(unitCount[0]?.count || 0) > 0) {
+      throw new BadRequestException(
+        `Cannot delete configuration "${ut.code}" because ${unitCount[0]?.count || 0} unit(s) are linked to it. Reassign or delete those units first.`
+      );
+    }
+
+    await this.dbService.db
+      .update(reUnitTypes)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(reUnitTypes.tenantId, tenantId), eq(reUnitTypes.id, id)));
+
+    return { success: true, message: `Configuration "${ut.code}" deleted successfully` };
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -400,17 +627,55 @@ export class SetupService implements OnModuleInit {
     tenantId: number,
     query: { siteId?: number | undefined; wingId?: number | undefined; floorId?: number | undefined; status?: string | undefined },
   ) {
-    const conditions = [eq(reUnits.tenantId, tenantId)];
+    const conditions = [eq(reUnits.tenantId, tenantId), isNull(reUnits.deletedAt)];
     if (query.siteId) conditions.push(eq(reUnits.siteId, query.siteId));
     if (query.wingId) conditions.push(eq(reUnits.wingId, query.wingId));
     if (query.floorId) conditions.push(eq(reUnits.floorId, query.floorId));
     if (query.status) conditions.push(eq(reUnits.status, query.status as any));
 
-    return this.dbService.db
-      .select()
+    const rows = await this.dbService.db
+      .select({
+        id: reUnits.id,
+        uuid: reUnits.uuid,
+        tenantId: reUnits.tenantId,
+        siteId: reUnits.siteId,
+        wingId: reUnits.wingId,
+        floorId: reUnits.floorId,
+        unitNo: reUnits.unitNo,
+        unitTypeId: reUnits.unitTypeId,
+        carpetArea: reUnits.carpetArea,
+        balconyArea: reUnits.balconyArea,
+        terraceArea: reUnits.terraceArea,
+        saleableArea: reUnits.saleableArea,
+        facing: reUnits.facing,
+        baseRate: reUnits.baseRate,
+        floorRiseRate: reUnits.floorRiseRate,
+        plcAmount: reUnits.plcAmount,
+        status: reUnits.status,
+        holdBy: reUnits.holdBy,
+        holdTill: reUnits.holdTill,
+        isInvestor: reUnits.isInvestor,
+        createdBy: reUnits.createdBy,
+        createdAt: reUnits.createdAt,
+        updatedAt: reUnits.updatedAt,
+        unitType: {
+          id: reUnitTypes.id,
+          name: reUnitTypes.name,
+          code: reUnitTypes.code,
+        },
+        floor: {
+          id: reFloors.id,
+          name: reFloors.name,
+          levelNo: reFloors.levelNo,
+        },
+      })
       .from(reUnits)
+      .leftJoin(reUnitTypes, eq(reUnits.unitTypeId, reUnitTypes.id))
+      .leftJoin(reFloors, eq(reUnits.floorId, reFloors.id))
       .where(and(...conditions))
       .orderBy(asc(reUnits.unitNo));
+
+    return rows;
   }
 
   async createUnit(tenantId: number, data: typeof reUnits.$inferInsert, userId?: number) {
@@ -426,6 +691,77 @@ export class SetupService implements OnModuleInit {
       .from(reUnits)
       .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.uuid, uuid)));
     return created;
+  }
+
+  async updateUnit(
+    tenantId: number,
+    id: number,
+    data: {
+      unitNo?: string;
+      unitTypeId?: number;
+      floorId?: number;
+      wingId?: number;
+      carpetArea?: number | string;
+      balconyArea?: number | string;
+      saleableArea?: number | string;
+      facing?: string;
+      baseRate?: number | string;
+      floorRiseRate?: number | string;
+      plcAmount?: number | string;
+      status?: any;
+    }
+  ) {
+    const [unit] = await this.dbService.db
+      .select()
+      .from(reUnits)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.id, id), isNull(reUnits.deletedAt)))
+      .limit(1);
+    if (!unit) throw new NotFoundException('Unit not found');
+
+    const updateData: any = { updatedAt: new Date() };
+    if (data.unitNo) updateData.unitNo = data.unitNo;
+    if (data.unitTypeId) updateData.unitTypeId = Number(data.unitTypeId);
+    if (data.floorId) updateData.floorId = Number(data.floorId);
+    if (data.wingId) updateData.wingId = Number(data.wingId);
+    if (data.carpetArea !== undefined) updateData.carpetArea = data.carpetArea ? String(data.carpetArea) : null;
+    if (data.balconyArea !== undefined) updateData.balconyArea = data.balconyArea ? String(data.balconyArea) : null;
+    if (data.saleableArea !== undefined) updateData.saleableArea = data.saleableArea ? String(data.saleableArea) : null;
+    if (data.facing !== undefined) updateData.facing = data.facing || null;
+    if (data.baseRate !== undefined) updateData.baseRate = data.baseRate ? String(data.baseRate) : null;
+    if (data.floorRiseRate !== undefined) updateData.floorRiseRate = data.floorRiseRate ? String(data.floorRiseRate) : null;
+    if (data.plcAmount !== undefined) updateData.plcAmount = data.plcAmount ? String(data.plcAmount) : null;
+    if (data.status) updateData.status = data.status;
+
+    await this.dbService.db
+      .update(reUnits)
+      .set(updateData)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.id, id)));
+
+    const [updated] = await this.dbService.db
+      .select()
+      .from(reUnits)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.id, id)));
+    return updated;
+  }
+
+  async deleteUnit(tenantId: number, id: number) {
+    const [unit] = await this.dbService.db
+      .select()
+      .from(reUnits)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.id, id), isNull(reUnits.deletedAt)))
+      .limit(1);
+    if (!unit) throw new NotFoundException('Unit not found');
+
+    if (['booked', 'agreement', 'registered', 'possession'].includes(unit.status)) {
+      throw new BadRequestException(`Cannot delete unit ${unit.unitNo} because it is in '${unit.status}' status.`);
+    }
+
+    await this.dbService.db
+      .update(reUnits)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.id, id)));
+
+    return { success: true, message: `Unit ${unit.unitNo} deleted successfully` };
   }
 
   async bulkGenerateUnits(
@@ -452,7 +788,60 @@ export class SetupService implements OnModuleInit {
       throw new BadRequestException('No units provided for generation');
     }
 
-    const rowsToInsert = data.units.map((u) => ({
+    // Deduplicate within the incoming payload by unitNo
+    const uniqueInputMap = new Map<string, typeof data.units[number]>();
+    for (const u of data.units) {
+      const normalizedUnitNo = String(u.unitNo).trim();
+      if (normalizedUnitNo && !uniqueInputMap.has(normalizedUnitNo)) {
+        uniqueInputMap.set(normalizedUnitNo, { ...u, unitNo: normalizedUnitNo });
+      }
+    }
+    const dedupedInput = Array.from(uniqueInputMap.values());
+
+    // Fetch existing units in this wing (both active and soft-deleted)
+    const existingUnits = await this.dbService.db
+      .select({
+        id: reUnits.id,
+        unitNo: reUnits.unitNo,
+        deletedAt: reUnits.deletedAt,
+      })
+      .from(reUnits)
+      .where(and(eq(reUnits.tenantId, tenantId), eq(reUnits.wingId, data.wingId)));
+
+    const activeUnitNos = new Set<string>();
+    const softDeletedIdsToPurge: number[] = [];
+    const incomingUnitNos = new Set(dedupedInput.map((u) => u.unitNo));
+
+    for (const ex of existingUnits) {
+      if (ex.deletedAt) {
+        if (incomingUnitNos.has(ex.unitNo)) {
+          softDeletedIdsToPurge.push(ex.id);
+        }
+      } else {
+        activeUnitNos.add(ex.unitNo);
+      }
+    }
+
+    // Purge soft-deleted rows that are being re-generated so the unique index doesn't block them
+    if (softDeletedIdsToPurge.length > 0) {
+      await this.dbService.db
+        .delete(reUnits)
+        .where(
+          and(
+            eq(reUnits.tenantId, tenantId),
+            sql`${reUnits.id} IN (${sql.join(softDeletedIdsToPurge.map((id) => sql`${id}`), sql`, `)})`,
+          ),
+        );
+    }
+
+    const unitsToCreate = dedupedInput.filter((u) => !activeUnitNos.has(u.unitNo));
+    if (unitsToCreate.length === 0) {
+      throw new BadRequestException(
+        'All generated unit numbers already exist in this wing. Please choose a different floor range or wing.',
+      );
+    }
+
+    const rowsToInsert = unitsToCreate.map((u) => ({
       uuid: uuidv4(),
       tenantId,
       siteId: data.siteId,
@@ -460,22 +849,31 @@ export class SetupService implements OnModuleInit {
       floorId: u.floorId,
       unitNo: u.unitNo,
       unitTypeId: u.unitTypeId,
-      carpetArea: u.carpetArea ? String(u.carpetArea) : undefined,
-      balconyArea: u.balconyArea ? String(u.balconyArea) : undefined,
-      saleableArea: u.saleableArea ? String(u.saleableArea) : undefined,
-      facing: u.facing,
-      baseRate: u.baseRate ? String(u.baseRate) : undefined,
-      floorRiseRate: u.floorRiseRate ? String(u.floorRiseRate) : undefined,
-      plcAmount: u.plcAmount ? String(u.plcAmount) : undefined,
+      carpetArea: u.carpetArea !== undefined && u.carpetArea !== null ? String(u.carpetArea) : undefined,
+      balconyArea: u.balconyArea !== undefined && u.balconyArea !== null ? String(u.balconyArea) : undefined,
+      saleableArea: u.saleableArea !== undefined && u.saleableArea !== null ? String(u.saleableArea) : undefined,
+      facing: u.facing || undefined,
+      baseRate: u.baseRate !== undefined && u.baseRate !== null ? String(u.baseRate) : undefined,
+      floorRiseRate: u.floorRiseRate !== undefined && u.floorRiseRate !== null ? String(u.floorRiseRate) : undefined,
+      plcAmount: u.plcAmount !== undefined && u.plcAmount !== null ? String(u.plcAmount) : undefined,
       status: 'available' as const,
       createdBy: userId,
     }));
 
-    await this.dbService.db.insert(reUnits).values(rowsToInsert);
+    try {
+      const CHUNK_SIZE = 200;
+      for (let i = 0; i < rowsToInsert.length; i += CHUNK_SIZE) {
+        await this.dbService.db.insert(reUnits).values(rowsToInsert.slice(i, i + CHUNK_SIZE));
+      }
+    } catch (err: any) {
+      const sqlMsg = err?.cause?.sqlMessage || err?.cause?.message || err?.message || 'Database insert failed';
+      throw new BadRequestException(`Failed to generate units: ${sqlMsg}`);
+    }
 
     return {
       success: true,
       count: rowsToInsert.length,
+      skipped: dedupedInput.length - rowsToInsert.length,
     };
   }
 
@@ -483,7 +881,7 @@ export class SetupService implements OnModuleInit {
   // 5. PARKING SLOTS
   // ═════════════════════════════════════════════════════════════════════════
   async getParkingSlots(tenantId: number, query: { siteId?: number | undefined; wingId?: number | undefined; status?: string | undefined }) {
-    const conditions = [eq(reParkingSlots.tenantId, tenantId)];
+    const conditions = [eq(reParkingSlots.tenantId, tenantId), isNull(reParkingSlots.deletedAt)];
     if (query.siteId) conditions.push(eq(reParkingSlots.siteId, query.siteId));
     if (query.wingId) conditions.push(eq(reParkingSlots.wingId, query.wingId));
     if (query.status) conditions.push(eq(reParkingSlots.status, query.status as any));
@@ -523,6 +921,61 @@ export class SetupService implements OnModuleInit {
       .from(reParkingSlots)
       .where(and(eq(reParkingSlots.tenantId, tenantId), eq(reParkingSlots.uuid, uuid)));
     return created;
+  }
+
+  async updateParkingSlot(
+    tenantId: number,
+    id: number,
+    data: {
+      slotNo?: string;
+      type?: 'open' | 'stilt' | 'podium' | 'basement';
+      price?: number | string;
+      status?: 'available' | 'hold' | 'booked';
+    }
+  ) {
+    const [slot] = await this.dbService.db
+      .select()
+      .from(reParkingSlots)
+      .where(and(eq(reParkingSlots.tenantId, tenantId), eq(reParkingSlots.id, id), isNull(reParkingSlots.deletedAt)))
+      .limit(1);
+    if (!slot) throw new NotFoundException('Parking slot not found');
+
+    const updateData: any = { updatedAt: new Date() };
+    if (data.slotNo) updateData.slotNo = data.slotNo;
+    if (data.type) updateData.type = data.type;
+    if (data.price !== undefined) updateData.price = String(data.price);
+    if (data.status) updateData.status = data.status;
+
+    await this.dbService.db
+      .update(reParkingSlots)
+      .set(updateData)
+      .where(and(eq(reParkingSlots.tenantId, tenantId), eq(reParkingSlots.id, id)));
+
+    const [updated] = await this.dbService.db
+      .select()
+      .from(reParkingSlots)
+      .where(and(eq(reParkingSlots.tenantId, tenantId), eq(reParkingSlots.id, id)));
+    return updated;
+  }
+
+  async deleteParkingSlot(tenantId: number, id: number) {
+    const [slot] = await this.dbService.db
+      .select()
+      .from(reParkingSlots)
+      .where(and(eq(reParkingSlots.tenantId, tenantId), eq(reParkingSlots.id, id), isNull(reParkingSlots.deletedAt)))
+      .limit(1);
+    if (!slot) throw new NotFoundException('Parking slot not found');
+
+    if (slot.status === 'booked') {
+      throw new BadRequestException(`Cannot delete parking slot ${slot.slotNo} because it is booked.`);
+    }
+
+    await this.dbService.db
+      .update(reParkingSlots)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(reParkingSlots.tenantId, tenantId), eq(reParkingSlots.id, id)));
+
+    return { success: true, message: `Parking slot ${slot.slotNo} deleted successfully` };
   }
 
   async bulkGenerateParkingSlots(
@@ -567,11 +1020,15 @@ export class SetupService implements OnModuleInit {
   // ═════════════════════════════════════════════════════════════════════════
   // 6. CHARGE HEADS & PRICE LIST
   // ═════════════════════════════════════════════════════════════════════════
-  async getChargeHeads(tenantId: number) {
+  async getChargeHeads(tenantId: number, includeInactive: boolean = false) {
+    const conditions = [eq(reChargeHeads.tenantId, tenantId)];
+    if (!includeInactive) {
+      conditions.push(isNull(reChargeHeads.deletedAt));
+    }
     return this.dbService.db
       .select()
       .from(reChargeHeads)
-      .where(eq(reChargeHeads.tenantId, tenantId))
+      .where(and(...conditions))
       .orderBy(asc(reChargeHeads.sequence));
   }
 
@@ -653,6 +1110,7 @@ export class SetupService implements OnModuleInit {
     const uuid = uuidv4();
     await this.dbService.db.insert(rePayStages).values({
       ...data,
+      defaultPct: data.defaultPct !== undefined ? String(data.defaultPct) : '0.0000',
       uuid,
       tenantId,
       createdBy: userId,
@@ -662,6 +1120,60 @@ export class SetupService implements OnModuleInit {
       .from(rePayStages)
       .where(and(eq(rePayStages.tenantId, tenantId), eq(rePayStages.uuid, uuid)));
     return created;
+  }
+
+  async seedDefaultPayStages(tenantId: number, siteId: number, userId?: number) {
+    if (!siteId) {
+      throw new BadRequestException('siteId is required');
+    }
+
+    const existing = await this.getPayStages(tenantId, siteId);
+    const existingCodes = new Set(existing.map((s) => s.code.toUpperCase()));
+
+    const standardStages = [
+      { code: 'A', name: 'Call Money / Token Agreement', defaultPct: '13.0000', sequence: 1, isConstructionLinked: false },
+      { code: 'B', name: 'On Registration of Agreement', defaultPct: '10.0000', sequence: 2, isConstructionLinked: false },
+      { code: 'C', name: 'On Completion of Plinth', defaultPct: '17.0000', sequence: 3, isConstructionLinked: true },
+      { code: 'D', name: 'On Commencement of Slab 1/2', defaultPct: '4.0000', sequence: 4, isConstructionLinked: true },
+      { code: 'E', name: 'On Commencement of Slab 3/4', defaultPct: '4.0000', sequence: 5, isConstructionLinked: true },
+      { code: 'F', name: 'On Commencement of Slab 5/6', defaultPct: '4.0000', sequence: 6, isConstructionLinked: true },
+      { code: 'G', name: 'On Commencement of Slab 7/8', defaultPct: '4.0000', sequence: 7, isConstructionLinked: true },
+      { code: 'H', name: 'On Commencement of Slab 9/10', defaultPct: '4.0000', sequence: 8, isConstructionLinked: true },
+      { code: 'I', name: 'On Commencement of Slab 11/12', defaultPct: '4.0000', sequence: 9, isConstructionLinked: true },
+      { code: 'J', name: 'On Commencement of Slab 13/14', defaultPct: '4.0000', sequence: 10, isConstructionLinked: true },
+      { code: 'K', name: 'On Commencement of Slab 15/16', defaultPct: '4.0000', sequence: 11, isConstructionLinked: true },
+      { code: 'L', name: 'On Commencement of Slab 17/18', defaultPct: '4.0000', sequence: 12, isConstructionLinked: true },
+      { code: 'M', name: 'On Commencement of Slab 19/20', defaultPct: '4.0000', sequence: 13, isConstructionLinked: true },
+      { code: 'N', name: 'On Commencement of Slab 21/22', defaultPct: '4.0000', sequence: 14, isConstructionLinked: true },
+      { code: 'O', name: 'On Commencement of Slab 23 / Terrace', defaultPct: '4.0000', sequence: 15, isConstructionLinked: true },
+      { code: 'P', name: 'On Completion of Internal Masonry', defaultPct: '2.0000', sequence: 16, isConstructionLinked: true },
+      { code: 'Q', name: 'On Completion of External Masonry', defaultPct: '2.0000', sequence: 17, isConstructionLinked: true },
+      { code: 'R', name: 'On Completion of Internal Plaster', defaultPct: '2.0000', sequence: 18, isConstructionLinked: true },
+      { code: 'S', name: 'On Completion of External Plaster', defaultPct: '2.0000', sequence: 19, isConstructionLinked: true },
+      { code: 'T', name: 'On Installation of Lift & Lobby', defaultPct: '2.0000', sequence: 20, isConstructionLinked: true },
+      { code: 'U', name: 'On Intimation of Possession', defaultPct: '2.0000', sequence: 21, isConstructionLinked: false },
+    ];
+
+    const toInsert = standardStages
+      .filter((st) => !existingCodes.has(st.code))
+      .map((st) => ({
+        uuid: uuidv4(),
+        tenantId,
+        siteId,
+        code: st.code,
+        name: st.name,
+        defaultPct: st.defaultPct,
+        sequence: st.sequence,
+        isConstructionLinked: st.isConstructionLinked,
+        status: 'pending' as const,
+        createdBy: userId,
+      }));
+
+    if (toInsert.length > 0) {
+      await this.dbService.db.insert(rePayStages).values(toInsert);
+    }
+
+    return this.getPayStages(tenantId, siteId);
   }
 
   async updatePayStage(tenantId: number, id: number, data: Partial<typeof rePayStages.$inferInsert>) {
@@ -680,18 +1192,18 @@ export class SetupService implements OnModuleInit {
     return updated;
   }
 
-  async getSchemes(tenantId: number, siteId?: number) {
+  async getSchemes(tenantId: number, siteId?: number, includeInactive: boolean = false) {
+    const conditions = [eq(reSchemes.tenantId, tenantId)];
     if (siteId) {
-      return this.dbService.db
-        .select()
-        .from(reSchemes)
-        .where(and(eq(reSchemes.tenantId, tenantId), eq(reSchemes.siteId, siteId)))
-        .orderBy(desc(reSchemes.createdAt));
+      conditions.push(eq(reSchemes.siteId, siteId));
+    }
+    if (!includeInactive) {
+      conditions.push(eq(reSchemes.active, true));
     }
     return this.dbService.db
       .select()
       .from(reSchemes)
-      .where(eq(reSchemes.tenantId, tenantId))
+      .where(and(...conditions))
       .orderBy(desc(reSchemes.createdAt));
   }
 
@@ -858,10 +1370,13 @@ export class SetupService implements OnModuleInit {
   // ═════════════════════════════════════════════════════════════════════════
   // 8. SALES DROPDOWN MASTERS
   // ═════════════════════════════════════════════════════════════════════════
-  async getSalesMasters(tenantId: number, category?: string) {
+  async getSalesMasters(tenantId: number, category?: string, includeInactive: boolean = false) {
     const conditions = [eq(reSalesDropdownMasters.tenantId, tenantId)];
     if (category) {
       conditions.push(eq(reSalesDropdownMasters.category, category));
+    }
+    if (!includeInactive) {
+      conditions.push(eq(reSalesDropdownMasters.active, true));
     }
     return this.dbService.db
       .select()
@@ -1030,14 +1545,26 @@ export class SetupService implements OnModuleInit {
   // ═════════════════════════════════════════════════════════════════════════
   // 11. COMPANIES (Subsidiaries / Legal Entities under Tenant)
   // ═════════════════════════════════════════════════════════════════════════
-  async getCompanies(tenantId: number) {
+  async getCompanies(tenantId: number, status?: string, includeInactive: boolean = false) {
+    const conditions = [
+      eq(companies.tenantId, tenantId),
+      isNull(companies.deletedAt),
+    ];
+
+    if (status && status !== 'all') {
+      conditions.push(eq(companies.status, status as 'active' | 'inactive'));
+    } else if (!includeInactive && status !== 'all') {
+      // By default, only return active companies
+      conditions.push(eq(companies.status, 'active'));
+    }
+
     const companyList = await this.dbService.db
       .select()
       .from(companies)
-      .where(eq(companies.tenantId, tenantId))
+      .where(and(...conditions))
       .orderBy(asc(companies.name));
 
-    // Get project counts for each company
+    // Get project counts for each company (only counting active, non-deleted sites)
     const sitesList = await this.dbService.db
       .select({
         id: sites.id,
@@ -1046,7 +1573,11 @@ export class SetupService implements OnModuleInit {
         companyId: sites.companyId,
       })
       .from(sites)
-      .where(eq(sites.tenantId, tenantId));
+      .where(and(
+        eq(sites.tenantId, tenantId),
+        isNull(sites.deletedAt),
+        ne(sites.status, 'inactive')
+      ));
 
     return companyList.map((c) => {
       const linkedSites = sitesList.filter((s) => s.companyId === c.id);
@@ -1118,6 +1649,8 @@ export class SetupService implements OnModuleInit {
       bankIfsc: data.bankIfsc || null,
       bankBranch: data.bankBranch || null,
       logoUrl: data.logoUrl || null,
+      iconUrl: data.iconUrl || null,
+      faviconUrl: data.faviconUrl || null,
       status: data.status || 'active',
     });
 
@@ -1154,6 +1687,8 @@ export class SetupService implements OnModuleInit {
     if (data.bankIfsc !== undefined) updateValues.bankIfsc = data.bankIfsc;
     if (data.bankBranch !== undefined) updateValues.bankBranch = data.bankBranch;
     if (data.logoUrl !== undefined) updateValues.logoUrl = data.logoUrl;
+    if (data.iconUrl !== undefined) updateValues.iconUrl = data.iconUrl;
+    if (data.faviconUrl !== undefined) updateValues.faviconUrl = data.faviconUrl;
     if (data.status !== undefined) updateValues.status = data.status;
 
     if (Object.keys(updateValues).length > 0) {
@@ -1183,13 +1718,13 @@ export class SetupService implements OnModuleInit {
     const linkedSites = await this.dbService.db
       .select({ count: sql<number>`count(*)` })
       .from(sites)
-      .where(and(eq(sites.tenantId, tenantId), eq(sites.companyId, id)));
+      .where(and(eq(sites.tenantId, tenantId), eq(sites.companyId, id), isNull(sites.deletedAt)));
 
     if (Number(linkedSites[0]?.count || 0) > 0) {
       // Soft-deactivate instead of deleting
       await this.dbService.db
         .update(companies)
-        .set({ status: 'inactive' })
+        .set({ status: 'inactive', deletedAt: new Date() })
         .where(and(eq(companies.tenantId, tenantId), eq(companies.id, id)));
       return { message: 'Company deactivated because projects are linked to it' };
     }
@@ -1199,5 +1734,253 @@ export class SetupService implements OnModuleInit {
       .where(and(eq(companies.tenantId, tenantId), eq(companies.id, id)));
 
     return { message: 'Company deleted successfully' };
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // 12. LETTER TEMPLATES
+  // ═════════════════════════════════════════════════════════════════════════
+
+  getLetterMergeFields() {
+    return LETTER_MERGE_FIELDS;
+  }
+
+  async getLetterTemplates(
+    tenantId: number,
+    filters?: {
+      type?: string | undefined;
+      siteId?: number | undefined;
+      includeInactive?: boolean | undefined;
+    },
+  ) {
+    const conditions = [
+      eq(reLetterTemplates.tenantId, tenantId),
+      isNull(reLetterTemplates.deletedAt),
+    ];
+
+    if (filters?.type && filters.type !== 'all') {
+      conditions.push(eq(reLetterTemplates.type, filters.type as LetterTemplateType));
+    }
+
+    if (filters?.siteId) {
+      conditions.push(
+        or(eq(reLetterTemplates.siteId, filters.siteId), isNull(reLetterTemplates.siteId))!,
+      );
+    }
+
+    if (!filters?.includeInactive) {
+      conditions.push(eq(reLetterTemplates.active, true));
+    }
+
+    const rows = await this.dbService.db
+      .select({
+        id: reLetterTemplates.id,
+        uuid: reLetterTemplates.uuid,
+        tenantId: reLetterTemplates.tenantId,
+        siteId: reLetterTemplates.siteId,
+        siteName: sites.name,
+        type: reLetterTemplates.type,
+        name: reLetterTemplates.name,
+        subject: reLetterTemplates.subject,
+        bodyHtml: reLetterTemplates.bodyHtml,
+        active: reLetterTemplates.active,
+        isDefault: reLetterTemplates.isDefault,
+        createdBy: reLetterTemplates.createdBy,
+        createdAt: reLetterTemplates.createdAt,
+        updatedAt: reLetterTemplates.updatedAt,
+      })
+      .from(reLetterTemplates)
+      .leftJoin(sites, eq(reLetterTemplates.siteId, sites.id))
+      .where(and(...conditions))
+      .orderBy(asc(reLetterTemplates.type), desc(reLetterTemplates.isDefault), asc(reLetterTemplates.id));
+
+    return rows;
+  }
+
+  async getLetterTemplateById(tenantId: number, id: number) {
+    const [tpl] = await this.dbService.db
+      .select()
+      .from(reLetterTemplates)
+      .where(
+        and(
+          eq(reLetterTemplates.tenantId, tenantId),
+          eq(reLetterTemplates.id, id),
+          isNull(reLetterTemplates.deletedAt),
+        ),
+      );
+    if (!tpl) throw new NotFoundException('Letter template not found');
+    return tpl;
+  }
+
+  async createLetterTemplate(
+    tenantId: number,
+    data: {
+      type: string;
+      name: string;
+      subject?: string | null;
+      bodyHtml?: string | null;
+      siteId?: number | null;
+      active?: boolean;
+      isDefault?: boolean;
+    },
+    userId?: number,
+  ) {
+    if (!data.name?.trim()) {
+      throw new BadRequestException('Template name is required');
+    }
+    if (!LETTER_TEMPLATE_TYPES.includes(data.type as LetterTemplateType)) {
+      throw new BadRequestException(`Invalid template type: ${data.type}`);
+    }
+
+    const isDefault = Boolean(data.isDefault);
+    if (isDefault) {
+      await this.dbService.db
+        .update(reLetterTemplates)
+        .set({ isDefault: false })
+        .where(
+          and(
+            eq(reLetterTemplates.tenantId, tenantId),
+            eq(reLetterTemplates.type, data.type as LetterTemplateType),
+            isNull(reLetterTemplates.deletedAt),
+          ),
+        );
+    }
+
+    const [result] = await this.dbService.db.insert(reLetterTemplates).values({
+      uuid: uuidv4(),
+      tenantId,
+      siteId: data.siteId ? Number(data.siteId) : null,
+      type: data.type as LetterTemplateType,
+      name: data.name.trim(),
+      subject: data.subject?.trim() || null,
+      bodyHtml: data.bodyHtml || '',
+      active: data.active !== undefined ? Boolean(data.active) : true,
+      isDefault,
+      createdBy: userId || null,
+    });
+
+    return this.getLetterTemplateById(tenantId, result.insertId);
+  }
+
+  async updateLetterTemplate(
+    tenantId: number,
+    id: number,
+    data: {
+      type?: string;
+      name?: string;
+      subject?: string | null;
+      bodyHtml?: string | null;
+      siteId?: number | null;
+      active?: boolean;
+      isDefault?: boolean;
+    },
+  ) {
+    const existing = await this.getLetterTemplateById(tenantId, id);
+
+    const targetType = (data.type || existing.type) as LetterTemplateType;
+    if (data.type && !LETTER_TEMPLATE_TYPES.includes(targetType)) {
+      throw new BadRequestException(`Invalid template type: ${data.type}`);
+    }
+
+    if (data.isDefault === true) {
+      await this.dbService.db
+        .update(reLetterTemplates)
+        .set({ isDefault: false })
+        .where(
+          and(
+            eq(reLetterTemplates.tenantId, tenantId),
+            eq(reLetterTemplates.type, targetType),
+            ne(reLetterTemplates.id, id),
+            isNull(reLetterTemplates.deletedAt),
+          ),
+        );
+    }
+
+    const updateValues: Record<string, any> = {};
+    if (data.type !== undefined) updateValues.type = targetType;
+    if (data.name !== undefined) {
+      if (!data.name.trim()) throw new BadRequestException('Template name cannot be empty');
+      updateValues.name = data.name.trim();
+    }
+    if (data.subject !== undefined) updateValues.subject = data.subject?.trim() || null;
+    if (data.bodyHtml !== undefined) updateValues.bodyHtml = data.bodyHtml;
+    if (data.siteId !== undefined) updateValues.siteId = data.siteId ? Number(data.siteId) : null;
+    if (data.active !== undefined) updateValues.active = Boolean(data.active);
+    if (data.isDefault !== undefined) updateValues.isDefault = Boolean(data.isDefault);
+
+    if (Object.keys(updateValues).length > 0) {
+      await this.dbService.db
+        .update(reLetterTemplates)
+        .set(updateValues)
+        .where(and(eq(reLetterTemplates.tenantId, tenantId), eq(reLetterTemplates.id, id)));
+    }
+
+    return this.getLetterTemplateById(tenantId, id);
+  }
+
+  async duplicateLetterTemplate(tenantId: number, id: number, userId?: number) {
+    const existing = await this.getLetterTemplateById(tenantId, id);
+    return this.createLetterTemplate(
+      tenantId,
+      {
+        type: existing.type,
+        name: `${existing.name} (Copy)`,
+        subject: existing.subject,
+        bodyHtml: existing.bodyHtml,
+        siteId: existing.siteId,
+        active: existing.active,
+        isDefault: false,
+      },
+      userId,
+    );
+  }
+
+  async seedDefaultLetterTemplates(tenantId: number, userId?: number) {
+    const existing = await this.dbService.db
+      .select({ type: reLetterTemplates.type })
+      .from(reLetterTemplates)
+      .where(and(eq(reLetterTemplates.tenantId, tenantId), isNull(reLetterTemplates.deletedAt)));
+
+    const existingTypes = new Set(existing.map((e) => e.type));
+    const toInsert = DEFAULT_LETTER_TEMPLATES.filter((t) => !existingTypes.has(t.type));
+
+    let seededCount = 0;
+    for (const tpl of toInsert) {
+      await this.dbService.db.insert(reLetterTemplates).values({
+        uuid: uuidv4(),
+        tenantId,
+        siteId: null,
+        type: tpl.type,
+        name: tpl.name,
+        subject: tpl.subject,
+        bodyHtml: tpl.bodyHtml,
+        active: true,
+        isDefault: tpl.isDefault,
+        createdBy: userId || null,
+      });
+      seededCount++;
+    }
+
+    return {
+      seeded: seededCount,
+      skipped: DEFAULT_LETTER_TEMPLATES.length - seededCount,
+      message:
+        seededCount > 0
+          ? `Seeded ${seededCount} standard RERA letter template(s).`
+          : 'All standard letter template categories already exist.',
+    };
+  }
+
+  async deleteLetterTemplate(tenantId: number, id: number) {
+    await this.getLetterTemplateById(tenantId, id);
+    await this.dbService.db
+      .update(reLetterTemplates)
+      .set({
+        deletedAt: new Date(),
+        active: false,
+        isDefault: false,
+      })
+      .where(and(eq(reLetterTemplates.tenantId, tenantId), eq(reLetterTemplates.id, id)));
+
+    return { message: 'Letter template deleted successfully' };
   }
 }

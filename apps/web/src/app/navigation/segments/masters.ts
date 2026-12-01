@@ -26,11 +26,11 @@ export const masters: NavigationTree = {
       icon: "masters.sites",
     },
     {
-      id: "masters.roles",
-      path: path(ROOT_MASTERS, "/roles"),
+      id: "masters.users",
+      path: path(ROOT_MASTERS, "/users"),
       type: "item",
-      title: "Roles & Permissions",
-      transKey: "nav.masters.roles",
+      title: "Users & Team",
+      transKey: "nav.masters.users",
       icon: "settings",
     },
     {

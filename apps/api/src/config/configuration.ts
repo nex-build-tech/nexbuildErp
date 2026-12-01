@@ -14,6 +14,12 @@ export const configuration = () => {
       corsOrigin: env.CORS_ORIGIN,
       swaggerEnabled: env.SWAGGER_ENABLED,
     },
+    auth: {
+      jwtAccessSecret: env.JWT_ACCESS_SECRET,
+      jwtRefreshSecret: env.JWT_REFRESH_SECRET,
+      jwtAccessExpiresIn: env.JWT_ACCESS_EXPIRES_IN || '30m',
+      jwtRefreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN || '7d',
+    },
     database: {
       url: env.DATABASE_URL,
     },

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
@@ -15,6 +15,11 @@ import {
   MagnifyingGlassIcon,
   ArrowPathIcon,
 } from "@heroicons/react/24/outline";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 
 interface WingItem {
   id: number;
@@ -68,6 +73,20 @@ export default function RealtyInventoryPage() {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"elevation" | "table" | "parking">("elevation");
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+    loading: filterLoading,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: false });
+
   // Wings & Elevation Data
   const [wings, setWings] = useState<WingItem[]>([]);
   const [selectedWingId, setSelectedWingId] = useState<number | null>(null);
@@ -106,24 +125,57 @@ export default function RealtyInventoryPage() {
   const [blockReason, setBlockReason] = useState("");
   const [isInvestorBlock, setIsInvestorBlock] = useState(false);
 
+  // Reset wing when site changes
   useEffect(() => {
-    loadInventory();
-  }, [selectedWingId]);
+    setSelectedWingId(null);
+  }, [selectedSiteId]);
 
-  const loadInventory = async () => {
+  useEffect(() => {
+    if (selectedSiteId) {
+      loadInventory(selectedSiteId, selectedWingId);
+    } else if (!filterLoading) {
+      setWings([]);
+      setFloors([]);
+      setAllUnits([]);
+      setParkingSlots([]);
+      setCounts({
+        total: 0,
+        available: 0,
+        hold: 0,
+        blocked: 0,
+        booked: 0,
+        registered: 0,
+        other: 0,
+      });
+      setParkingCounts({ total: 0, available: 0, hold: 0, booked: 0 });
+      setLoading(false);
+    }
+  }, [selectedSiteId, selectedWingId, filterLoading]);
+
+  const loadInventory = async (siteIdToLoad?: number | null, wingIdToLoad?: number | null) => {
+    const sId = siteIdToLoad !== undefined ? siteIdToLoad : selectedSiteId;
+    if (!sId) {
+      setWings([]);
+      setFloors([]);
+      setAllUnits([]);
+      setParkingSlots([]);
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
       const res = await axios.get("/realty/inventory/grid", {
         params: {
-          siteId: 1,
-          wingId: selectedWingId || undefined,
+          siteId: sId,
+          wingId: wingIdToLoad || undefined,
         },
       });
 
       const data = res.data?.data || res.data;
       if (data) {
         setWings(data.wings || []);
-        if (!selectedWingId && data.wings?.length > 0) {
+        if (!wingIdToLoad && data.wings?.length > 0) {
           setSelectedWingId(data.selectedWingId || data.wings[0].id);
         }
         setCounts(data.counts || {});
@@ -132,7 +184,7 @@ export default function RealtyInventoryPage() {
       }
 
       // Also fetch parking grid
-      const pkRes = await axios.get("/realty/inventory/parking-grid?siteId=1");
+      const pkRes = await axios.get(`/realty/inventory/parking-grid?siteId=${sId}`);
       const pkData = pkRes.data?.data || pkRes.data;
       if (pkData) {
         setParkingSlots(pkData.slots || []);
@@ -243,22 +295,39 @@ export default function RealtyInventoryPage() {
     return true;
   };
 
+  const filteredTableUnits = useMemo(() => allUnits.filter(filterUnit), [allUnits, statusFilter, typeFilter, searchUnit]);
+  const tablePagination = usePagination(filteredTableUnits, 20);
+
   return (
     <Page title="Unit Inventory & Elevation Grid">
       <div className="space-y-6 pb-16">
         {/* Top Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-5 dark:border-dark-700">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b pb-4 dark:border-dark-700">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Unit Inventory &amp; Elevation</span>
+            </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-dark-100 flex items-center gap-2.5">
               <BuildingOffice2Icon className="size-7 text-primary-600" />
               Unit Inventory &amp; Elevation Grid
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Visual floor-by-floor architectural elevation, real-time unit hold/block management, and parking bays.
-            </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Company & Site / Project Selector */}
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={false}
+            />
+
             <Button
               variant="outlined"
               onClick={handleRunHoldExpiryCron}
@@ -270,7 +339,7 @@ export default function RealtyInventoryPage() {
 
             <Button
               color="primary"
-              onClick={() => (window.location.href = "/realty/cost-sheets")}
+              onClick={() => (window.location.href = `/realty/cost-sheets${selectedSiteId ? `?siteId=${selectedSiteId}` : ""}`)}
               className="text-xs"
             >
               <CurrencyRupeeIcon className="size-4 mr-1" /> Cost Sheets Register
@@ -278,11 +347,21 @@ export default function RealtyInventoryPage() {
           </div>
         </div>
 
+        {!selectedSiteId && !filterLoading && (
+          <div className="p-10 text-center bg-white dark:bg-dark-800 rounded-2xl border border-dashed border-slate-300 dark:border-dark-700">
+            <BuildingOffice2Icon className="size-12 mx-auto text-slate-400 mb-3" />
+            <h3 className="text-base font-bold text-slate-800 dark:text-dark-200">No Project Site Selected</h3>
+            <p className="text-sm text-slate-500 mt-1">
+              Please choose a company and project site from the dropdown selector above to load inventory.
+            </p>
+          </div>
+        )}
+
         {/* View Mode Switcher & Wing Selector */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white dark:bg-dark-800 p-4 rounded-2xl border border-slate-200 dark:border-dark-700 shadow-2xs">
           <div className="flex items-center gap-3">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Wing / Tower:</span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {wings.map((w) => (
                 <button
                   key={w.id}
@@ -296,6 +375,9 @@ export default function RealtyInventoryPage() {
                   {w.name} ({w.totalFloors} Fl)
                 </button>
               ))}
+              {wings.length === 0 && (
+                <span className="text-xs text-slate-400 italic">No wings configured for this project.</span>
+              )}
             </div>
           </div>
 
@@ -588,7 +670,7 @@ export default function RealtyInventoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
-                  {allUnits.filter(filterUnit).slice(0, 50).map((u) => (
+                  {tablePagination.paginatedItems.map((u) => (
                     <tr key={u.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
                       <td className="py-2.5 px-3 font-mono font-bold text-primary-600">{u.unitNo}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-dark-200">{u.unitTypeName}</td>
@@ -616,6 +698,14 @@ export default function RealtyInventoryPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              currentPage={tablePagination.currentPage}
+              pageSize={tablePagination.pageSize}
+              totalItems={tablePagination.totalItems}
+              onPageChange={tablePagination.setCurrentPage}
+              onPageSizeChange={tablePagination.setPageSize}
+              pageSizeOptions={[10, 20, 50, 100]}
+            />
           </Card>
         )}
 
@@ -808,7 +898,7 @@ export default function RealtyInventoryPage() {
                     variant="outlined"
                     className="w-full justify-center text-xs py-2.5 font-bold"
                     onClick={() => {
-                      window.location.href = `/realty/cost-sheets?unitId=${selectedUnit.id}`;
+                      window.location.href = `/realty/cost-sheets?unitId=${selectedUnit.id}&siteId=${selectedSiteId || selectedUnit.siteId}`;
                     }}
                   >
                     <CurrencyRupeeIcon className="size-4 mr-2" /> Generate Cost Sheet

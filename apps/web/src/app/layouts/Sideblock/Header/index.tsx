@@ -1,84 +1,51 @@
 // Import Dependencies
-import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import clsx from "clsx";
 
 // Local Imports
-import SearchIcon from "@/assets/dualicons/search.svg?react";
-import { RightSidebar } from "@/components/template/RightSidebar";
-import { LanguageSelector } from "@/components/template/LanguageSelector";
-import { Notifications } from "@/components/template/Notifications";
-import { Button } from "@/components/ui";
+import { CompanyHeaderSelector } from "@/components/template/CompanySelector";
 import { SidebarToggleBtn } from "@/components/shared/SidebarToggleBtn";
-import { useBreakpointsContext } from "@/app/contexts/breakpoint/context";
 import { Profile } from "../Profile";
-import { Search } from "@/components/template/Search";
 import { useThemeContext } from "@/app/contexts/theme/context";
+import { useAuthContext } from "@/app/contexts/auth/context";
+import { getRoleCode } from "@/app/navigation";
+import { CoBrandLogo } from "@/components/shared/CoBrandLogo";
+import { BossHeaderNav } from "@/components/template/BossHeaderNav";
 
 // ----------------------------------------------------------------------
 
 export function Header() {
-  const { smAndUp } = useBreakpointsContext();
   const { cardSkin } = useThemeContext();
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  const isBoss = roleCode === "boss" || roleCode === "owner" || roleCode === "director";
 
   return (
     <header
       className={clsx(
-        "app-header transition-content sticky top-0 z-20 flex h-[65px] items-center gap-1 border-b border-gray-200 bg-white/80 px-(--margin-x) backdrop-blur-sm backdrop-saturate-150 dark:border-dark-600 max-sm:justify-between",
+        "app-header transition-content sticky top-0 z-20 flex h-[65px] items-center justify-between border-b border-gray-200 bg-white/80 px-(--margin-x) backdrop-blur-sm backdrop-saturate-150 dark:border-dark-600",
         cardSkin === "bordered" ? "dark:bg-dark-900/80" : "dark:bg-dark-700/80",
+        isBoss && "!ml-0 !mr-0 w-full"
       )}
     >
-      <div className="contents xl:hidden">
-        <SidebarToggleBtn />
-      </div>
-
-      <div className="flex items-center gap-2 sm:flex-1">
-        <div className="flex-1">
-          <Search
-            renderButton={(open: () => void) => (
-              <>
-                {smAndUp && (
-                  <button
-                    onClick={open}
-                    className="flex items-center gap-4 outline-hidden max-sm:hidden"
-                  >
-                    <div className="flex items-center gap-2">
-                      <MagnifyingGlassIcon className="size-5" />
-                      <span>Search here...</span>
-                    </div>
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="22"
-                      height="20"
-                      aria-hidden="true"
-                    >
-                      <path
-                        fill="none"
-                        stroke="currentColor"
-                        d="M3.5.5h12c1.7 0 3 1.3 3 3v13c0 1.7-1.3 3-3 3h-12c-1.7 0-3-1.3-3-3v-13c0-1.7 1.3-3 3-3z"
-                        opacity="0.4"
-                      ></path>
-                      <path
-                        fill="currentColor"
-                        d="M11.8 6L8 15.1h-.9L10.8 6h1z"
-                      ></path>
-                    </svg>
-                  </button>
-                )}
-                <Button
-                  onClick={open}
-                  variant="flat"
-                  isIcon
-                  className="relative size-9 rounded-full sm:hidden"
-                >
-                  <SearchIcon className="size-6 text-gray-900 dark:text-dark-100" />
-                </Button>
-              </>
-            )}
-          />
+      {isBoss ? (
+        <div className="flex items-center gap-2 sm:gap-3">
+          <CoBrandLogo variant="header" />
+          <div className="h-5 w-px bg-slate-200 dark:bg-dark-600 mx-1 hidden sm:block" />
+          <BossHeaderNav />
         </div>
-        <Notifications />
-        <RightSidebar />
-        <LanguageSelector />
+      ) : (
+        <div className="contents xl:hidden">
+          <SidebarToggleBtn />
+        </div>
+      )}
+
+      <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        {isBoss && (
+          <span className="hidden xl:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+            👑 Director Overview
+          </span>
+        )}
+        <CompanyHeaderSelector />
         <Profile />
       </div>
     </header>

@@ -11,10 +11,20 @@ export class RealtyDashboardService {
    * Post-Sales Reconciled Executive KPIs
    * Derived from a single reconciled source so unit counts and financials never drift.
    */
-  async getPostSalesDashboard(tenantId: number, siteId?: number) {
+  async getPostSalesDashboard(tenantId: number, siteId?: number, companyId?: number) {
     const conditions = [eq(schema.reUnits.tenantId, tenantId)];
     if (siteId) {
       conditions.push(eq(schema.reUnits.siteId, siteId));
+    } else if (companyId) {
+      const companySites = await this.db.db
+        .select({ id: schema.sites.id })
+        .from(schema.sites)
+        .where(and(eq(schema.sites.tenantId, tenantId), eq(schema.sites.companyId, companyId)));
+      const siteIds = companySites.map((s) => s.id);
+      if (siteIds.length === 0) {
+        return this.getEmptyPostSalesMetrics();
+      }
+      conditions.push(inArray(schema.reUnits.siteId, siteIds));
     }
 
     // 1. Reconciled Unit Inventory Statuses
@@ -29,6 +39,11 @@ export class RealtyDashboardService {
       .from(schema.reUnits)
       .where(and(...conditions));
 
+    const unitIds = allUnits.map((u) => u.id);
+    if ((siteId || companyId) && unitIds.length === 0) {
+      return this.getEmptyPostSalesMetrics();
+    }
+
     const totalUnits = allUnits.length;
     const availableUnits = allUnits.filter((u) => u.status === 'available').length;
     const heldUnits = allUnits.filter((u) => u.status === 'hold').length;
@@ -40,6 +55,14 @@ export class RealtyDashboardService {
     const blockedUnits = allUnits.filter((u) => u.status === 'blocked').length;
 
     // 2. Fetch Active Bookings for Financial Reconciliation
+    const bookingConditions = [
+      eq(schema.reBookings.tenantId, tenantId),
+      inArray(schema.reBookings.status, ['booked', 'agreement_done', 'registered', 'possession']),
+    ];
+    if (unitIds.length > 0 && (siteId || companyId)) {
+      bookingConditions.push(inArray(schema.reBookings.unitId, unitIds));
+    }
+
     const bookingRows = await this.db.db
       .select({
         id: schema.reBookings.id,
@@ -49,12 +72,9 @@ export class RealtyDashboardService {
         grandTotal: schema.reBookings.grandTotalInclGst,
       })
       .from(schema.reBookings)
-      .where(
-        and(
-          eq(schema.reBookings.tenantId, tenantId),
-          inArray(schema.reBookings.status, ['booked', 'agreement_done', 'registered', 'possession'])
-        )
-      );
+      .where(and(...bookingConditions));
+
+    const bookingIds = bookingRows.map((b) => b.id);
 
     const totalBookedValue = bookingRows.reduce(
       (sum, b) => sum + (parseFloat(b.agreementValue || '0') || 0),
@@ -66,6 +86,15 @@ export class RealtyDashboardService {
     );
 
     // 3. Demands & Payment Schedule Financials
+    const scheduleConditions = [eq(schema.rePaymentSchedule.tenantId, tenantId)];
+    if ((siteId || companyId)) {
+      if (bookingIds.length === 0) {
+        scheduleConditions.push(eq(schema.rePaymentSchedule.id, -1)); // empty
+      } else {
+        scheduleConditions.push(inArray(schema.rePaymentSchedule.bookingId, bookingIds));
+      }
+    }
+
     const scheduleRows = await this.db.db
       .select({
         id: schema.rePaymentSchedule.id,
@@ -76,7 +105,7 @@ export class RealtyDashboardService {
         status: schema.rePaymentSchedule.status,
       })
       .from(schema.rePaymentSchedule)
-      .where(eq(schema.rePaymentSchedule.tenantId, tenantId));
+      .where(and(...scheduleConditions));
 
     const now = new Date();
     let totalDemanded = 0;
@@ -123,18 +152,25 @@ export class RealtyDashboardService {
       totalDemanded > 0 ? Math.round((totalCollected / totalDemanded) * 100) : 100;
 
     // 4. Monthly Collections Trend (Last 6 Months)
+    const receiptConditions = [
+      eq(schema.reReceipts.tenantId, tenantId),
+      eq(schema.reReceipts.status, 'passed'),
+    ];
+    if ((siteId || companyId)) {
+      if (bookingIds.length === 0) {
+        receiptConditions.push(eq(schema.reReceipts.id, -1));
+      } else {
+        receiptConditions.push(inArray(schema.reReceipts.bookingId, bookingIds));
+      }
+    }
+
     const passedReceipts = await this.db.db
       .select({
         amount: schema.reReceipts.amount,
         receiptDate: schema.reReceipts.receiptDate,
       })
       .from(schema.reReceipts)
-      .where(
-        and(
-          eq(schema.reReceipts.tenantId, tenantId),
-          eq(schema.reReceipts.status, 'passed')
-        )
-      )
+      .where(and(...receiptConditions))
       .orderBy(desc(schema.reReceipts.receiptDate));
 
     const monthlyTrendsMap = new Map<string, { amount: number; count: number }>();
@@ -213,6 +249,57 @@ export class RealtyDashboardService {
       aging: agingData,
       monthlyRecovery,
       monthlyCollections: monthlyRecovery,
+    };
+  }
+
+  private getEmptyPostSalesMetrics() {
+    const zeroFinancials = {
+      totalBookedValue: 0,
+      totalGrandValue: 0,
+      totalDemanded: 0,
+      totalCollected: 0,
+      totalOutstanding: 0,
+      totalOverdue: 0,
+      collectionEfficiency: 100,
+      collectionEfficiencyPct: 100,
+    };
+    const zeroAging = {
+      bucket0_30: 0,
+      bucket31_60: 0,
+      bucket61_90: 0,
+      bucket90Plus: 0,
+      total: 0,
+      under30Days: 0,
+      days31to60: 0,
+      days61to90: 0,
+      over90Days: 0,
+    };
+    return {
+      summary: {
+        totalUnits: 0,
+        occupancyBreakdown: {
+          available: 0,
+          hold: 0,
+          booked: 0,
+          agreement: 0,
+          registered: 0,
+          possession: 0,
+          blocked: 0,
+        },
+        financials: zeroFinancials,
+      },
+      inventory: {
+        totalUnits: 0,
+        availableUnits: 0,
+        heldUnits: 0,
+        bookedUnits: 0,
+        blockedUnits: 0,
+        occupancyPct: 0,
+      },
+      financials: zeroFinancials,
+      aging: zeroAging,
+      monthlyRecovery: [],
+      monthlyCollections: [],
     };
   }
 }

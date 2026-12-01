@@ -78,7 +78,11 @@ export function Profile() {
             className="-m-0.5 size-3 ltr:right-0 rtl:left-0"
           />
         }
-        className="cursor-pointer bg-[#c5a04e] text-white font-bold"
+        className="cursor-pointer rounded-full"
+        classNames={{
+          root: "rounded-full",
+          display: "!bg-[#c5a04e] !text-white font-bold",
+        }}
       >
         {initials}
       </PopoverButton>

@@ -39,60 +39,72 @@ export function SidebarPanel() {
           cardSkin === "shadow" ? "dark:bg-dark-750" : "dark:bg-dark-900",
         )}
       >
-        <Header />
-        <ScrollShadow className="grow">
-          <ul className="space-y-1.5 px-2 font-medium" data-menu-list>
-            {settings.childs?.map((item) => (
-              <li key={item.path}>
-                <MenuItem 
-                  title={item.title ?? ""}
-                  transKey={item.transKey ?? ""}
-                  icon={item.icon ?? ""}
-                  path={item.path ?? ""}
-                />
-              </li>
-            ))}
-          </ul>
-
-          <div className="dark:bg-dark-500 mx-4 my-4 h-px bg-gray-200"></div>
-
-          <ul className="space-y-1.5 px-2 font-medium">
-            <li>
-              <Button
-                component={Link}
-                to="/docs/getting-started"
-                variant="flat"
-                className="group text-xs-plus w-full justify-start gap-2 p-2"
-              >
-                <DocumentMagnifyingGlassIcon className="dark:text-dark-300 dark:group-hover:text-dark-200 dark:group-focus:text-dark-200 size-4.5 text-gray-400 transition-colors group-hover:text-gray-500 group-focus:text-gray-500" />
-                <span>Documentation</span>
-              </Button>
-            </li>
-            <li>
-              <Button
-                variant="flat"
-                className="group text-xs-plus w-full justify-start gap-2 p-2"
-              >
-                <QuestionMarkCircleIcon className="dark:text-dark-300 dark:group-hover:text-dark-200 dark:group-focus:text-dark-200 size-4.5 text-gray-400 transition-colors group-hover:text-gray-500 group-focus:text-gray-500" />
-                <span>Tailux Faq</span>
-              </Button>
-            </li>
-            <li>
-              <Button
-                component="a"
-                href="mailto:help@piniastudio.com"
-                variant="flat"
-                className="group text-xs-plus w-full justify-start gap-2 p-2"
-              >
-                <ChatBubbleBottomCenterIcon className="dark:text-dark-300 dark:group-hover:text-dark-200 dark:group-focus:text-dark-200 size-4.5 text-gray-400 transition-colors group-hover:text-gray-500 group-focus:text-gray-500" />
-                <span>Ask a Question</span>
-              </Button>
-            </li>
-          </ul>
-        </ScrollShadow>
-        <Footer />
+        <SettingsSidebarContent />
       </div>
     </div>
+  );
+}
+
+/**
+ * Reusable settings sidebar content (nav items, divider, links, footer).
+ * Used by both the main-layout prime-panel and the sideblock sidebar-panel wrappers.
+ */
+export function SettingsSidebarContent() {
+  return (
+    <>
+      <Header />
+      <ScrollShadow className="grow">
+        <ul className="space-y-1.5 px-2 font-medium" data-menu-list>
+          {settings.childs?.map((item) => (
+            <li key={item.path}>
+              <MenuItem
+                title={item.title ?? ""}
+                transKey={item.transKey ?? ""}
+                icon={item.icon ?? ""}
+                path={item.path ?? ""}
+              />
+            </li>
+          ))}
+        </ul>
+
+        <div className="dark:bg-dark-500 mx-4 my-4 h-px bg-gray-200"></div>
+
+        <ul className="space-y-1.5 px-2 font-medium">
+          <li>
+            <Button
+              component={Link}
+              to="/docs/getting-started"
+              variant="flat"
+              className="group text-xs-plus w-full justify-start gap-2 p-2"
+            >
+              <DocumentMagnifyingGlassIcon className="dark:text-dark-300 dark:group-hover:text-dark-200 dark:group-focus:text-dark-200 size-4.5 text-gray-400 transition-colors group-hover:text-gray-500 group-focus:text-gray-500" />
+              <span>Documentation</span>
+            </Button>
+          </li>
+          <li>
+            <Button
+              variant="flat"
+              className="group text-xs-plus w-full justify-start gap-2 p-2"
+            >
+              <QuestionMarkCircleIcon className="dark:text-dark-300 dark:group-hover:text-dark-200 dark:group-focus:text-dark-200 size-4.5 text-gray-400 transition-colors group-hover:text-gray-500 group-focus:text-gray-500" />
+              <span>Tailux Faq</span>
+            </Button>
+          </li>
+          <li>
+            <Button
+              component="a"
+              href="mailto:help@piniastudio.com"
+              variant="flat"
+              className="group text-xs-plus w-full justify-start gap-2 p-2"
+            >
+              <ChatBubbleBottomCenterIcon className="dark:text-dark-300 dark:group-hover:text-dark-200 dark:group-focus:text-dark-200 size-4.5 text-gray-400 transition-colors group-hover:text-gray-500 group-focus:text-gray-500" />
+              <span>Ask a Question</span>
+            </Button>
+          </li>
+        </ul>
+      </ScrollShadow>
+      <Footer />
+    </>
   );
 }
 

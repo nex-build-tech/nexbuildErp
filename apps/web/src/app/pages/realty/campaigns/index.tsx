@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
@@ -11,6 +11,11 @@ import {
   ClipboardDocumentIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, FormInput, FormSelect } from "../_shared/FormModal";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 
 interface CampaignItem {
   id: number;
@@ -33,6 +38,19 @@ interface SourceItem {
 }
 
 export default function RealtyCampaignsPage() {
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,9 +60,11 @@ export default function RealtyCampaignsPage() {
   const [showCampModal, setShowCampModal] = useState(false);
   const [showSourceModal, setShowSourceModal] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [modalCompanyId, setModalCompanyId] = useState<number | "all">("all");
 
   // Form states
   const [campForm, setCampForm] = useState({
+    siteId: "",
     name: "",
     sourceId: "",
     budget: "500000",
@@ -60,15 +80,36 @@ export default function RealtyCampaignsPage() {
     code: "",
   });
 
+  // Sync modal defaults
+  useEffect(() => {
+    if (selectedCompanyId) setModalCompanyId(selectedCompanyId);
+    if (selectedSiteId) {
+      setCampForm((prev) => ({ ...prev, siteId: String(selectedSiteId) }));
+    } else if (filteredSites.length > 0) {
+      setCampForm((prev) => ({ ...prev, siteId: prev.siteId || String(filteredSites[0].id) }));
+    }
+  }, [selectedCompanyId, selectedSiteId, filteredSites]);
+
+  const modalAvailableSites = useMemo(() => {
+    if (modalCompanyId === "all") return sites;
+    return sites.filter((s) => s.companyId === Number(modalCompanyId));
+  }, [sites, modalCompanyId]);
+
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [selectedSiteId, selectedCompanyId]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
+      const campParams: any = {};
+      if (selectedSiteId) {
+        campParams.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        campParams.companyId = selectedCompanyId;
+      }
       const [campRes, srcRes] = await Promise.all([
-        axios.get("/realty/crm/campaigns"),
+        axios.get("/realty/crm/campaigns", { params: campParams }),
         axios.get("/realty/crm/sources"),
       ]);
       setCampaigns(campRes.data?.data || []);
@@ -83,8 +124,12 @@ export default function RealtyCampaignsPage() {
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const targetSiteId = campForm.siteId
+        ? Number(campForm.siteId)
+        : (selectedSiteId || (filteredSites.length > 0 ? filteredSites[0].id : (sites[0]?.id || 1)));
+
       await axios.post("/realty/crm/campaigns", {
-        siteId: 1, // Kings Heights
+        siteId: targetSiteId,
         name: campForm.name,
         sourceId: campForm.sourceId ? Number(campForm.sourceId) : undefined,
         budget: Number(campForm.budget) || undefined,
@@ -97,6 +142,7 @@ export default function RealtyCampaignsPage() {
 
       setShowCampModal(false);
       setCampForm({
+        siteId: selectedSiteId ? String(selectedSiteId) : (filteredSites[0]?.id ? String(filteredSites[0].id) : ""),
         name: "",
         sourceId: "",
         budget: "500000",
@@ -137,20 +183,35 @@ export default function RealtyCampaignsPage() {
     setTimeout(() => setCopiedWebhook(false), 3000);
   };
 
+  const campaignsPagination = usePagination(campaigns, 10);
+
   return (
     <Page title="Campaigns & Lead Attribution">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Campaigns &amp; Attribution</span>
+            </div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Campaigns & Attribution Channels
+              Campaigns &amp; Attribution Channels
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Track digital ads ROI, UTM tags, and inbound portals for Kings Heights
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
             <Button
               variant="outlined"
               color="neutral"
@@ -272,7 +333,7 @@ export default function RealtyCampaignsPage() {
                       </td>
                     </tr>
                   ) : (
-                    campaigns.map((c) => {
+                    campaignsPagination.paginatedItems.map((c) => {
                       const src = sources.find((s) => s.id === c.sourceId);
                       return (
                         <tr key={c.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition">
@@ -316,6 +377,13 @@ export default function RealtyCampaignsPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              currentPage={campaignsPagination.currentPage}
+              pageSize={campaignsPagination.pageSize}
+              totalItems={campaignsPagination.totalItems}
+              onPageChange={campaignsPagination.setCurrentPage}
+              onPageSizeChange={campaignsPagination.setPageSize}
+            />
           </Card>
         )}
 
@@ -402,6 +470,36 @@ export default function RealtyCampaignsPage() {
             maxWidth="lg"
           >
             <form onSubmit={handleCreateCampaign} className="space-y-5">
+              <FormSection label="Project &amp; Property Site">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormSelect
+                    label="Company / Legal Entity"
+                    value={modalCompanyId === "all" ? "" : String(modalCompanyId)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setModalCompanyId(val ? Number(val) : "all");
+                    }}
+                    options={[
+                      { label: "All Companies", value: "" },
+                      ...companies.map((c) => ({ label: `${c.name} (${c.code})`, value: String(c.id) })),
+                    ]}
+                  />
+                  <FormSelect
+                    label="Project / Site"
+                    required
+                    value={campForm.siteId ? String(campForm.siteId) : ""}
+                    onChange={(e) => setCampForm({ ...campForm, siteId: e.target.value })}
+                    options={[
+                      { label: "Select Project Site", value: "" },
+                      ...modalAvailableSites.map((s) => ({
+                        label: `${s.name} (${s.code})${s.companyName ? ` • ${s.companyName}` : ""}`,
+                        value: String(s.id),
+                      })),
+                    ]}
+                  />
+                </div>
+              </FormSection>
+
               <FormSection label="Campaign Info">
                 <FormInput
                   label="Campaign Name"

@@ -13,7 +13,7 @@ import {
   documentSeries,
   tenants,
 } from '../database/schema';
-import { eq, and, desc, isNull, like, or } from 'drizzle-orm';
+import { eq, ne, and, desc, isNull, like, or } from 'drizzle-orm';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @Injectable()
@@ -21,10 +21,41 @@ export class MastersService {
   constructor(private readonly databaseService: DatabaseService) {}
 
   // ── SITES ────────────────────────────────────────────────────────────────
-  async getSites(tenant: TenantContext, search?: string) {
+  async getSites(
+    tenant: TenantContext,
+    search?: string,
+    status?: string,
+    companyId?: number,
+    includeInactive: boolean = false,
+  ) {
     const conditions = [eq(sites.tenantId, tenant.id), isNull(sites.deletedAt)];
+
+    if (companyId) {
+      conditions.push(eq(sites.companyId, companyId));
+    }
+
+    if (status && status !== 'all') {
+      conditions.push(eq(sites.status, status as any));
+    } else if (!includeInactive && status !== 'all') {
+      // By default, exclude inactive sites!
+      conditions.push(ne(sites.status, 'inactive'));
+    }
+
     if (search) {
       conditions.push(or(like(sites.name, `%${search}%`), like(sites.code, `%${search}%`))!);
+    }
+
+    // If the site is mapped to a company, ensure the company is not deleted or inactive (unless includeInactive is true)
+    if (!includeInactive && status !== 'all') {
+      conditions.push(
+        or(
+          isNull(sites.companyId),
+          and(
+            isNull(companies.deletedAt),
+            eq(companies.status, 'active')
+          )
+        )!
+      );
     }
     return this.databaseService.db
       .select({
@@ -150,10 +181,21 @@ export class MastersService {
   }
 
   // ── ITEMS ────────────────────────────────────────────────────────────────
-  async getItems(tenant: TenantContext, search?: string, categoryId?: number) {
+  async getItems(
+    tenant: TenantContext,
+    search?: string,
+    categoryId?: number,
+    status?: string,
+    includeInactive: boolean = false,
+  ) {
     const conditions = [eq(items.tenantId, tenant.id), isNull(items.deletedAt)];
     if (categoryId) {
       conditions.push(eq(items.categoryId, categoryId));
+    }
+    if (status && status !== 'all') {
+      conditions.push(eq(items.status, status as any));
+    } else if (!includeInactive && status !== 'all') {
+      conditions.push(eq(items.status, 'active'));
     }
     if (search) {
       conditions.push(or(like(items.name, `%${search}%`), like(items.code, `%${search}%`))!);
@@ -235,17 +277,24 @@ export class MastersService {
   }
 
   // ── WAREHOUSES ───────────────────────────────────────────────────────────
-  async getWarehouses(tenant: TenantContext) {
+  async getWarehouses(tenant: TenantContext, includeInactive: boolean = false) {
+    const conditions = [eq(warehouses.tenantId, tenant.id)];
+    if (!includeInactive) {
+      conditions.push(eq(warehouses.status, 'active'));
+    }
     return this.databaseService.db
       .select()
       .from(warehouses)
-      .where(eq(warehouses.tenantId, tenant.id))
+      .where(and(...conditions))
       .orderBy(desc(warehouses.isCentral), warehouses.name);
   }
 
   // ── VENDORS ──────────────────────────────────────────────────────────────
-  async getVendors(tenant: TenantContext, search?: string) {
+  async getVendors(tenant: TenantContext, search?: string, includeInactive: boolean = false) {
     const conditions = [eq(vendors.tenantId, tenant.id), isNull(vendors.deletedAt)];
+    if (!includeInactive) {
+      conditions.push(eq(vendors.status, 'active'));
+    }
     if (search) {
       conditions.push(or(like(vendors.name, `%${search}%`), like(vendors.code, `%${search}%`))!);
     }
@@ -286,11 +335,15 @@ export class MastersService {
   }
 
   // ── CONTRACTORS ──────────────────────────────────────────────────────────
-  async getContractors(tenant: TenantContext) {
+  async getContractors(tenant: TenantContext, includeInactive: boolean = false) {
+    const conditions = [eq(contractors.tenantId, tenant.id)];
+    if (!includeInactive) {
+      conditions.push(eq(contractors.status, 'active'));
+    }
     return this.databaseService.db
       .select()
       .from(contractors)
-      .where(eq(contractors.tenantId, tenant.id))
+      .where(and(...conditions))
       .orderBy(contractors.name);
   }
 

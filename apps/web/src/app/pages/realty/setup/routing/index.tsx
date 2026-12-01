@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import {
   ArrowPathIcon,
   ClockIcon,
@@ -72,6 +73,8 @@ export default function RealtySetupRoutingPage() {
     }
   };
 
+  const rulesPagination = usePagination(rules, 20);
+
   return (
     <Page title="Lead Routing & SLA Response Engine">
       <div className="space-y-6">
@@ -81,9 +84,6 @@ export default function RealtySetupRoutingPage() {
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
               Lead Routing & SLA Escalation Rules
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Automated round-robin assignment, budget filtering, and response time thresholds
-            </p>
           </div>
           <Button
             variant="filled"
@@ -138,7 +138,7 @@ export default function RealtySetupRoutingPage() {
                     </td>
                   </tr>
                 ) : (
-                  rules.map((rule) => {
+                  rulesPagination.pagedItems.map((rule) => {
                     const cond = rule.conditions as any;
                     return (
                       <tr key={rule.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition">
@@ -188,6 +188,7 @@ export default function RealtySetupRoutingPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={rulesPagination} />
         </Card>
 
         {/* Modal: Add Rule */}

@@ -30,6 +30,7 @@ interface TenantItem {
   slug: string;
   status: "active" | "trial" | "suspended" | "cancelled";
   plan: string;
+  maxUsers?: number;
   gstin?: string | null;
   stateCode?: string | null;
   address?: string | null;
@@ -65,20 +66,41 @@ export default function SuperAdminTenantsPage() {
   const [activeColor, setActiveColor] = useState<string>("#c5a04e");
   const [savingPalette, setSavingPalette] = useState(false);
 
+  // Tier & User Seat Quota Modal State
+  const [tierModalOpen, setTierModalOpen] = useState(false);
+  const [tierPlan, setTierPlan] = useState<string>("growth");
+  const [tierMaxUsers, setTierMaxUsers] = useState<number>(25);
+  const [savingTier, setSavingTier] = useState(false);
+
   // New Tenant Onboarding Modal State
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creatingTenant, setCreatingTenant] = useState(false);
+  const [createdResultModal, setCreatedResultModal] = useState<{
+    tenantName: string;
+    slug: string;
+    boss: { username: string; email: string; temporaryPassword: string; phone: string };
+    admin: { username: string; email: string; temporaryPassword: string; phone: string };
+  } | null>(null);
+
   const [newTenantData, setNewTenantData] = useState({
     name: "",
     slug: "",
     plan: "enterprise",
+    maxUsers: 100,
     gstin: "27AABCM9876K1Z9",
     stateCode: "27",
     primaryColor: "#2563eb",
     tagline: "Premier Infrastructure & Commercial EPC",
-    adminUsername: "director",
-    adminEmail: "director@builderp.in",
-    adminPassword: "Password123!",
+    // Boss credentials
+    bossUsername: "",
+    bossEmail: "",
+    bossPassword: "Boss123!",
+    bossPhone: "+91 98200 11111",
+    // Admin credentials
+    adminUsername: "",
+    adminEmail: "",
+    adminPassword: "Admin123!",
+    adminPhone: "+91 98200 22222",
   });
 
   useEffect(() => {
@@ -135,6 +157,37 @@ export default function SuperAdminTenantsPage() {
     }
   };
 
+  const handleOpenTierModal = (tenant: TenantItem) => {
+    setSelectedTenant(tenant);
+    setTierPlan(tenant.plan || "growth");
+    setTierMaxUsers(tenant.maxUsers || 25);
+    setTierModalOpen(true);
+  };
+
+  const handleSaveTier = async () => {
+    if (!selectedTenant) return;
+    setSavingTier(true);
+    try {
+      await axios.patch(`/super-admin/tenants/${selectedTenant.id}/plan`, {
+        plan: tierPlan,
+        maxUsers: Number(tierMaxUsers),
+      });
+      setTenants((prev) =>
+        prev.map((t) =>
+          t.id === selectedTenant.id
+            ? { ...t, plan: tierPlan, maxUsers: Number(tierMaxUsers) }
+            : t
+        )
+      );
+      setTierModalOpen(false);
+      alert(`✅ Subscription tier updated for ${selectedTenant.name}! Allowed login quota set to ${tierMaxUsers} users.`);
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Failed to update tenant tier.");
+    } finally {
+      setSavingTier(false);
+    }
+  };
+
   const handleOpenModulesModal = (tenant: TenantItem) => {
     setSelectedTenant(tenant);
     const modMap: Record<string, boolean> = {
@@ -184,28 +237,56 @@ export default function SuperAdminTenantsPage() {
 
   const handleCreateTenant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTenantData.name || !newTenantData.slug || !newTenantData.adminUsername) {
-      alert("Please fill in company name, slug, and director username.");
+    const bossUser = (newTenantData.bossUsername || `${newTenantData.slug}_boss`).trim();
+    const adminUser = (newTenantData.adminUsername || `${newTenantData.slug}_admin`).trim();
+
+    if (!newTenantData.name || !newTenantData.slug) {
+      alert("Please fill in company name and subdomain slug.");
       return;
     }
     setCreatingTenant(true);
     try {
-      await axios.post("/super-admin/tenants", newTenantData);
+      const payload = {
+        ...newTenantData,
+        bossUsername: bossUser,
+        bossEmail: newTenantData.bossEmail || `boss@${newTenantData.slug}.com`,
+        adminUsername: adminUser,
+        adminEmail: newTenantData.adminEmail || `admin@${newTenantData.slug}.com`,
+      };
+      const res = await axios.post("/super-admin/tenants", payload);
+      const resData = res.data?.data || res.data;
+
       setCreateModalOpen(false);
       setNewTenantData({
         name: "",
         slug: "",
         plan: "enterprise",
+        maxUsers: 100,
         gstin: "27AABCM9876K1Z9",
         stateCode: "27",
         primaryColor: "#2563eb",
         tagline: "Premier Infrastructure & Commercial EPC",
-        adminUsername: "director",
-        adminEmail: "director@builderp.in",
-        adminPassword: "Password123!",
+        bossUsername: "",
+        bossEmail: "",
+        bossPassword: "Boss123!",
+        bossPhone: "+91 98200 11111",
+        adminUsername: "",
+        adminEmail: "",
+        adminPassword: "Admin123!",
+        adminPhone: "+91 98200 22222",
       });
       fetchTenants();
-      alert("🎉 New tenant successfully provisioned with roles, masters, and admin account!");
+
+      if (resData?.boss && resData?.admin) {
+        setCreatedResultModal({
+          tenantName: newTenantData.name,
+          slug: newTenantData.slug,
+          boss: resData.boss,
+          admin: resData.admin,
+        });
+      } else {
+        alert("🎉 New tenant successfully provisioned with Boss and Admin credentials!");
+      }
     } catch (err: any) {
       alert(err.response?.data?.error?.message || "Failed to create tenant.");
     } finally {
@@ -405,7 +486,7 @@ export default function SuperAdminTenantsPage() {
                     </div>
 
                     <Badge color="primary" className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5">
-                      {tenant.plan}
+                      {tenant.plan} Tier
                     </Badge>
                   </div>
 
@@ -448,8 +529,47 @@ export default function SuperAdminTenantsPage() {
                     </div>
                   </div>
 
+                  {/* Seat Quota & User Limit Bar */}
+                  <div className="p-3 bg-slate-50 dark:bg-dark-750 rounded-xl border border-slate-100 dark:border-dark-700 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700 dark:text-dark-200 flex items-center gap-1.5">
+                        <UserGroupIcon className="size-4 text-primary-500" />
+                        Login Seats &amp; Quota
+                      </span>
+                      <span className={`font-bold ${(tenant.metrics?.usersCount || 0) >= (tenant.maxUsers || 25) ? "text-rose-600 dark:text-rose-400" : "text-slate-800 dark:text-dark-100"}`}>
+                        {tenant.metrics?.usersCount || 0} / {tenant.maxUsers || 25} Users Allowed
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-200 dark:bg-dark-700 h-2 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          (tenant.metrics?.usersCount || 0) >= (tenant.maxUsers || 25)
+                            ? "bg-rose-500"
+                            : ((tenant.metrics?.usersCount || 0) / (tenant.maxUsers || 25)) > 0.8
+                            ? "bg-amber-500"
+                            : "bg-emerald-500"
+                        }`}
+                        style={{
+                          width: `${Math.min(100, Math.round(((tenant.metrics?.usersCount || 0) / (tenant.maxUsers || 25)) * 100))}%`
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>Tier: <strong className="capitalize">{tenant.plan}</strong></span>
+                      <span>{Math.max(0, (tenant.maxUsers || 25) - (tenant.metrics?.usersCount || 0))} seats free</span>
+                    </div>
+                  </div>
+
                   {/* Action Buttons */}
                   <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-dark-700">
+                    <Button
+                      onClick={() => handleOpenTierModal(tenant)}
+                      variant="outlined"
+                      className="text-xs flex items-center gap-1.5 py-1.5 px-3"
+                      title="Configure Subscription Tier and Max User Limit"
+                    >
+                      <UserGroupIcon className="size-4 text-primary-600" /> Tier &amp; Seats
+                    </Button>
                     <Button
                       onClick={() => handleOpenModulesModal(tenant)}
                       variant="outlined"
@@ -575,6 +695,105 @@ export default function SuperAdminTenantsPage() {
                   disabled={savingModules}
                 >
                   {savingModules ? "Saving Changes..." : "Save Module Configuration"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Subscription Tier & User Seat Quota Modal */}
+        {tierModalOpen && selectedTenant && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-fade-in">
+            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-lg shadow-2xl overflow-hidden p-6 space-y-6">
+              <div className="flex items-start justify-between border-b pb-4 dark:border-dark-700">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-2xl bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 flex items-center justify-center font-bold">
+                    <UserGroupIcon className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Tenant Tier &amp; User Login Limit
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-dark-400">
+                      Configure organization tier and maximum allowed user logins for <strong>{selectedTenant.name}</strong>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setTierModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="space-y-4 text-xs">
+                {/* Current Usage Alert */}
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-dark-750 border border-slate-200 dark:border-dark-700 flex items-center justify-between">
+                  <div>
+                    <span className="text-slate-500 block text-[11px]">Current Active Logins:</span>
+                    <span className="text-base font-black text-slate-800 dark:text-dark-100">
+                      {selectedTenant.metrics?.usersCount || 0} Users
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-500 block text-[11px]">Current Allowed Cap:</span>
+                    <span className="text-base font-black text-primary-600 dark:text-primary-400">
+                      {selectedTenant.maxUsers || 25} Seats
+                    </span>
+                  </div>
+                </div>
+
+                {/* Plan Tier Selection */}
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1.5 block">
+                    Subscription Tier / Plan
+                  </label>
+                  <select
+                    className="w-full rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-750 px-3.5 py-2.5 text-xs text-slate-800 dark:text-dark-100 focus:outline-hidden focus:ring-2 focus:ring-primary-500 font-medium"
+                    value={tierPlan}
+                    onChange={(e) => {
+                      const p = e.target.value;
+                      setTierPlan(p);
+                      if (p === "starter") setTierMaxUsers(10);
+                      else if (p === "growth") setTierMaxUsers(25);
+                      else if (p === "enterprise") setTierMaxUsers(100);
+                      else if (p === "trial") setTierMaxUsers(5);
+                    }}
+                  >
+                    <option value="starter">Starter Plan (Recommended: 10 Seats)</option>
+                    <option value="growth">Growth Plan (Recommended: 25 Seats)</option>
+                    <option value="enterprise">Enterprise Plan (Recommended: 100 Seats)</option>
+                    <option value="trial">Trial Account (Recommended: 5 Seats)</option>
+                    <option value="custom">Custom Quota</option>
+                  </select>
+                </div>
+
+                {/* Max Allowed Users Input */}
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1.5 block">
+                    Maximum Allowed User Logins (Seat Quota) *
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={tierMaxUsers}
+                    onChange={(e) => setTierMaxUsers(Math.max(1, parseInt(e.target.value) || 1))}
+                    placeholder="Enter maximum user accounts allowed"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Once this tenant reaches this count of active user accounts, new users cannot be added and inactive users cannot be reactivated until this limit is increased.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-4 border-t dark:border-dark-700">
+                <Button variant="outlined" onClick={() => setTierModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button color="primary" onClick={handleSaveTier} disabled={savingTier}>
+                  {savingTier ? "Saving Quota..." : "Save Tier & Seat Quota"}
                 </Button>
               </div>
             </div>
@@ -746,8 +965,8 @@ export default function SuperAdminTenantsPage() {
         {/* Onboard New Tenant Modal */}
         {createModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-fade-in">
-            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-xl shadow-2xl overflow-hidden p-6 space-y-5">
-              <div className="flex items-start justify-between border-b pb-3 dark:border-dark-700">
+            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="flex items-start justify-between border-b p-5 dark:border-dark-700 shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="size-9 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center font-bold">
                     <BuildingOfficeIcon className="size-5" />
@@ -757,7 +976,7 @@ export default function SuperAdminTenantsPage() {
                       Onboard New Developer Organization
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Provisions dedicated tenant schema, roles, and administrative login.
+                      Provisions dedicated tenant schema, roles, and generates both Boss and Admin credentials.
                     </p>
                   </div>
                 </div>
@@ -769,7 +988,7 @@ export default function SuperAdminTenantsPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleCreateTenant} className="space-y-4">
+              <form onSubmit={handleCreateTenant} className="p-6 overflow-y-auto space-y-5 flex-1">
                 <div className="grid grid-cols-2 gap-4 text-xs">
                   <div>
                     <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
@@ -785,11 +1004,15 @@ export default function SuperAdminTenantsPage() {
                           .toLowerCase()
                           .replace(/[^a-z0-9]/g, "")
                           .slice(0, 15);
-                        setNewTenantData({
-                          ...newTenantData,
+                        setNewTenantData((prev) => ({
+                          ...prev,
                           name,
-                          slug: newTenantData.slug || autoSlug,
-                        });
+                          slug: prev.slug || autoSlug,
+                          bossUsername: prev.bossUsername || (autoSlug ? `${autoSlug}_boss` : ""),
+                          bossEmail: prev.bossEmail || (autoSlug ? `boss@${autoSlug}.com` : ""),
+                          adminUsername: prev.adminUsername || (autoSlug ? `${autoSlug}_admin` : ""),
+                          adminEmail: prev.adminEmail || (autoSlug ? `admin@${autoSlug}.com` : ""),
+                        }));
                       }}
                     />
                   </div>
@@ -803,12 +1026,17 @@ export default function SuperAdminTenantsPage() {
                         required
                         placeholder="apex"
                         value={newTenantData.slug}
-                        onChange={(e) =>
-                          setNewTenantData({
-                            ...newTenantData,
-                            slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
-                          })
-                        }
+                        onChange={(e) => {
+                          const slug = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+                          setNewTenantData((prev) => ({
+                            ...prev,
+                            slug,
+                            bossUsername: prev.bossUsername || (slug ? `${slug}_boss` : ""),
+                            bossEmail: prev.bossEmail || (slug ? `boss@${slug}.com` : ""),
+                            adminUsername: prev.adminUsername || (slug ? `${slug}_admin` : ""),
+                            adminEmail: prev.adminEmail || (slug ? `admin@${slug}.com` : ""),
+                          }));
+                        }}
                         className="font-mono"
                       />
                       <span className="text-[11px] text-slate-400 font-mono ml-2">.builderp.in</span>
@@ -831,17 +1059,36 @@ export default function SuperAdminTenantsPage() {
 
                   <div>
                     <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
-                      Subscription Plan
+                      Subscription Plan / Tier
                     </label>
                     <select
                       value={newTenantData.plan}
-                      onChange={(e) => setNewTenantData({ ...newTenantData, plan: e.target.value })}
+                      onChange={(e) => {
+                        const plan = e.target.value;
+                        const maxUsers = plan === "starter" ? 10 : plan === "growth" ? 25 : 100;
+                        setNewTenantData({ ...newTenantData, plan, maxUsers });
+                      }}
                       className="w-full text-xs rounded-xl border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 px-3 py-2.5 font-medium"
                     >
-                      <option value="enterprise">Enterprise Tier (Unlimited Sites &amp; Users)</option>
-                      <option value="growth">Growth Tier (Up to 10 Sites)</option>
-                      <option value="starter">Starter Tier (Up to 2 Sites)</option>
+                      <option value="enterprise">Enterprise Tier (100 Users Allowed)</option>
+                      <option value="growth">Growth Tier (25 Users Allowed)</option>
+                      <option value="starter">Starter Tier (10 Users Allowed)</option>
+                      <option value="trial">Trial Account (5 Users Allowed)</option>
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
+                      Max Allowed User Logins (Seat Quota) *
+                    </label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={newTenantData.maxUsers}
+                      onChange={(e) => setNewTenantData({ ...newTenantData, maxUsers: Math.max(1, parseInt(e.target.value) || 1) })}
+                      placeholder="e.g. 25"
+                    />
                   </div>
                 </div>
 
@@ -884,17 +1131,109 @@ export default function SuperAdminTenantsPage() {
                   </div>
                 </div>
 
-                {/* Director Login Details */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-dark-750 border border-slate-200 dark:border-dark-700 space-y-3 text-xs">
-                  <span className="font-bold text-slate-700 dark:text-dark-200 uppercase tracking-wider block">
-                    Initial Director Credentials
-                  </span>
-                  <div className="grid grid-cols-2 gap-3">
+                {/* 1. Boss / Owner Credentials Section */}
+                <div className="p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">👑</span>
+                      <div>
+                        <span className="font-bold text-amber-900 dark:text-amber-200 uppercase tracking-wider block">
+                          1. Boss / Owner Credentials
+                        </span>
+                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                          Complete executive access, P&amp;L analytics, and company governance.
+                        </span>
+                      </div>
+                    </div>
+                    <Badge color="warning" size="sm">Role: boss</Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
                     <div>
-                      <label className="text-slate-500 mb-1 block">Director Username *</label>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Boss Username *
+                      </label>
                       <Input
                         required
-                        placeholder="director"
+                        placeholder="e.g. apex_boss"
+                        value={newTenantData.bossUsername}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, bossUsername: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Boss Email *
+                      </label>
+                      <Input
+                        required
+                        type="email"
+                        placeholder="boss@company.com"
+                        value={newTenantData.bossEmail}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, bossEmail: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Boss Mobile Phone (for OTP) *
+                      </label>
+                      <Input
+                        required
+                        placeholder="+91 98200 11111"
+                        value={newTenantData.bossPhone}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, bossPhone: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Boss Temporary Password *
+                      </label>
+                      <Input
+                        required
+                        type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        value={newTenantData.bossPassword}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, bossPassword: e.target.value })
+                        }
+                        className="font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Admin Credentials Section */}
+                <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800/50 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">🛡️</span>
+                      <div>
+                        <span className="font-bold text-blue-900 dark:text-blue-200 uppercase tracking-wider block">
+                          2. Administrator Credentials
+                        </span>
+                        <span className="text-[11px] text-blue-700 dark:text-blue-400">
+                          Tenant operations, site configuration, and lower role user management.
+                        </span>
+                      </div>
+                    </div>
+                    <Badge color="info" size="sm">Role: admin</Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Admin Username *
+                      </label>
+                      <Input
+                        required
+                        placeholder="e.g. apex_admin"
                         value={newTenantData.adminUsername}
                         onChange={(e) =>
                           setNewTenantData({ ...newTenantData, adminUsername: e.target.value })
@@ -902,29 +1241,49 @@ export default function SuperAdminTenantsPage() {
                       />
                     </div>
                     <div>
-                      <label className="text-slate-500 mb-1 block">Director Email *</label>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Admin Email *
+                      </label>
                       <Input
                         required
                         type="email"
-                        placeholder="director@company.com"
+                        placeholder="admin@company.com"
                         value={newTenantData.adminEmail}
                         onChange={(e) =>
                           setNewTenantData({ ...newTenantData, adminEmail: e.target.value })
                         }
                       />
                     </div>
-                  </div>
-                  <div>
-                    <label className="text-slate-500 mb-1 block">Temporary Password</label>
-                    <Input
-                      required
-                      type="password"
-                      value={newTenantData.adminPassword}
-                      onChange={(e) =>
-                        setNewTenantData({ ...newTenantData, adminPassword: e.target.value })
-                      }
-                      className="font-mono"
-                    />
+                    <div>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Admin Mobile Phone (for OTP) *
+                      </label>
+                      <Input
+                        required
+                        placeholder="+91 98200 22222"
+                        value={newTenantData.adminPhone}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, adminPhone: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-600 dark:text-slate-300 font-semibold mb-1 block">
+                        Admin Temporary Password *
+                      </label>
+                      <Input
+                        required
+                        type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        value={newTenantData.adminPassword}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, adminPassword: e.target.value })
+                        }
+                        className="font-mono"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -943,10 +1302,76 @@ export default function SuperAdminTenantsPage() {
                     disabled={creatingTenant}
                     className="font-bold text-xs px-5 py-2.5 rounded-xl shadow-md"
                   >
-                    {creatingTenant ? "Provisioning..." : "Provision Tenant"}
+                    {creatingTenant ? "Provisioning Both Accounts..." : "Provision Tenant (Boss + Admin)"}
                   </Button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Credentials Created Result Modal */}
+        {createdResultModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-fade-in">
+            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-lg shadow-2xl p-6 space-y-5">
+              <div className="flex items-center gap-3">
+                <div className="size-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl">
+                  🎉
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Tenant &amp; Credentials Provisioned!
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Both Boss and Admin credentials are live for{" "}
+                    <strong>{createdResultModal.tenantName}</strong> ({createdResultModal.slug}).
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                {/* Boss Card */}
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
+                  <div className="flex items-center justify-between font-bold text-amber-900 dark:text-amber-200 mb-2">
+                    <span className="flex items-center gap-1.5">
+                      <span>👑</span> Boss / Owner Account
+                    </span>
+                    <Badge color="warning" size="sm">Role: boss</Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                    <div>Username: <strong className="text-slate-900 dark:text-white font-bold">{createdResultModal.boss.username}</strong></div>
+                    <div>Password: <strong className="text-slate-900 dark:text-white font-bold">{createdResultModal.boss.temporaryPassword}</strong></div>
+                    <div>Phone: <span>{createdResultModal.boss.phone}</span></div>
+                    <div>Email: <span className="truncate">{createdResultModal.boss.email}</span></div>
+                  </div>
+                </div>
+
+                {/* Admin Card */}
+                <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
+                  <div className="flex items-center justify-between font-bold text-blue-900 dark:text-blue-200 mb-2">
+                    <span className="flex items-center gap-1.5">
+                      <span>🛡️</span> Administrator Account
+                    </span>
+                    <Badge color="info" size="sm">Role: admin</Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                    <div>Username: <strong className="text-slate-900 dark:text-white font-bold">{createdResultModal.admin.username}</strong></div>
+                    <div>Password: <strong className="text-slate-900 dark:text-white font-bold">{createdResultModal.admin.temporaryPassword}</strong></div>
+                    <div>Phone: <span>{createdResultModal.admin.phone}</span></div>
+                    <div>Email: <span className="truncate">{createdResultModal.admin.email}</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t dark:border-dark-700">
+                <Button
+                  color="primary"
+                  className="font-bold text-xs px-6 py-2 rounded-xl"
+                  onClick={() => setCreatedResultModal(null)}
+                >
+                  Done
+                </Button>
+              </div>
             </div>
           </div>
         )}

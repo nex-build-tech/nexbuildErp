@@ -16,7 +16,8 @@ import {
   tenantModules,
 } from '../database/schema';
 import { eq, desc, sql, count, and } from 'drizzle-orm';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'crypto';
+const uuidv4 = () => randomUUID();
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
 
@@ -24,6 +25,7 @@ export interface CreateTenantDto {
   name: string;
   slug: string;
   plan?: string;
+  maxUsers?: number;
   gstin?: string;
   pan?: string;
   stateCode?: string;
@@ -31,9 +33,20 @@ export interface CreateTenantDto {
   primaryColor?: string;
   tagline?: string;
   logoUrl?: string;
-  adminUsername: string;
-  adminEmail: string;
+
+  // Boss / Owner Credentials (Role: boss)
+  bossUsername?: string;
+  bossEmail?: string;
+  bossPassword?: string;
+  bossPhone?: string;
+  bossFullName?: string;
+
+  // Administrator Credentials (Role: admin)
+  adminUsername?: string;
+  adminEmail?: string;
   adminPassword?: string;
+  adminPhone?: string;
+  adminFullName?: string;
 }
 
 export interface UpdateBrandingDto {
@@ -90,6 +103,7 @@ export class SuperAdminService {
           slug: t.slug,
           status: t.status,
           plan: t.plan,
+          maxUsers: t.maxUsers,
           gstin: t.gstin,
           pan: t.pan,
           stateCode: t.stateCode,
@@ -171,6 +185,14 @@ export class SuperAdminService {
       slug: cleanSlug,
       status: 'active',
       plan: dto.plan || 'enterprise',
+      maxUsers:
+        dto.maxUsers !== undefined && Number(dto.maxUsers) > 0
+          ? Number(dto.maxUsers)
+          : dto.plan === 'starter'
+            ? 10
+            : dto.plan === 'growth'
+              ? 25
+              : 100,
       gstin: dto.gstin || null,
       pan: dto.pan || null,
       stateCode: dto.stateCode || '27',
@@ -194,9 +216,12 @@ export class SuperAdminService {
     const defaultRoles = [
       { code: 'boss', name: 'Owner / Boss', description: 'Complete executive control' },
       { code: 'admin', name: 'Administrator', description: 'Tenant configuration & users' },
-      { code: 'store', name: 'Store Manager', description: 'Store inventory & GRN' },
-      { code: 'purchase', name: 'Purchase Manager', description: 'RFQs & Purchase Orders' },
-      { code: 'sitemgr', name: 'Site Incharge', description: 'Site indents & DPR' },
+      { code: 'sales_head', name: 'Sales Head', description: 'Head of Sales and Marketing with full pipeline control' },
+      { code: 'presales', name: 'Pre-Sales Executive', description: 'Lead generation, qualification & site visits' },
+      { code: 'sales_exec', name: 'Sales Executive', description: 'Presentations, unit holds, cost sheets, and bookings' },
+      { code: 'crm_exec', name: 'CRM / Post-Sales Executive', description: 'Post-sales management, demands, and documentation' },
+      { code: 'crm_accounts', name: 'Collections Accountant', description: 'Receipt verification, bouncing, and ledger reconciliation' },
+      { code: 'channel_partner', name: 'Channel Partner', description: 'External broker portal for lead tagging and brokerage' },
     ];
 
     const seededRoleIds: Record<string, number> = {};
@@ -219,34 +244,89 @@ export class SuperAdminService {
       if (rRow) seededRoleIds[r.code] = rRow.id;
     }
 
-    // 3. Map all system permissions to boss role
-    const allPerms = await this.databaseService.db.select({ id: permissions.id }).from(permissions);
-    if (seededRoleIds['boss'] && allPerms.length > 0) {
-      for (const p of allPerms) {
-        await this.databaseService.db.insert(rolePermissions).values({
-          roleId: seededRoleIds['boss'],
-          permissionId: p.id,
-        });
+    // 3. Map all system permissions to boss and admin roles
+    const allPerms = await this.databaseService.db
+      .select({ id: permissions.id, code: permissions.code })
+      .from(permissions);
+
+    if (allPerms.length > 0) {
+      if (seededRoleIds['boss']) {
+        for (const p of allPerms) {
+          await this.databaseService.db
+            .insert(rolePermissions)
+            .values({
+              roleId: seededRoleIds['boss'],
+              permissionId: p.id,
+            })
+            .onDuplicateKeyUpdate({ set: { roleId: seededRoleIds['boss'] } });
+        }
+      }
+      if (seededRoleIds['admin']) {
+        for (const p of allPerms) {
+          if (!p.code.startsWith('super_admin.') && !p.code.startsWith('platform.')) {
+            await this.databaseService.db
+              .insert(rolePermissions)
+              .values({
+                roleId: seededRoleIds['admin'],
+                permissionId: p.id,
+              })
+              .onDuplicateKeyUpdate({ set: { roleId: seededRoleIds['admin'] } });
+          }
+        }
       }
     }
 
-    // 4. Create initial Admin user
-    const password = dto.adminPassword || 'Admin123!';
-    const passwordHash = await bcrypt.hash(password, 10);
-    const adminRoleId = seededRoleIds['boss'] || seededRoleIds['admin'] || 1;
+    // 4. Create initial Boss user (Role: boss)
+    const bossUsername = (dto.bossUsername || `${cleanSlug}_boss`).trim();
+    const bossEmail = (dto.bossEmail || `boss@${cleanSlug}.com`).trim();
+    const bossPassword = dto.bossPassword || 'Boss123!';
+    const bossPasswordHash = await bcrypt.hash(bossPassword, 10);
+    const bossPhone = dto.bossPhone || '+91 98200 11111';
+    const bossFullName = dto.bossFullName || `${dto.name} Boss`;
 
-    await this.databaseService.db.insert(users).values({
-      uuid: uuidv4(),
-      tenantId: created.id,
-      roleId: adminRoleId,
-      username: dto.adminUsername.trim(),
-      email: dto.adminEmail.trim(),
-      passwordHash,
-      fullName: `${dto.name} Director`,
-      status: 'active',
-    });
+    if (seededRoleIds['boss']) {
+      await this.databaseService.db.insert(users).values({
+        uuid: uuidv4(),
+        tenantId: created.id,
+        roleId: seededRoleIds['boss'],
+        username: bossUsername,
+        email: bossEmail,
+        passwordHash: bossPasswordHash,
+        fullName: bossFullName,
+        phone: bossPhone,
+        status: 'active',
+      });
+    }
 
-    // 5. Seed default Indian Units of Measure
+    // 5. Create initial Admin user (Role: admin)
+    let rawAdminUsername = (dto.adminUsername || `${cleanSlug}_admin`).trim();
+    if (rawAdminUsername === bossUsername) {
+      rawAdminUsername = `${rawAdminUsername}_admin`;
+    }
+    let rawAdminEmail = (dto.adminEmail || `admin@${cleanSlug}.com`).trim();
+    if (rawAdminEmail === bossEmail) {
+      rawAdminEmail = `admin@${cleanSlug}.com`;
+    }
+    const adminPassword = dto.adminPassword || 'Admin123!';
+    const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+    const adminPhone = dto.adminPhone || '+91 98200 22222';
+    const adminFullName = dto.adminFullName || `${dto.name} Administrator`;
+
+    if (seededRoleIds['admin']) {
+      await this.databaseService.db.insert(users).values({
+        uuid: uuidv4(),
+        tenantId: created.id,
+        roleId: seededRoleIds['admin'],
+        username: rawAdminUsername,
+        email: rawAdminEmail,
+        passwordHash: adminPasswordHash,
+        fullName: adminFullName,
+        phone: adminPhone,
+        status: 'active',
+      });
+    }
+
+    // 6. Seed default Indian Units of Measure
     const unitDefs = [
       { code: 'BAG', name: 'Bags', symbol: 'bag' },
       { code: 'MT', name: 'Metric Ton', symbol: 'mt' },
@@ -269,9 +349,17 @@ export class SuperAdminService {
 
     return {
       tenant: created,
-      initialAdmin: {
-        username: dto.adminUsername,
-        temporaryPassword: password,
+      boss: {
+        username: bossUsername,
+        email: bossEmail,
+        temporaryPassword: bossPassword,
+        phone: bossPhone,
+      },
+      admin: {
+        username: rawAdminUsername,
+        email: rawAdminEmail,
+        temporaryPassword: adminPassword,
+        phone: adminPhone,
       },
     };
   }
@@ -321,6 +409,40 @@ export class SuperAdminService {
       .where(eq(tenants.id, id));
 
     return { success: true, status };
+  }
+
+  /**
+   * Update Tenant Tier / Plan and Max User Seat Limit
+   */
+  async updateTenantPlan(id: number, dto: { plan?: string; maxUsers?: number }) {
+    const [existing] = await this.databaseService.db
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException(`Tenant with ID ${id} not found.`);
+    }
+
+    const updates: Partial<typeof tenants.$inferInsert> = {};
+    if (dto.plan !== undefined) updates.plan = dto.plan;
+    if (dto.maxUsers !== undefined && Number(dto.maxUsers) > 0) updates.maxUsers = Number(dto.maxUsers);
+
+    if (Object.keys(updates).length > 0) {
+      await this.databaseService.db
+        .update(tenants)
+        .set(updates)
+        .where(eq(tenants.id, id));
+    }
+
+    const [updated] = await this.databaseService.db
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, id))
+      .limit(1);
+
+    return updated;
   }
 
   /**

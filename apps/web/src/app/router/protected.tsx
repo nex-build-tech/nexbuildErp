@@ -44,6 +44,15 @@ function AttendanceGuard() {
   return <Outlet />;
 }
 
+function SalesMasterGuard() {
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  if (roleCode !== "super_admin") {
+    return <Navigate to="/realty/dashboard" replace />;
+  }
+  return <Outlet />;
+}
+
 /**
  * Protected routes configuration
  * These routes require authentication to access
@@ -64,7 +73,7 @@ const protectedRoutes: RouteObject = {
       Component: DynamicLayout,
       children: [
         {
-          index: true,
+          path: "dashboard",
           element: <SmartRedirect />,
         },
         {
@@ -104,10 +113,22 @@ const protectedRoutes: RouteObject = {
               }),
             },
             {
-              path: "roles",
+              path: "users",
               lazy: async () => ({
-                Component: (await import("@/app/pages/masters/roles")).default,
+                Component: (await import("@/app/pages/masters/users")).default,
               }),
+            },
+            {
+              path: "roles",
+              element: <SalesMasterGuard />,
+              children: [
+                {
+                  index: true,
+                  lazy: async () => ({
+                    Component: (await import("@/app/pages/masters/roles")).default,
+                  }),
+                },
+              ],
             },
             {
               path: "items",
@@ -250,6 +271,24 @@ const protectedRoutes: RouteObject = {
                 Component: (await import("@/app/pages/super-admin/tenants")).default,
               }),
             },
+            {
+              path: "users",
+              lazy: async () => ({
+                Component: (await import("@/app/pages/super-admin/users")).default,
+              }),
+            },
+            {
+              path: "documentation",
+              element: <SalesMasterGuard />,
+              children: [
+                {
+                  index: true,
+                  lazy: async () => ({
+                    Component: (await import("@/app/pages/super-admin/documentation")).default,
+                  }),
+                },
+              ],
+            },
           ],
         },
         {
@@ -320,9 +359,15 @@ const protectedRoutes: RouteObject = {
             },
             {
               path: "masters",
-              lazy: async () => ({
-                Component: (await import("@/app/pages/realty/masters")).default,
-              }),
+              Component: SalesMasterGuard,
+              children: [
+                {
+                  index: true,
+                  lazy: async () => ({
+                    Component: (await import("@/app/pages/realty/masters")).default,
+                  }),
+                },
+              ],
             },
             {
               path: "post-sales",
@@ -441,9 +486,15 @@ const protectedRoutes: RouteObject = {
                 },
                 {
                   path: "masters",
-                  lazy: async () => ({
-                    Component: (await import("@/app/pages/realty/masters")).default,
-                  }),
+                  Component: SalesMasterGuard,
+                  children: [
+                    {
+                      index: true,
+                      lazy: async () => ({
+                        Component: (await import("@/app/pages/realty/masters")).default,
+                      }),
+                    },
+                  ],
                 },
               ],
             },
@@ -653,6 +704,24 @@ const protectedRoutes: RouteObject = {
               lazy: async () => ({
                 Component: (await import("@/app/pages/super-admin/tenants")).default,
               }),
+            },
+            {
+              path: "users",
+              lazy: async () => ({
+                Component: (await import("@/app/pages/super-admin/users")).default,
+              }),
+            },
+            {
+              path: "documentation",
+              element: <SalesMasterGuard />,
+              children: [
+                {
+                  index: true,
+                  lazy: async () => ({
+                    Component: (await import("@/app/pages/super-admin/documentation")).default,
+                  }),
+                },
+              ],
             },
           ],
         },

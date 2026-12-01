@@ -17,6 +17,12 @@ import {
   PlusIcon,
   FunnelIcon,
 } from "@heroicons/react/24/outline";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { useAuthContext } from "@/app/contexts/auth/context";
+import { getRoleCode } from "@/app/navigation";
 
 interface DashboardMetrics {
   totalLeads: number;
@@ -60,6 +66,23 @@ interface LeadItem {
 
 export default function RealtyDashboardPage() {
   const navigate = useNavigate();
+
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  const isBoss = roleCode === "boss" || roleCode === "owner" || roleCode === "director";
+
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [todayFollowups, setTodayFollowups] = useState<FollowupItem[]>([]);
   const [hotLeads, setHotLeads] = useState<LeadItem[]>([]);
@@ -67,15 +90,24 @@ export default function RealtyDashboardPage() {
 
   useEffect(() => {
     fetchDashboardData();
-  }, []);
+  }, [selectedSiteId, selectedCompanyId]);
 
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
+      const filterParams: any = {};
+      if (selectedSiteId) {
+        filterParams.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        filterParams.companyId = selectedCompanyId;
+      }
+
       const [dashRes, followupsRes, leadsRes] = await Promise.all([
-        axios.get("/realty/crm/dashboard"),
-        axios.get("/realty/crm/followups?filter=today"),
-        axios.get("/realty/crm/leads?temperature=hot&limit=6"),
+        axios.get("/realty/crm/dashboard", { params: filterParams }),
+        axios.get("/realty/crm/followups", { params: { filter: "today", ...filterParams } }),
+        axios.get("/realty/crm/leads", {
+          params: { temperature: "hot", limit: 6, ...filterParams },
+        }),
       ]);
 
       const dashData = dashRes.data?.data !== undefined ? dashRes.data.data : dashRes.data;
@@ -115,32 +147,49 @@ export default function RealtyDashboardPage() {
     <Page title="Sales & Pre-Sales CRM Dashboard">
       <div className="space-y-6">
         {/* Header with Title and Actions */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Dashboard</span>
+            </div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Sales & CRM Command Center
+              Sales &amp; CRM Command Center
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Kings Heights Tower A & B • Pre-sales pipeline, today's agenda & SLA monitoring
-            </p>
           </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outlined"
-              color="neutral"
-              onClick={() => navigate("/realty/followups")}
-            >
-              <CalendarDaysIcon className="w-4 h-4 mr-1.5" />
-              Follow-ups
-            </Button>
-            <Button
-              variant="filled"
-              color="primary"
-              onClick={() => navigate("/realty/leads?action=new")}
-            >
-              <PlusIcon className="w-4 h-4 mr-1.5" />
-              New Lead
-            </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
+            {!isBoss && (
+              <>
+                <Button
+                  variant="outlined"
+                  color="neutral"
+                  onClick={() => navigate("/realty/followups")}
+                >
+                  <CalendarDaysIcon className="w-4 h-4 mr-1.5" />
+                  Follow-ups
+                </Button>
+                <Button
+                  variant="filled"
+                  color="primary"
+                  onClick={() => navigate("/realty/leads?action=new")}
+                >
+                  <PlusIcon className="w-4 h-4 mr-1.5" />
+                  New Lead
+                </Button>
+              </>
+            )}
           </div>
         </div>
 

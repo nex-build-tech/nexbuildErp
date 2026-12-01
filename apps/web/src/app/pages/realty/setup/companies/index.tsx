@@ -9,8 +9,14 @@ import {
   TrashIcon,
   MagnifyingGlassIcon,
   BanknotesIcon,
+  ArrowUpTrayIcon,
+  PhotoIcon,
+  GlobeAltIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, FormInput, FormSelect, FormTextarea } from "../../_shared/FormModal";
+import { TablePagination, usePagination } from "../../_shared/TablePagination";
+import { REALTY_STORAGE_COMPANY_KEY, REALTY_COMPANY_CHANGE_EVENT } from "../../_shared/CompanySiteFilter";
+import { REALTY_COMPANIES_UPDATED_EVENT } from "@/components/template/CompanySelector";
 
 interface CompanyItem {
   id: number;
@@ -32,6 +38,8 @@ interface CompanyItem {
   bankIfsc?: string;
   bankBranch?: string;
   logoUrl?: string;
+  iconUrl?: string;
+  faviconUrl?: string;
   status: "active" | "inactive";
   projectsCount?: number;
   projects?: { id: number; name: string; code: string }[];
@@ -41,7 +49,7 @@ export default function CompaniesPage() {
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("all");
+  const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("active");
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -65,6 +73,8 @@ export default function CompaniesPage() {
     bankAccountNo: "",
     bankIfsc: "",
     bankBranch: "",
+    iconUrl: "",
+    faviconUrl: "",
     status: "active" as "active" | "inactive",
   });
 
@@ -75,7 +85,7 @@ export default function CompaniesPage() {
   const fetchCompanies = async () => {
     try {
       setLoading(true);
-      const res = await axios.get("/realty/setup/companies");
+      const res = await axios.get("/realty/setup/companies?includeInactive=true");
       const list = res.data?.data || res.data || [];
       setCompanies(Array.isArray(list) ? list : []);
     } catch (err) {
@@ -104,6 +114,8 @@ export default function CompaniesPage() {
       bankAccountNo: "",
       bankIfsc: "",
       bankBranch: "",
+      iconUrl: "",
+      faviconUrl: "",
       status: "active",
     });
     setModalOpen(true);
@@ -128,9 +140,39 @@ export default function CompaniesPage() {
       bankAccountNo: c.bankAccountNo || "",
       bankIfsc: c.bankIfsc || "",
       bankBranch: c.bankBranch || "",
+      iconUrl: c.iconUrl || "",
+      faviconUrl: c.faviconUrl || "",
       status: c.status,
     });
     setModalOpen(true);
+  };
+
+  const handleUploadIcon = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert("Icon file must be under 2 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setFormData((prev) => ({ ...prev, iconUrl: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadFavicon = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1 * 1024 * 1024) {
+      alert("Favicon file must be under 1 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setFormData((prev) => ({ ...prev, faviconUrl: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -139,10 +181,19 @@ export default function CompaniesPage() {
     try {
       if (editingCompany) {
         await axios.patch(`/realty/setup/companies/${editingCompany.id}`, formData);
+        if (formData.status === "inactive") {
+          const savedCompId = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
+          if (savedCompId === String(editingCompany.id)) {
+            localStorage.setItem(REALTY_STORAGE_COMPANY_KEY, "all");
+            localStorage.removeItem("builderp_realty_selected_company_data");
+            window.dispatchEvent(new CustomEvent(REALTY_COMPANY_CHANGE_EVENT, { detail: "all" }));
+          }
+        }
       } else {
         await axios.post("/realty/setup/companies", formData);
       }
       setModalOpen(false);
+      window.dispatchEvent(new CustomEvent(REALTY_COMPANIES_UPDATED_EVENT));
       await fetchCompanies();
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to save company");
@@ -155,6 +206,13 @@ export default function CompaniesPage() {
     if (!confirm(`Are you sure you want to delete or deactivate "${c.name}"?`)) return;
     try {
       await axios.delete(`/realty/setup/companies/${c.id}`);
+      const savedCompId = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
+      if (savedCompId === String(c.id)) {
+        localStorage.setItem(REALTY_STORAGE_COMPANY_KEY, "all");
+        localStorage.removeItem("builderp_realty_selected_company_data");
+        window.dispatchEvent(new CustomEvent(REALTY_COMPANY_CHANGE_EVENT, { detail: "all" }));
+      }
+      window.dispatchEvent(new CustomEvent(REALTY_COMPANIES_UPDATED_EVENT));
       await fetchCompanies();
     } catch (err: any) {
       alert("Failed to delete company");
@@ -175,6 +233,8 @@ export default function CompaniesPage() {
     );
   });
 
+  const companiesPagination = usePagination(filtered, 9);
+
   return (
     <Page title="Companies & Sister Concerns">
       <div className="space-y-6 pb-12">
@@ -185,9 +245,6 @@ export default function CompaniesPage() {
               <BuildingOffice2Icon className="size-7 text-primary-600" />
               Company Entities & Subsidiaries
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Multi-Company Management Layer: Configure distinct legal entities, GSTIN, PAN, bank payout accounts, and map them to their corresponding real estate projects.
-            </p>
           </div>
 
           <Button
@@ -239,32 +296,54 @@ export default function CompaniesPage() {
         ) : filtered.length === 0 ? (
           <div className="py-12 text-center text-slate-400">No company entities found matching your search.</div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-            {filtered.map((comp) => (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {companiesPagination.pagedItems.map((comp) => (
               <Card key={comp.id} className="p-5 flex flex-col justify-between border-slate-200 dark:border-dark-700 hover:shadow-md transition-shadow">
                 <div>
                   <div className="flex items-start justify-between gap-3 border-b pb-3 dark:border-dark-700">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-dark-700 font-bold text-slate-700 dark:text-dark-200">
-                          {comp.code}
-                        </span>
-                        <Badge
-                          variant="soft"
-                          color={comp.status === "active" ? "success" : "error"}
-                          className="capitalize text-[11px]"
-                        >
-                          {comp.status}
-                        </Badge>
-                      </div>
-                      <h3 className="font-bold text-base text-slate-900 dark:text-dark-100 mt-1.5">
-                        {comp.name}
-                      </h3>
-                      {comp.legalName && comp.legalName !== comp.name && (
-                        <p className="text-xs text-slate-500 dark:text-dark-400">
-                          {comp.legalName}
-                        </p>
+                    <div className="flex items-start gap-3">
+                      {comp.iconUrl ? (
+                        <img
+                          src={comp.iconUrl}
+                          alt={comp.name}
+                          className="size-11 rounded-xl object-contain border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-800 p-1 shrink-0 shadow-2xs"
+                        />
+                      ) : (
+                        <div className="size-11 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center font-bold text-sm shrink-0 border border-amber-200/50 dark:border-amber-900/40">
+                          {comp.code?.slice(0, 2) || "CO"}
+                        </div>
                       )}
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-dark-700 font-bold text-slate-700 dark:text-dark-200">
+                            {comp.code}
+                          </span>
+                          <Badge
+                            variant="soft"
+                            color={comp.status === "active" ? "success" : "error"}
+                            className="capitalize text-[11px]"
+                          >
+                            {comp.status}
+                          </Badge>
+                          {comp.faviconUrl && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium border border-emerald-200/60 dark:border-emerald-800/40"
+                              title="Custom Favicon configured"
+                            >
+                              Favicon ✓
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-bold text-base text-slate-900 dark:text-dark-100 mt-1.5">
+                          {comp.name}
+                        </h3>
+                        {comp.legalName && comp.legalName !== comp.name && (
+                          <p className="text-xs text-slate-500 dark:text-dark-400">
+                            {comp.legalName}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -351,7 +430,9 @@ export default function CompaniesPage() {
                 </div>
               </Card>
             ))}
-          </div>
+            </div>
+            <TablePagination pagination={companiesPagination} />
+          </>
         )}
 
         {/* Modal for Add / Edit Company */}
@@ -485,6 +566,108 @@ export default function CompaniesPage() {
                   value={formData.bankBranch}
                   onChange={(e) => setFormData({ ...formData, bankBranch: e.target.value })}
                 />
+              </div>
+            </FormSection>
+
+            <FormSection label="Branding & Icons (Icon & Favicon)">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                {/* 1. Company Icon */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-800 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <PhotoIcon className="size-4 text-amber-500" />
+                      <span className="text-xs font-bold text-slate-800 dark:text-dark-100 uppercase tracking-wide">
+                        1. Company Icon
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-dark-400 mb-3">
+                      Icon used in top header company switcher, cards, and receipts.
+                    </p>
+                    <div className="flex items-center gap-3">
+                      <div className="size-14 rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-700 flex items-center justify-center overflow-hidden shadow-2xs">
+                        {formData.iconUrl ? (
+                          <img
+                            src={formData.iconUrl}
+                            alt="Company Icon"
+                            className="size-full object-contain p-1"
+                          />
+                        ) : (
+                          <BuildingOffice2Icon className="size-7 text-slate-300 dark:text-dark-400" />
+                        )}
+                      </div>
+                      <div className="space-y-1.5 flex-1">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-950/40 dark:text-primary-300 dark:hover:bg-primary-900/40 rounded-lg cursor-pointer border border-primary-200 dark:border-primary-800 transition">
+                          <ArrowUpTrayIcon className="size-3.5" />
+                          <span>{formData.iconUrl ? "Change Icon" : "Upload Icon"}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                            className="hidden"
+                            onChange={handleUploadIcon}
+                          />
+                        </label>
+                        {formData.iconUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setFormData((prev) => ({ ...prev, iconUrl: "" }))}
+                            className="block text-[11px] text-rose-500 hover:text-rose-600 font-medium"
+                          >
+                            Remove Icon
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Company Favicon */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-800 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <GlobeAltIcon className="size-4 text-emerald-500" />
+                      <span className="text-xs font-bold text-slate-800 dark:text-dark-100 uppercase tracking-wide">
+                        2. Company Favicon
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-dark-400 mb-3">
+                      Browser tab favicon (16x16 / 32x32 / ICO / SVG) applied when this company is active.
+                    </p>
+                    <div className="flex items-center gap-3">
+                      <div className="size-14 rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-700 flex items-center justify-center overflow-hidden shadow-2xs">
+                        {formData.faviconUrl ? (
+                          <img
+                            src={formData.faviconUrl}
+                            alt="Company Favicon"
+                            className="size-7 object-contain"
+                          />
+                        ) : (
+                          <GlobeAltIcon className="size-7 text-slate-300 dark:text-dark-400" />
+                        )}
+                      </div>
+                      <div className="space-y-1.5 flex-1">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40 rounded-lg cursor-pointer border border-emerald-200 dark:border-emerald-800 transition">
+                          <ArrowUpTrayIcon className="size-3.5" />
+                          <span>{formData.faviconUrl ? "Change Favicon" : "Upload Favicon"}</span>
+                          <input
+                            type="file"
+                            accept="image/x-icon,image/png,image/svg+xml,image/jpeg"
+                            className="hidden"
+                            onChange={handleUploadFavicon}
+                          />
+                        </label>
+                        {formData.faviconUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setFormData((prev) => ({ ...prev, faviconUrl: "" }))}
+                            className="block text-[11px] text-rose-500 hover:text-rose-600 font-medium"
+                          >
+                            Remove Favicon
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </FormSection>
 

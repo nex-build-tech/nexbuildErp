@@ -16,6 +16,8 @@ import {
   DocumentTextIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, FormInput, FormSelect, FormTextarea } from "../../_shared/FormModal";
+import { useAuthContext } from "@/app/contexts/auth/context";
+import { getRoleCode } from "@/app/navigation";
 
 interface LeadDetail {
   id: number;
@@ -88,6 +90,10 @@ const STAGES = [
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  const isBoss = roleCode === "boss" || roleCode === "owner" || roleCode === "director";
 
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
@@ -230,7 +236,7 @@ export default function LeadDetailPage() {
   if (loading) {
     return (
       <Page title="Loading Lead...">
-        <div className="py-24 text-center text-gray-500">Loading Lead 360 Workspace...</div>
+        <div className="py-24 text-center text-gray-500">Loading Lead Profile...</div>
       </Page>
     );
   }
@@ -251,7 +257,7 @@ export default function LeadDetailPage() {
   const currentStageIndex = STAGES.findIndex((s) => s.key === lead.stage);
 
   return (
-    <Page title={`Lead 360: ${lead.firstName} ${lead.lastName || ""}`}>
+    <Page title={`Lead: ${lead.firstName} ${lead.lastName || ""}`}>
       <div className="space-y-6">
         {/* Top Navigation & Action Buttons */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -278,12 +284,6 @@ export default function LeadDetailPage() {
                 >
                   {lead.score} • {lead.temperature.toUpperCase()}
                 </span>
-                {lead.slaBreached && (
-                  <Badge variant="soft" color="error" className="text-xs">
-                    <ExclamationTriangleIcon className="w-3.5 h-3.5 mr-1 inline" />
-                    SLA Breached
-                  </Badge>
-                )}
               </div>
               <p className="text-xs text-gray-500 font-mono mt-0.5">
                 {lead.leadNo} • Registered on {new Date(lead.createdAt).toLocaleDateString()}
@@ -306,30 +306,34 @@ export default function LeadDetailPage() {
             >
               <ChatBubbleLeftRightIcon className="w-4 h-4" /> WhatsApp
             </a>
-            <Button
-              variant="outlined"
-              color="neutral"
-              className="text-xs"
-              onClick={() => setShowFollowupModal(true)}
-            >
-              <CalendarDaysIcon className="w-4 h-4 mr-1.5" /> Follow-up
-            </Button>
-            <Button
-              variant="outlined"
-              color="neutral"
-              className="text-xs"
-              onClick={() => setShowVisitModal(true)}
-            >
-              <BuildingOfficeIcon className="w-4 h-4 mr-1.5" /> Site Visit
-            </Button>
-            <Button
-              variant="filled"
-              color="primary"
-              className="text-xs"
-              onClick={() => setShowActivityModal(true)}
-            >
-              <PlusIcon className="w-4 h-4 mr-1.5" /> Log Activity
-            </Button>
+            {!isBoss && (
+              <>
+                <Button
+                  variant="outlined"
+                  color="neutral"
+                  className="text-xs"
+                  onClick={() => setShowFollowupModal(true)}
+                >
+                  <CalendarDaysIcon className="w-4 h-4 mr-1.5" /> Follow-up
+                </Button>
+                <Button
+                  variant="outlined"
+                  color="neutral"
+                  className="text-xs"
+                  onClick={() => setShowVisitModal(true)}
+                >
+                  <BuildingOfficeIcon className="w-4 h-4 mr-1.5" /> Site Visit
+                </Button>
+                <Button
+                  variant="filled"
+                  color="primary"
+                  className="text-xs"
+                  onClick={() => setShowActivityModal(true)}
+                >
+                  <PlusIcon className="w-4 h-4 mr-1.5" /> Log Activity
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
@@ -345,8 +349,11 @@ export default function LeadDetailPage() {
               return (
                 <button
                   key={s.key}
-                  onClick={() => handleStageChange(s.key)}
+                  disabled={isBoss}
+                  onClick={() => !isBoss && handleStageChange(s.key)}
                   className={`py-2 px-3 rounded-lg text-xs font-semibold text-center border transition-all ${
+                    isBoss ? "cursor-default" : ""
+                  } ${
                     isCurrent
                       ? "bg-primary-600 text-white border-primary-600 shadow-sm"
                       : isPast
@@ -420,11 +427,6 @@ export default function LeadDetailPage() {
                     <Badge variant="soft" color="neutral" className="text-xs">
                       {lead.sourceName || "Direct"}
                     </Badge>
-                    {lead.campaignName && (
-                      <span className="text-xs text-primary-600 font-medium">
-                        {lead.campaignName}
-                      </span>
-                    )}
                   </div>
                 </div>
 
@@ -547,14 +549,16 @@ export default function LeadDetailPage() {
                   <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
                     Scheduled Follow-ups
                   </h3>
-                  <Button
-                    variant="outlined"
-                    color="primary"
-                    className="text-xs"
-                    onClick={() => setShowFollowupModal(true)}
-                  >
-                    <PlusIcon className="w-3.5 h-3.5 mr-1" /> Add Follow-up
-                  </Button>
+                  {!isBoss && (
+                    <Button
+                      variant="outlined"
+                      color="primary"
+                      className="text-xs"
+                      onClick={() => setShowFollowupModal(true)}
+                    >
+                      <PlusIcon className="w-3.5 h-3.5 mr-1" /> Add Follow-up
+                    </Button>
+                  )}
                 </div>
 
                 {followups.length === 0 ? (
@@ -587,7 +591,7 @@ export default function LeadDetailPage() {
                           {f.notes && <p className="text-xs text-gray-600 mt-0.5">{f.notes}</p>}
                         </div>
 
-                        {f.status !== "completed" && (
+                        {!isBoss && f.status !== "completed" && (
                           <Button
                             variant="filled"
                             color="success"
@@ -611,14 +615,16 @@ export default function LeadDetailPage() {
                   <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
                     Site Visit Inspection Records
                   </h3>
-                  <Button
-                    variant="outlined"
-                    color="primary"
-                    className="text-xs"
-                    onClick={() => setShowVisitModal(true)}
-                  >
-                    <PlusIcon className="w-3.5 h-3.5 mr-1" /> Schedule Visit
-                  </Button>
+                  {!isBoss && (
+                    <Button
+                      variant="outlined"
+                      color="primary"
+                      className="text-xs"
+                      onClick={() => setShowVisitModal(true)}
+                    >
+                      <PlusIcon className="w-3.5 h-3.5 mr-1" /> Schedule Visit
+                    </Button>
+                  )}
                 </div>
 
                 {siteVisits.length === 0 ? (
@@ -657,7 +663,7 @@ export default function LeadDetailPage() {
                           )}
                         </div>
 
-                        {v.status === "scheduled" && (
+                        {!isBoss && v.status === "scheduled" && (
                           <div className="flex items-center gap-2">
                             <Button
                               variant="outlined"

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button } from "@/components/ui";
@@ -8,6 +8,11 @@ import {
   ArrowPathIcon,
   MagnifyingGlassIcon,
 } from "@heroicons/react/24/outline";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 
 type ReportTab =
   | "collection"
@@ -27,6 +32,20 @@ export default function RealtyReportsPage() {
   const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+    loading: filterLoading,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
   const fetchReport = async (tab: ReportTab) => {
     try {
       setLoading(true);
@@ -39,7 +58,12 @@ export default function RealtyReportsPage() {
       if (tab === "tds_reconciliation") endpoint = "/realty/reports/tds-reconciliation";
       if (tab === "gst_summary") endpoint = "/realty/reports/gst-summary";
 
-      const params: any = { siteId: 1 };
+      const params: any = {};
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
       if (fromDate) params.fromDate = fromDate;
       if (toDate) params.toDate = toDate;
 
@@ -53,8 +77,10 @@ export default function RealtyReportsPage() {
   };
 
   useEffect(() => {
-    fetchReport(activeTab);
-  }, [activeTab]);
+    if (!filterLoading) {
+      fetchReport(activeTab);
+    }
+  }, [activeTab, selectedSiteId, selectedCompanyId, filterLoading]);
 
   const handleExportCSV = () => {
     if (!data?.rows || data.rows.length === 0) return;
@@ -91,21 +117,44 @@ export default function RealtyReportsPage() {
     return `₹${n.toLocaleString("en-IN")}`;
   };
 
+  const filteredRows = useMemo(() => {
+    if (!data?.rows) return [];
+    if (!search) return data.rows;
+    return data.rows.filter((r: any) =>
+      JSON.stringify(r).toLowerCase().includes(search.toLowerCase())
+    );
+  }, [data?.rows, search]);
+
+  const reportsPagination = usePagination(filteredRows, 20);
+
   return (
     <Page title="Financial & Operations Reports Suite">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Financial &amp; MIS Reports</span>
+            </div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <ChartBarIcon className="size-7 text-primary-600" />
               Financial &amp; Operations Reports Suite
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Real estate MIS registers, collection analysis, Section 194-IA TDS compliance, GST liabilities, and flat status audits.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
             <Button
               variant="outlined"
               onClick={() => fetchReport(activeTab)}
@@ -364,13 +413,8 @@ export default function RealtyReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {data.rows
-                    .filter((r: any) => {
-                      if (!search) return true;
-                      return JSON.stringify(r).toLowerCase().includes(search.toLowerCase());
-                    })
-                    .map((row: any, idx: number) => (
-                      <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  {reportsPagination.pagedItems.map((row: any, idx: number) => (
+                    <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         {Object.keys(row).map((col) => {
                           const val = row[col];
                           const isCurrency =
@@ -407,6 +451,7 @@ export default function RealtyReportsPage() {
               </table>
             )}
           </div>
+          {filteredRows.length > 0 && <TablePagination pagination={reportsPagination} />}
         </Card>
       </div>
     </Page>

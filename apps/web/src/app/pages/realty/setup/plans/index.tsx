@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { CompanySiteSelector, useCompanySite } from "../../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import {
   TableCellsIcon,
   PlusIcon,
@@ -9,6 +11,7 @@ import {
   CheckCircleIcon,
   ExclamationTriangleIcon,
   CheckBadgeIcon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
 
 interface SiteItem {
@@ -47,8 +50,8 @@ interface SchemeItem {
 }
 
 export default function PaymentPlansPage() {
-  const [sites, setSites] = useState<SiteItem[]>([]);
-  const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
+  const siteFilter = useCompanySite();
+  const selectedSiteId = siteFilter.selectedSiteId;
   const [activeTab, setActiveTab] = useState<"schemes" | "stages">("schemes");
   const [loading, setLoading] = useState(true);
 
@@ -78,31 +81,27 @@ export default function PaymentPlansPage() {
   // Scheme Details View Modal
   const [viewSchemeModal, setViewSchemeModal] = useState<SchemeItem | null>(null);
 
-  useEffect(() => {
-    fetchSites();
-  }, []);
+  // Pay Stage Creation / Seeding State
+  const [seedingStages, setSeedingStages] = useState(false);
+  const [addStageModalOpen, setAddStageModalOpen] = useState(false);
+  const [savingStage, setSavingStage] = useState(false);
+  const [stageForm, setStageForm] = useState({
+    code: "",
+    name: "",
+    defaultPct: 0,
+    sequence: 1,
+    isConstructionLinked: true,
+  });
 
   useEffect(() => {
     if (selectedSiteId) {
       loadPlansData(selectedSiteId);
-    }
-  }, [selectedSiteId]);
-
-  const fetchSites = async () => {
-    try {
-      setLoading(true);
-      const res = await axios.get("/masters/sites");
-      const list = res.data?.data || res.data || [];
-      setSites(list);
-      if (list.length > 0) {
-        setSelectedSiteId(list[0].id);
-      }
-    } catch (err) {
-      console.error("Failed to load sites", err);
-    } finally {
+    } else {
+      setPayStages([]);
+      setSchemes([]);
       setLoading(false);
     }
-  };
+  }, [selectedSiteId]);
 
   const loadPlansData = async (siteId: number) => {
     try {
@@ -134,6 +133,54 @@ export default function PaymentPlansPage() {
     0
   );
   const isTotal100 = Math.abs(currentTotalPct - 100) < 0.0001;
+
+  const handleSeedDefaultStages = async () => {
+    if (!selectedSiteId) return;
+    setSeedingStages(true);
+    try {
+      await axios.post("/realty/setup/pay-stages/seed-defaults", { siteId: selectedSiteId });
+      await loadPlansData(selectedSiteId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Failed to load standard milestones.");
+    } finally {
+      setSeedingStages(false);
+    }
+  };
+
+  const handleOpenAddStage = () => {
+    const nextSeq = payStages.length + 1;
+    const nextCode = nextSeq <= 26 ? String.fromCharCode(64 + nextSeq) : `S${nextSeq}`;
+    setStageForm({
+      code: nextCode,
+      name: "",
+      defaultPct: 0,
+      sequence: nextSeq,
+      isConstructionLinked: true,
+    });
+    setAddStageModalOpen(true);
+  };
+
+  const handleCreatePayStage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSiteId || !stageForm.code.trim() || !stageForm.name.trim()) return;
+    setSavingStage(true);
+    try {
+      await axios.post("/realty/setup/pay-stages", {
+        siteId: selectedSiteId,
+        code: stageForm.code.trim().toUpperCase(),
+        name: stageForm.name.trim(),
+        defaultPct: stageForm.defaultPct,
+        sequence: stageForm.sequence,
+        isConstructionLinked: stageForm.isConstructionLinked,
+      });
+      setAddStageModalOpen(false);
+      await loadPlansData(selectedSiteId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Failed to create pay stage.");
+    } finally {
+      setSavingStage(false);
+    }
+  };
 
   const handleOpenCreateScheme = () => {
     const defaultMap: Record<number, number> = {};
@@ -227,6 +274,9 @@ export default function PaymentPlansPage() {
     }
   };
 
+  const schemesPagination = usePagination(schemes, 12);
+  const stagesPagination = usePagination(payStages, 25);
+
   return (
     <Page title="Payment Plans & Schemes">
       <div className="space-y-6 pb-12">
@@ -237,26 +287,18 @@ export default function PaymentPlansPage() {
               <TableCellsIcon className="size-7 text-primary-600" />
               Payment Plans &amp; Schemes
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Configure construction milestones (A–U), slab stages, and custom payment schemes with strict 100% total verification.
-            </p>
           </div>
 
           <div className="flex items-center gap-3">
-            <label className="text-xs font-bold text-slate-600 dark:text-dark-300 uppercase tracking-wider">
-              Site / Project:
-            </label>
-            <select
-              value={selectedSiteId || ""}
-              onChange={(e) => setSelectedSiteId(Number(e.target.value))}
-              className="rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-semibold text-slate-800 dark:text-dark-100 shadow-xs focus:ring-2 focus:ring-primary-500"
-            >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.code})
-                </option>
-              ))}
-            </select>
+            <CompanySiteSelector
+              companies={siteFilter.companies}
+              filteredSites={siteFilter.filteredSites}
+              selectedCompanyId={siteFilter.selectedCompanyId}
+              selectedSiteId={siteFilter.selectedSiteId}
+              onCompanyChange={siteFilter.setSelectedCompanyId}
+              onSiteChange={siteFilter.setSelectedSiteId}
+              loading={siteFilter.loading}
+            />
           </div>
         </div>
 
@@ -310,7 +352,7 @@ export default function PaymentPlansPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {schemes.map((sc) => (
+              {schemesPagination.pagedItems.map((sc) => (
                 <Card key={sc.id} className="p-5 space-y-4 border flex flex-col justify-between">
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
@@ -372,26 +414,75 @@ export default function PaymentPlansPage() {
                 </Card>
               ))}
             </div>
+            <TablePagination pagination={schemesPagination} />
           </div>
         )}
 
         {/* TAB 2: STAGES A-U */}
         {activeTab === "stages" && (
           <Card className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b pb-4 dark:border-dark-700">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 dark:border-dark-700">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
                   Standard Construction Milestones (A–U)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Total default percentages sum to 100.00%. When site engineer approves a linked DPR slab, CRM is alerted for demand runs.
+                  Total default percentages should sum to 100.00%. When site engineer approves a linked DPR slab, CRM is alerted for demand runs.
                 </p>
               </div>
-              <Badge color="success" className="text-xs font-mono font-bold">
-                Total Default: 100.00%
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                {payStages.length === 0 && (
+                  <Button
+                    color="primary"
+                    size="sm"
+                    onClick={handleSeedDefaultStages}
+                    disabled={seedingStages}
+                  >
+                    {seedingStages ? "Loading..." : "Load Standard A–U Milestones"}
+                  </Button>
+                )}
+                <Button variant="outlined" size="sm" onClick={handleOpenAddStage}>
+                  <PlusIcon className="size-4 mr-1" /> Add Pay Stage
+                </Button>
+                <Badge
+                  color={
+                    Math.abs(
+                      payStages.reduce((acc, s) => acc + (parseFloat(s.defaultPct) || 0), 0) - 100
+                    ) < 0.01
+                      ? "success"
+                      : "warning"
+                  }
+                  className="text-xs font-mono font-bold"
+                >
+                  Total Default:{" "}
+                  {payStages
+                    .reduce((acc, s) => acc + (parseFloat(s.defaultPct) || 0), 0)
+                    .toFixed(2)}
+                  %
+                </Badge>
+              </div>
             </div>
 
+            {payStages.length === 0 ? (
+              <div className="text-center py-10 space-y-3">
+                <p className="text-sm text-slate-500">
+                  No milestone pay stages configured for this project yet.
+                </p>
+                <div className="flex items-center justify-center gap-2">
+                  <Button
+                    color="primary"
+                    size="sm"
+                    onClick={handleSeedDefaultStages}
+                    disabled={seedingStages}
+                  >
+                    {seedingStages ? "Loading..." : "Load Standard A–U Milestones (100%)"}
+                  </Button>
+                  <Button variant="outlined" size="sm" onClick={handleOpenAddStage}>
+                    <PlusIcon className="size-4 mr-1" /> Add Custom Stage
+                  </Button>
+                </div>
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
@@ -404,7 +495,7 @@ export default function PaymentPlansPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
-                  {payStages.map((st) => (
+                  {stagesPagination.pagedItems.map((st) => (
                     <tr key={st.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
                       <td className="py-2.5 px-3 font-mono font-bold text-primary-600 text-sm">
                         {st.code}
@@ -440,6 +531,8 @@ export default function PaymentPlansPage() {
                 </tbody>
               </table>
             </div>
+            )}
+            <TablePagination pagination={stagesPagination} />
           </Card>
         )}
 
@@ -542,6 +635,22 @@ export default function PaymentPlansPage() {
                 </div>
 
                 {/* Stage Percentage Inputs List */}
+                {payStages.length === 0 ? (
+                  <div className="border rounded-2xl p-5 text-center space-y-3 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-750">
+                    <p className="text-xs text-slate-500">
+                      No milestone pay stages exist for this project yet. Load the standard A–U milestones (totalling 100%) or add custom stages in the Milestone Pay Stages tab.
+                    </p>
+                    <Button
+                      type="button"
+                      color="primary"
+                      size="sm"
+                      onClick={handleSeedDefaultStages}
+                      disabled={seedingStages}
+                    >
+                      {seedingStages ? "Loading..." : "Load Standard A–U Milestones (100%)"}
+                    </Button>
+                  </div>
+                ) : (
                 <div className="max-h-60 overflow-y-auto space-y-2 border rounded-2xl p-3 dark:border-dark-700 divide-y dark:divide-dark-700">
                   {payStages.map((st) => (
                     <div key={st.id} className="flex items-center justify-between py-1.5 text-xs">
@@ -569,6 +678,7 @@ export default function PaymentPlansPage() {
                     </div>
                   ))}
                 </div>
+                )}
 
                 <div className="flex items-center justify-end gap-3 pt-3 border-t dark:border-dark-700">
                   <Button variant="outlined" onClick={() => setCreateSchemeModalOpen(false)}>
@@ -662,6 +772,97 @@ export default function PaymentPlansPage() {
                 <span>Total Scheme Milestones:</span>
                 <span className="text-emerald-600 font-mono text-sm">100.00%</span>
               </div>
+            </div>
+          </div>
+        )}
+        {/* ADD PAY STAGE MODAL */}
+        {addStageModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs">
+            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-md shadow-2xl p-6 space-y-4">
+              <div className="flex items-center justify-between border-b pb-3 dark:border-dark-700">
+                <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                  Add Milestone Pay Stage
+                </h3>
+                <button
+                  onClick={() => setAddStageModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  <XMarkIcon className="size-5" />
+                </button>
+              </div>
+              <form onSubmit={handleCreatePayStage} className="space-y-4">
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold block mb-1">Stage Code *</label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={10}
+                      value={stageForm.code}
+                      onChange={(e) => setStageForm({ ...stageForm, code: e.target.value })}
+                      placeholder="A"
+                      className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold block mb-1">Default % *</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      max={100}
+                      required
+                      value={stageForm.defaultPct}
+                      onChange={(e) =>
+                        setStageForm({ ...stageForm, defaultPct: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold block mb-1">Sequence</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={stageForm.sequence}
+                      onChange={(e) =>
+                        setStageForm({ ...stageForm, sequence: parseInt(e.target.value, 10) || 1 })
+                      }
+                      className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold block mb-1">Milestone Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={stageForm.name}
+                    onChange={(e) => setStageForm({ ...stageForm, name: e.target.value })}
+                    placeholder="e.g. On Completion of Plinth"
+                    className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-dark-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stageForm.isConstructionLinked}
+                    onChange={(e) =>
+                      setStageForm({ ...stageForm, isConstructionLinked: e.target.checked })
+                    }
+                    className="rounded border-slate-300 text-primary-600"
+                  />
+                  <span>Linked to Construction (DPR Milestone)</span>
+                </label>
+                <div className="flex items-center justify-end gap-2 pt-3 border-t dark:border-dark-700">
+                  <Button variant="outlined" onClick={() => setAddStageModalOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button color="primary" type="submit" disabled={savingStage}>
+                    {savingStage ? "Saving..." : "Save Pay Stage"}
+                  </Button>
+                </div>
+              </form>
             </div>
           </div>
         )}

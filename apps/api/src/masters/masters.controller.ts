@@ -15,8 +15,20 @@ export class MastersController {
   // ── SITES ────────────────────────────────────────────────────────────────
   @Get('sites')
   @ApiOperation({ summary: 'List construction projects / sites' })
-  getSites(@CurrentTenant() tenant: TenantContext, @Query('search') search?: string) {
-    return this.mastersService.getSites(tenant, search);
+  getSites(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('search') search?: string,
+    @Query('status') status?: string,
+    @Query('companyId') companyId?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.mastersService.getSites(
+      tenant,
+      search,
+      status,
+      companyId ? Number(companyId) : undefined,
+      includeInactive === 'true',
+    );
   }
 
   @Post('sites')
@@ -51,8 +63,16 @@ export class MastersController {
     @CurrentTenant() tenant: TenantContext,
     @Query('search') search?: string,
     @Query('categoryId') categoryId?: string,
+    @Query('status') status?: string,
+    @Query('includeInactive') includeInactive?: string,
   ) {
-    return this.mastersService.getItems(tenant, search, categoryId ? parseInt(categoryId, 10) : undefined);
+    return this.mastersService.getItems(
+      tenant,
+      search,
+      categoryId ? parseInt(categoryId, 10) : undefined,
+      status,
+      includeInactive === 'true',
+    );
   }
 
   @Post('items')
@@ -78,15 +98,22 @@ export class MastersController {
   // ── WAREHOUSES ───────────────────────────────────────────────────────────
   @Get('warehouses')
   @ApiOperation({ summary: 'List warehouses and site stores' })
-  getWarehouses(@CurrentTenant() tenant: TenantContext) {
-    return this.mastersService.getWarehouses(tenant);
+  getWarehouses(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.mastersService.getWarehouses(tenant, includeInactive === 'true');
   }
 
   // ── VENDORS ──────────────────────────────────────────────────────────────
   @Get('vendors')
   @ApiOperation({ summary: 'List vendors & suppliers with GSTIN' })
-  getVendors(@CurrentTenant() tenant: TenantContext, @Query('search') search?: string) {
-    return this.mastersService.getVendors(tenant, search);
+  getVendors(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('search') search?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.mastersService.getVendors(tenant, search, includeInactive === 'true');
   }
 
   @Post('vendors')
@@ -98,8 +125,11 @@ export class MastersController {
   // ── CONTRACTORS ──────────────────────────────────────────────────────────
   @Get('contractors')
   @ApiOperation({ summary: 'List contractors' })
-  getContractors(@CurrentTenant() tenant: TenantContext) {
-    return this.mastersService.getContractors(tenant);
+  getContractors(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.mastersService.getContractors(tenant, includeInactive === 'true');
   }
 
   // ── DOCUMENT SERIES ──────────────────────────────────────────────────────

@@ -56,11 +56,13 @@ export class PostSalesController {
   async listBookings(
     @CurrentTenant() tenant: TenantContext,
     @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string
   ) {
     return this.postSalesService.listBookings(tenant.id, {
       siteId: siteId ? Number(siteId) : undefined,
+      companyId: companyId ? Number(companyId) : undefined,
       status: status || undefined,
       search: search || undefined,
     });
@@ -123,6 +125,143 @@ export class PostSalesController {
     return this.postSalesService.deleteBooking(tenant.id, id, user.id);
   }
 
+  @Patch('bookings/:id')
+  @Permissions('realty.booking.create')
+  @ApiOperation({ summary: 'Modify / update booking particulars, status, dates or applicant details' })
+  async updateBooking(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: any
+  ) {
+    return this.postSalesService.updateBooking(
+      tenant.id,
+      id,
+      user.id,
+      user.fullName || user.username || 'User',
+      dto
+    );
+  }
+
+  @Post('bookings/:id/notes')
+  @Permissions('realty.booking.view')
+  @ApiOperation({ summary: 'Add internal sales / follow-up note to booking' })
+  async addBookingNote(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { content?: string; note?: string }
+  ) {
+    const text = (body.content || body.note || '').trim();
+    return this.postSalesService.addBookingNote(
+      tenant.id,
+      id,
+      user.id,
+      user.fullName || user.username || 'User',
+      text
+    );
+  }
+
+  @Get('bookings/:id/activities')
+  @Permissions('realty.booking.view')
+  @ApiOperation({ summary: 'Get booking activities and notes history' })
+  async getBookingActivities(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.postSalesService.getBookingActivities(tenant.id, id);
+  }
+
+  @Post('bookings/:id/applicants')
+  @Permissions('realty.booking.create')
+  @ApiOperation({ summary: 'Add a new co-applicant / joint owner to booking' })
+  async addCoApplicant(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: any
+  ) {
+    return this.postSalesService.addCoApplicant(
+      tenant.id,
+      id,
+      user.id,
+      user.fullName || user.username || 'User',
+      dto
+    );
+  }
+
+  @Delete('bookings/:id/applicants/:applicantId')
+  @Permissions('realty.booking.create')
+  @ApiOperation({ summary: 'Remove co-applicant from booking' })
+  async deleteApplicant(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('applicantId', ParseIntPipe) applicantId: number,
+  ) {
+    return this.postSalesService.deleteApplicant(
+      tenant.id,
+      applicantId,
+      user.id,
+      user.fullName || user.username || 'User'
+    );
+  }
+
+  @Post('bookings/:id/documents')
+  @Permissions('realty.booking.edit')
+  @ApiOperation({ summary: 'Upload / Add a document with title to booking' })
+  async addBookingDocument(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { title: string; type?: any; fileUrl?: string; isPrivate?: boolean }
+  ) {
+    return this.postSalesService.addBookingDocument(
+      tenant.id,
+      id,
+      user.id,
+      user.fullName || user.username || 'User',
+      body
+    );
+  }
+
+  @Patch('bookings/:id/documents/:docId/verify')
+  @Permissions('realty.booking.approve')
+  @ApiOperation({ summary: 'Verify or reject a booking document' })
+  async verifyBookingDocument(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('docId', ParseIntPipe) docId: number,
+    @Body() body: { status: 'verified' | 'rejected'; remarks?: string }
+  ) {
+    return this.postSalesService.verifyBookingDocument(
+      tenant.id,
+      id,
+      docId,
+      user.id,
+      user.fullName || user.username || 'User',
+      body
+    );
+  }
+
+  @Delete('bookings/:id/documents/:docId')
+  @Permissions('realty.booking.edit')
+  @ApiOperation({ summary: 'Delete a booking document' })
+  async deleteBookingDocument(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('docId', ParseIntPipe) docId: number
+  ) {
+    return this.postSalesService.deleteBookingDocument(
+      tenant.id,
+      id,
+      docId,
+      user.id,
+      user.fullName || user.username || 'User'
+    );
+  }
+
   // ── 2. STAGES & DEMANDS ───────────────────────────────────────────────────
 
   @Post('stages/:id/complete')
@@ -169,12 +308,14 @@ export class PostSalesController {
   async listDemands(
     @CurrentTenant() tenant: TenantContext,
     @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string,
     @Query('bookingId') bookingId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string
   ) {
     return this.postSalesService.listDemands(tenant.id, {
       siteId: siteId ? Number(siteId) : undefined,
+      companyId: companyId ? Number(companyId) : undefined,
       bookingId: bookingId ? Number(bookingId) : undefined,
       status: status || undefined,
       search: search || undefined,
@@ -220,11 +361,15 @@ export class PostSalesController {
   @ApiOperation({ summary: 'List receipts' })
   async listReceipts(
     @CurrentTenant() tenant: TenantContext,
+    @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string,
     @Query('bookingId') bookingId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string
   ) {
     return this.postSalesService.listReceipts(tenant.id, {
+      siteId: siteId ? Number(siteId) : undefined,
+      companyId: companyId ? Number(companyId) : undefined,
       bookingId: bookingId ? Number(bookingId) : undefined,
       status: status || undefined,
       search: search || undefined,
@@ -372,11 +517,15 @@ export class PostSalesController {
   @ApiOperation({ summary: 'List letters issued' })
   async listLetters(
     @CurrentTenant() tenant: TenantContext,
+    @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string,
     @Query('bookingId') bookingId?: string
   ) {
     return this.postSalesService.listLettersIssued(
       tenant.id,
-      bookingId ? Number(bookingId) : undefined
+      bookingId ? Number(bookingId) : undefined,
+      siteId ? Number(siteId) : undefined,
+      companyId ? Number(companyId) : undefined
     );
   }
 

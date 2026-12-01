@@ -1,15 +1,19 @@
 // Import Dependencies
 import { useState, useMemo } from "react";
+import { useSearchParams } from "react-router";
 import {
   UserIcon,
   LockClosedIcon,
   ShieldCheckIcon,
+  ClockIcon,
   ArrowRightIcon,
   EyeIcon,
   EyeSlashIcon,
   BuildingOffice2Icon,
   MapPinIcon,
   ChartBarIcon,
+  DevicePhoneMobileIcon,
+  KeyIcon,
 } from "@heroicons/react/24/outline";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { useForm } from "react-hook-form";
@@ -39,14 +43,14 @@ export interface DemoUser {
 const ALL_DEMO_USERS: DemoUser[] = [
   {
     category: "exec",
-    roleTitle: "SaaS Super Administrator",
-    name: "Platform Root Admin",
-    username: "superadmin",
-    password: "superadmin123",
-    color: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800",
-    badge: "🛡️ Super Admin",
-    scopeTag: "Platform Only",
-    scopeDesc: "SaaS platform configuration, onboarding tenants & enabling modules (Sales, Attendance, ERP)",
+    roleTitle: "Company Director / Boss",
+    name: "Vikram Singh",
+    username: "boss",
+    password: "boss123",
+    color: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",
+    badge: "👑 Boss / Director",
+    scopeTag: "Overview Only",
+    scopeDesc: "Quick executive overview: pre-sales pipeline, collections & cashflow, inventory grid & MIS reports",
   },
   {
     category: "exec",
@@ -56,8 +60,8 @@ const ALL_DEMO_USERS: DemoUser[] = [
     password: "admin123",
     color: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
     badge: "⚙️ Admin",
-    scopeTag: "All Tenant Modules",
-    scopeDesc: "Tenant admin: manage companies, projects, users, bookings, receipts & settings",
+    scopeTag: "Pre + Post + Setup + Attendance",
+    scopeDesc: "Full administrative suite: Pre-Sales, Post-Sales, Realty Setup, and Trushift Attendance",
   },
   {
     category: "sales",
@@ -67,8 +71,8 @@ const ALL_DEMO_USERS: DemoUser[] = [
     password: "sales123",
     color: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800",
     badge: "🎯 Sales Head",
-    scopeTag: "Sales & Masters",
-    scopeDesc: "Sales pipeline, cost sheets, booking approvals, receipt management, sales masters & reports",
+    scopeTag: "Pre-Sales & Post-Sales",
+    scopeDesc: "Full Pre-Sales CRM pipeline, site visits, cost sheets & Post-Sales bookings & collections",
   },
   {
     category: "sales",
@@ -78,8 +82,19 @@ const ALL_DEMO_USERS: DemoUser[] = [
     password: "exec123",
     color: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
     badge: "🤝 Sales Exec",
-    scopeTag: "Full Sales Flow",
-    scopeDesc: "Pre-sales leads, site visits, inventory, cost sheets, add booking forms & receipt entry",
+    scopeTag: "Pre-Sales & Post-Sales",
+    scopeDesc: "Pre-sales inquiries, follow-ups, visits, cost sheets & Post-Sales bookings, receipts & ledger",
+  },
+  {
+    category: "exec",
+    roleTitle: "SaaS Super Administrator",
+    name: "Platform Root Admin",
+    username: "superadmin",
+    password: "superadmin123",
+    color: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800",
+    badge: "🛡️ Super Admin",
+    scopeTag: "Platform Only",
+    scopeDesc: "SaaS platform configuration, onboarding tenants, dropdown masters & global settings",
   },
 ];
 
@@ -341,10 +356,26 @@ function HeroPanel({ tenant }: { tenant: TenantBrandConfig }) {
 // ─────────────────────────────────────────────
 
 export default function SignIn() {
-  const { login, errorMessage, isLoading } = useAuthContext();
+  const {
+    login,
+    verifyOtp,
+    resendOtp,
+    cancelOtp,
+    otpChallenge,
+    errorMessage,
+    isLoading,
+  } = useAuthContext();
+  const [searchParams] = useSearchParams();
+  const reason = searchParams.get("reason");
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [showPassword, setShowPassword] = useState(false);
   const [showDemoPanel, setShowDemoPanel] = useState(false);
+
+  // OTP State
+  const [otpValue, setOtpValue] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
   // Detect tenant from subdomain
   const tenant = useMemo(() => getTenantConfig(), []);
@@ -358,18 +389,69 @@ export default function SignIn() {
     resolver: yupResolver(schema),
     defaultValues: {
       username: "boss",
-      password: "boss123",
+      password: "",
     },
   });
 
-  const onSubmit = (data: AuthFormValues) => {
-    login({ username: data.username, password: data.password });
+  const onSubmit = async (data: AuthFormValues) => {
+    // Explicitly handle browser credential manager during authentic login
+    if (typeof window !== "undefined" && "PasswordCredential" in window) {
+      try {
+        const cred = new (window as any).PasswordCredential({
+          id: data.username,
+          password: data.password,
+          name: data.username,
+        });
+        navigator.credentials.store(cred).catch(() => {});
+      } catch {}
+    }
+    await login({ username: data.username, password: data.password });
   };
 
-  const handleDemoLogin = (username: string, pass: string) => {
+  const handleDemoLogin = async (username: string, pass: string) => {
+    // Clear DOM password input so Chrome does not flag an unsubmitted password to defer
     setValue("username", username);
-    setValue("password", pass);
-    login({ username, password: pass });
+    setValue("password", "");
+    await login({ username, password: pass });
+  };
+
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpChallenge) return;
+    if (otpValue.trim().length !== 6) {
+      setOtpError("Please enter the complete 6-digit verification code.");
+      return;
+    }
+    setOtpError(null);
+    setIsVerifyingOtp(true);
+    try {
+      await verifyOtp({ userId: otpChallenge.userId, otp: otpValue.trim() });
+    } catch (err: any) {
+      const rawMsg =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        "Invalid verification code. Please check your SMS and try again.";
+      let msg = Array.isArray(rawMsg) ? rawMsg.join(", ") : rawMsg;
+      if (typeof msg === "string" && (msg.includes("401") || msg.toLowerCase().includes("status code"))) {
+        msg = "Invalid verification code. Please check your SMS and try again.";
+      }
+      setOtpError(msg);
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpChallenge) return;
+    try {
+      setResendStatus(null);
+      const res = await resendOtp(otpChallenge.userId);
+      setResendStatus(res?.message || "A new verification code has been sent to your registered mobile.");
+      setTimeout(() => setResendStatus(null), 5000);
+    } catch {
+      setResendStatus("Failed to resend OTP. Please try again.");
+    }
   };
 
   const displayedUsers =
@@ -445,134 +527,268 @@ export default function SignIn() {
                 </p>
               </div>
 
-              {/* Login Form */}
-              <form
-                onSubmit={handleSubmit(onSubmit)}
-                autoComplete="off"
-                className="space-y-4"
-              >
-                {/* Username */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Username
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                      <UserIcon className="size-4 text-slate-400" strokeWidth="1.5" />
-                    </span>
-                    <input
-                      {...register("username")}
-                      type="text"
-                      placeholder="Enter your username"
-                      className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all"
-                      style={
-                        {
-                          "--tw-ring-color": `${tenant.accentColor}80`,
-                        } as React.CSSProperties
-                      }
-                    />
-                  </div>
-                  {errors?.username && (
-                    <p className="mt-1 text-xs text-red-500">
-                      {errors.username.message}
-                    </p>
-                  )}
+              {/* Inactivity / Session Expired Notification */}
+              {reason === "inactivity" && (
+                <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-900/20 px-3.5 py-3 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2.5">
+                  <ClockIcon className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    You have been logged out after <strong>30 minutes of inactivity</strong>. Please sign in again.
+                  </span>
                 </div>
+              )}
 
-                {/* Password */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                      <LockClosedIcon
-                        className="size-4 text-slate-400"
-                        strokeWidth="1.5"
-                      />
-                    </span>
-                    <input
-                      {...register("password")}
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Enter your password"
-                      className="w-full pl-9 pr-11 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all"
-                      style={
-                        {
-                          "--tw-ring-color": `${tenant.accentColor}80`,
-                        } as React.CSSProperties
-                      }
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-                      tabIndex={-1}
+              {reason === "session_expired" && (
+                <div className="mb-4 rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-900/20 px-3.5 py-3 text-xs text-blue-800 dark:text-blue-300 flex items-center gap-2.5">
+                  <ShieldCheckIcon className="size-5 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <span>
+                    Your session has expired. Please sign in again to continue.
+                  </span>
+                </div>
+              )}
+
+              {otpChallenge ? (
+                /* ── Two-Factor Authentication / Mobile OTP Screen ── */
+                <div className="space-y-5 animate-in fade-in duration-200">
+                  <div className="text-center">
+                    <div
+                      className="size-14 mx-auto rounded-2xl flex items-center justify-center mb-3 border shadow-sm"
+                      style={{
+                        backgroundColor: `${tenant.accentColor}15`,
+                        borderColor: `${tenant.accentColor}40`,
+                        color: tenant.accentColor,
+                      }}
                     >
-                      {showPassword ? (
-                        <EyeSlashIcon className="size-4" strokeWidth="1.5" />
+                      <DevicePhoneMobileIcon className="size-7" />
+                    </div>
+                    <h3 className="text-xl font-bold text-slate-900 dark:text-white">
+                      Mobile OTP Verification
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      A 6-digit verification code has been dispatched to your mobile
+                    </p>
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-dark-800 text-slate-700 dark:text-slate-300 font-mono text-xs font-semibold mt-2.5">
+                      <span>📱 {otpChallenge.phone || "+91 98200 •••••"}</span>
+                      <span className="text-slate-400">({otpChallenge.username})</span>
+                    </div>
+                  </div>
+
+                  {/* OTP Form */}
+                  <form onSubmit={handleVerifyOtpSubmit} className="space-y-4">
+                    <div>
+                      <label className="block text-center text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                        Enter 6-Digit Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        autoFocus
+                        value={otpValue}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, "");
+                          setOtpValue(val);
+                          if (otpError) setOtpError(null);
+                        }}
+                        placeholder="••••••"
+                        className="w-full text-center text-2xl tracking-[0.5em] font-mono font-bold py-3 rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-300 focus:outline-none focus:ring-2 transition-all"
+                        style={
+                          {
+                            "--tw-ring-color": `${tenant.accentColor}80`,
+                          } as React.CSSProperties
+                        }
+                      />
+                      {(otpError || errorMessage) && (
+                        <p className="mt-2 text-xs text-center text-red-500 font-medium">
+                          {otpError || errorMessage}
+                        </p>
+                      )}
+                      {resendStatus && (
+                        <p className="mt-2 text-xs text-center text-emerald-600 dark:text-emerald-400 font-medium">
+                          {resendStatus}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isVerifyingOtp || otpValue.length !== 6}
+                      className="w-full py-2.5 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+                      style={{
+                        background: `linear-gradient(135deg, ${tenant.accentColor} 0%, ${tenant.accentColorDark} 100%)`,
+                        boxShadow: `0 4px 20px ${tenant.accentColor}50`,
+                      }}
+                    >
+                      {isVerifyingOtp ? (
+                        <>
+                          <span className="size-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                          Verifying…
+                        </>
                       ) : (
-                        <EyeIcon className="size-4" strokeWidth="1.5" />
+                        <>
+                          Verify & Access ERP
+                          <ArrowRightIcon className="size-4" strokeWidth="2" />
+                        </>
                       )}
                     </button>
-                  </div>
-                  {errors?.password && (
-                    <p className="mt-1 text-xs text-red-500">
-                      {errors.password.message}
-                    </p>
-                  )}
+
+                    <div className="flex items-center justify-between text-xs pt-2">
+                      <button
+                        type="button"
+                        onClick={handleResendOtp}
+                        className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium underline-offset-2 hover:underline"
+                      >
+                        Resend OTP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpValue("");
+                          setOtpError(null);
+                          cancelOtp();
+                        }}
+                        className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium underline-offset-2 hover:underline"
+                      >
+                        ← Back to Login
+                      </button>
+                    </div>
+                  </form>
                 </div>
-
-                {/* Error message */}
-                {errorMessage && (
-                  <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-400">
-                    {errorMessage}
-                  </div>
-                )}
-
-                {/* Remember me + Forgot */}
-                <div className="flex items-center justify-between pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="size-3.5 rounded border-slate-300 dark:border-dark-600 accent-current"
-                      style={{ accentColor: tenant.accentColor }}
-                    />
-                    <span className="text-xs text-slate-600 dark:text-slate-400">
-                      Remember me
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className="text-xs font-semibold transition-colors"
-                    style={{ color: tenant.accentColor }}
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-
-                {/* Submit */}
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full py-2.5 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 transition-all shadow-lg disabled:opacity-60 disabled:cursor-not-allowed mt-2"
-                  style={{
-                    background: `linear-gradient(135deg, ${tenant.accentColor} 0%, ${tenant.accentColorDark} 100%)`,
-                    boxShadow: `0 4px 20px ${tenant.accentColor}50`,
-                  }}
+              ) : (
+                /* Login Form */
+                <form
+                  onSubmit={handleSubmit(onSubmit)}
+                  autoComplete="on"
+                  id="nexbuild-login-form"
+                  className="space-y-4"
                 >
-                  {isLoading ? (
-                    <>
-                      <span className="size-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                      Signing in…
-                    </>
-                  ) : (
-                    <>
-                      Sign In
-                      <ArrowRightIcon className="size-4" strokeWidth="2" />
-                    </>
+                  {/* Username */}
+                  <div>
+                    <label htmlFor="login-username" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Username
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                        <UserIcon className="size-4 text-slate-400" strokeWidth="1.5" />
+                      </span>
+                      <input
+                        {...register("username")}
+                        id="login-username"
+                        name="username"
+                        type="text"
+                        autoComplete="username"
+                        placeholder="Enter your username"
+                        className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all"
+                        style={
+                          {
+                            "--tw-ring-color": `${tenant.accentColor}80`,
+                          } as React.CSSProperties
+                        }
+                      />
+                    </div>
+                    {errors?.username && (
+                      <p className="mt-1 text-xs text-red-500">
+                        {errors.username.message}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Password */}
+                  <div>
+                    <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                        <LockClosedIcon
+                          className="size-4 text-slate-400"
+                          strokeWidth="1.5"
+                        />
+                      </span>
+                      <input
+                        {...register("password")}
+                        id="login-password"
+                        name="password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="Enter your password"
+                        className="w-full pl-9 pr-11 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all"
+                        style={
+                          {
+                            "--tw-ring-color": `${tenant.accentColor}80`,
+                          } as React.CSSProperties
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                        tabIndex={-1}
+                      >
+                        {showPassword ? (
+                          <EyeSlashIcon className="size-4" strokeWidth="1.5" />
+                        ) : (
+                          <EyeIcon className="size-4" strokeWidth="1.5" />
+                        )}
+                      </button>
+                    </div>
+                    {errors?.password && (
+                      <p className="mt-1 text-xs text-red-500">
+                        {errors.password.message}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Error message */}
+                  {errorMessage && (
+                    <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+                      {errorMessage}
+                    </div>
                   )}
-                </button>
-              </form>
+
+                  {/* Remember me + Forgot */}
+                  <div className="flex items-center justify-between pt-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="size-3.5 rounded border-slate-300 dark:border-dark-600 accent-current"
+                        style={{ accentColor: tenant.accentColor }}
+                      />
+                      <span className="text-xs text-slate-600 dark:text-slate-400">
+                        Remember me
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      className="text-xs font-semibold transition-colors"
+                      style={{ color: tenant.accentColor }}
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+
+                  {/* Submit */}
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full py-2.5 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 transition-all shadow-lg disabled:opacity-60 disabled:cursor-not-allowed mt-2"
+                    style={{
+                      background: `linear-gradient(135deg, ${tenant.accentColor} 0%, ${tenant.accentColorDark} 100%)`,
+                      boxShadow: `0 4px 20px ${tenant.accentColor}50`,
+                    }}
+                  >
+                    {isLoading ? (
+                      <>
+                        <span className="size-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        Signing in…
+                      </>
+                    ) : (
+                      <>
+                        Sign In
+                        <ArrowRightIcon className="size-4" strokeWidth="2" />
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
 
               {/* Security note */}
               <div className="mt-6 rounded-xl border border-slate-100 dark:border-dark-700 bg-slate-50 dark:bg-dark-800/50 px-4 py-3 flex items-start gap-2.5">

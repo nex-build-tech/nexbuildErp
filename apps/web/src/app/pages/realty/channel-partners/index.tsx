@@ -15,6 +15,11 @@ import {
   BanknotesIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, FormInput, FormSelect } from "../_shared/FormModal";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 
 interface ChannelPartnerItem {
   id: number;
@@ -105,6 +110,19 @@ export default function RealtyChannelPartnersPage() {
     tier: "silver" as const,
   });
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
   // New Slab Form
   const [slabForm, setSlabForm] = useState({
     siteId: 1,
@@ -115,8 +133,14 @@ export default function RealtyChannelPartnersPage() {
   });
 
   useEffect(() => {
+    if (selectedSiteId) {
+      setSlabForm((prev) => ({ ...prev, siteId: selectedSiteId }));
+    }
+  }, [selectedSiteId]);
+
+  useEffect(() => {
     fetchInitialData();
-  }, [activeTab]);
+  }, [activeTab, selectedSiteId, selectedCompanyId]);
 
   const fetchInitialData = async () => {
     try {
@@ -126,17 +150,25 @@ export default function RealtyChannelPartnersPage() {
         return Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
       };
 
+      const filterParams: any = {};
+      if (selectedSiteId) {
+        filterParams.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        filterParams.companyId = selectedCompanyId;
+      }
+
       if (activeTab === "directory" || activeTab === "kyc") {
-        const res = await axios.get("/realty/channel-partners");
+        const res = await axios.get("/realty/channel-partners", { params: filterParams });
         setCps(extractArray(res));
       } else if (activeTab === "brokerage") {
-        const res = await axios.get("/realty/channel-partners/brokerage");
+        const res = await axios.get("/realty/channel-partners/brokerage", { params: filterParams });
         setBrokerageEntries(extractArray(res));
       } else if (activeTab === "slabs") {
-        const res = await axios.get("/realty/channel-partners/slabs?siteId=1");
+        const targetSiteId = selectedSiteId || (filteredSites[0]?.id || 1);
+        const res = await axios.get(`/realty/channel-partners/slabs?siteId=${targetSiteId}`);
         setSlabs(extractArray(res));
       } else if (activeTab === "leaderboard") {
-        const res = await axios.get("/realty/channel-partners/leaderboard");
+        const res = await axios.get("/realty/channel-partners/leaderboard", { params: filterParams });
         setLeaderboard(extractArray(res));
       }
     } catch (err) {
@@ -238,24 +270,42 @@ export default function RealtyChannelPartnersPage() {
     );
   });
 
+  const cpPagination = usePagination(filteredCps, 10);
+  const brokeragePagination = usePagination(brokerageEntries, 10);
+  const slabPagination = usePagination(slabs, 10);
+
   return (
     <Page title="Channel Partners & Brokerage Engine">
       <div className="space-y-6">
         {/* Top Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Channel Partners & Brokerage Desk
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Channel Partners</span>
+            </div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100">
+              Channel Partners &amp; Brokerage Desk
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              RERA broker onboarding, lead protection window, Section 194-H TDS & payout approvals
-            </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
             <Button
               variant="outlined"
               color="neutral"
               onClick={() => setShowSlabModal(true)}
+              className="text-xs h-9 px-3"
             >
               Configure Slabs
             </Button>
@@ -263,8 +313,9 @@ export default function RealtyChannelPartnersPage() {
               variant="filled"
               color="primary"
               onClick={() => setShowNewCpModal(true)}
+              className="text-xs h-9 px-3 flex items-center gap-1.5"
             >
-              <PlusIcon className="w-4 h-4 mr-1.5" />
+              <PlusIcon className="w-4 h-4" />
               Onboard Partner
             </Button>
           </div>
@@ -411,7 +462,7 @@ export default function RealtyChannelPartnersPage() {
                         <td colSpan={6} className="py-12 text-center text-gray-500">No channel partners found.</td>
                       </tr>
                     ) : (
-                      filteredCps.map((cp) => (
+                      cpPagination.paginatedItems.map((cp) => (
                         <tr key={cp.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition">
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-gray-900 dark:text-white">{cp.firmName}</div>
@@ -483,6 +534,13 @@ export default function RealtyChannelPartnersPage() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                currentPage={cpPagination.currentPage}
+                pageSize={cpPagination.pageSize}
+                totalItems={cpPagination.totalItems}
+                onPageChange={cpPagination.setCurrentPage}
+                onPageSizeChange={cpPagination.setPageSize}
+              />
             </Card>
           </div>
         )}
@@ -516,7 +574,7 @@ export default function RealtyChannelPartnersPage() {
                   ) : brokerageEntries.length === 0 ? (
                     <tr><td colSpan={10} className="py-12 text-center text-gray-500">No brokerage entries found.</td></tr>
                   ) : (
-                    brokerageEntries.map((b) => (
+                    brokeragePagination.paginatedItems.map((b) => (
                       <tr key={b.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition">
                         <td className="py-3.5 px-4 font-semibold text-gray-900 dark:text-white">
                           {b.cpFirmName}
@@ -579,6 +637,13 @@ export default function RealtyChannelPartnersPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              currentPage={brokeragePagination.currentPage}
+              pageSize={brokeragePagination.pageSize}
+              totalItems={brokeragePagination.totalItems}
+              onPageChange={brokeragePagination.setCurrentPage}
+              onPageSizeChange={brokeragePagination.setPageSize}
+            />
           </Card>
         )}
 
@@ -606,7 +671,7 @@ export default function RealtyChannelPartnersPage() {
                   {slabs.length === 0 ? (
                     <tr><td colSpan={5} className="py-12 text-center text-gray-500">No slabs configured.</td></tr>
                   ) : (
-                    slabs.map((s) => (
+                    slabPagination.paginatedItems.map((s) => (
                       <tr key={s.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition">
                         <td className="py-3.5 px-4">
                           <Badge
@@ -629,6 +694,13 @@ export default function RealtyChannelPartnersPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              currentPage={slabPagination.currentPage}
+              pageSize={slabPagination.pageSize}
+              totalItems={slabPagination.totalItems}
+              onPageChange={slabPagination.setCurrentPage}
+              onPageSizeChange={slabPagination.setPageSize}
+            />
           </Card>
         )}
 
@@ -695,6 +767,13 @@ export default function RealtyChannelPartnersPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              currentPage={brokeragePagination.currentPage}
+              pageSize={brokeragePagination.pageSize}
+              totalItems={brokeragePagination.totalItems}
+              onPageChange={brokeragePagination.setCurrentPage}
+              onPageSizeChange={brokeragePagination.setPageSize}
+            />
           </Card>
         )}
 

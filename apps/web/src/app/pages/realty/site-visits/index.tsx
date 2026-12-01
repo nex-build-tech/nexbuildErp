@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Spinner } from "@/components/ui";
 import {
   BuildingOfficeIcon,
   CheckCircleIcon,
@@ -12,8 +12,18 @@ import {
   PlusIcon,
   PhoneIcon,
   ChatBubbleLeftRightIcon,
+  MagnifyingGlassIcon,
+  UserIcon,
+  CalendarDaysIcon,
+  XMarkIcon,
+  MapPinIcon,
 } from "@heroicons/react/24/outline";
-import { FormModal, FormSection, FormActions, InfoRow, FormInput, FormTextarea } from "../_shared/FormModal";
+import { FormModal, FormSection, FormActions, InfoRow, FormInput, FormSelect, FormTextarea } from "../_shared/FormModal";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 
 interface SiteVisitItem {
   id: number;
@@ -28,6 +38,24 @@ interface SiteVisitItem {
   feedback?: string;
   notes?: string;
   accompaniedBy?: string;
+}
+
+interface LeadSearchResult {
+  id: number;
+  name: string;
+  mobile: string;
+  email?: string;
+  stage?: string;
+  temperature?: "hot" | "warm" | "cold";
+  budgetMin?: string | number;
+  budgetMax?: string | number;
+  siteId?: number;
+}
+
+interface SiteItem {
+  id: number;
+  name: string;
+  code?: string;
 }
 
 export default function RealtySiteVisitsPage() {
@@ -45,21 +73,143 @@ export default function RealtySiteVisitsPage() {
   // Cab Stub Alert
   const [cabAlert, setCabAlert] = useState<string | null>(null);
 
+  // Schedule New Site Visit Modal
+  const [newVisitModalOpen, setNewVisitModalOpen] = useState(false);
+  
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
+  const [leadSearchQuery, setLeadSearchQuery] = useState("");
+  const [leadSearchResults, setLeadSearchResults] = useState<LeadSearchResult[]>([]);
+  const [searchingLeads, setSearchingLeads] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<LeadSearchResult | null>(null);
+
+  const [newVisitForm, setNewVisitForm] = useState({
+    siteId: 0,
+    scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
+    accompaniedBy: "Family (2-3 members)",
+    notes: "",
+    bookCab: false,
+  });
+  const [savingNewVisit, setSavingNewVisit] = useState(false);
+
+  useEffect(() => {
+    if (selectedSiteId) {
+      setNewVisitForm((prev) => ({ ...prev, siteId: selectedSiteId }));
+    } else if (filteredSites.length > 0) {
+      setNewVisitForm((prev) => ({ ...prev, siteId: prev.siteId || filteredSites[0].id }));
+    }
+  }, [selectedSiteId, filteredSites]);
+
   useEffect(() => {
     fetchSiteVisits();
-  }, [activeTab]);
+  }, [activeTab, selectedSiteId, selectedCompanyId]);
 
   const fetchSiteVisits = async () => {
     try {
       setLoading(true);
-      const res = await axios.get("/realty/crm/site-visits", {
-        params: { filter: activeTab },
-      });
-      setSiteVisits(res.data?.data || []);
+      const params: any = {
+        filter: activeTab,
+      };
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
+      const res = await axios.get("/realty/crm/site-visits", { params });
+      const raw = res.data?.data !== undefined ? res.data.data : res.data;
+      setSiteVisits(Array.isArray(raw) ? raw : []);
     } catch (err) {
       console.error("Failed to load site visits:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Search leads for popup
+  const searchLeads = async (query: string) => {
+    setSearchingLeads(true);
+    try {
+      const params: any = { search: query.trim() || undefined, limit: 12 };
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
+      const res = await axios.get("/realty/crm/leads", { params });
+      const list = res.data?.data || res.data || [];
+      setLeadSearchResults(Array.isArray(list) ? list : []);
+    } catch (err) {
+      console.error("Failed to search leads", err);
+    } finally {
+      setSearchingLeads(false);
+    }
+  };
+
+  const openNewVisitModal = () => {
+    setSelectedLead(null);
+    setLeadSearchQuery("");
+    setNewVisitForm({
+      siteId: sites.length > 0 ? sites[0].id : 0,
+      scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
+      accompaniedBy: "Family (2-3 members)",
+      notes: "Sample flat & project amenities inspection",
+      bookCab: false,
+    });
+    setNewVisitModalOpen(true);
+    searchLeads("");
+  };
+
+  const handleCreateSiteVisit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedLead) {
+      alert("Please search and select a visitor / lead first.");
+      return;
+    }
+
+    setSavingNewVisit(true);
+    try {
+      const combinedNotes = [
+        newVisitForm.accompaniedBy ? `Party: ${newVisitForm.accompaniedBy}` : null,
+        newVisitForm.notes ? `Remarks: ${newVisitForm.notes}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      const targetSiteId = newVisitForm.siteId || selectedLead.siteId || (sites[0]?.id ?? 1);
+
+      await axios.post(`/realty/crm/leads/${selectedLead.id}/site-visits`, {
+        siteId: targetSiteId,
+        scheduledAt: new Date(newVisitForm.scheduledAt).toISOString(),
+        feedback: combinedNotes,
+      });
+
+      if (newVisitForm.bookCab) {
+        setCabAlert(
+          `🚖 Complimentary cab pickup dispatched for ${selectedLead.name} (${selectedLead.mobile}) on ${new Date(
+            newVisitForm.scheduledAt
+          ).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}.`
+        );
+        setTimeout(() => setCabAlert(null), 8000);
+      }
+
+      setNewVisitModalOpen(false);
+      fetchSiteVisits();
+    } catch (err: any) {
+      console.error("Failed to schedule site visit", err);
+      alert(err.response?.data?.message || "Failed to schedule site visit");
+    } finally {
+      setSavingNewVisit(false);
     }
   };
 
@@ -99,6 +249,7 @@ export default function RealtySiteVisitsPage() {
 
   const completedCount = visits.filter((v) => v.status === "completed").length;
   const scheduledCount = visits.filter((v) => v.status === "scheduled" || v.status === "confirmed").length;
+  const visitsPagination = usePagination(visits, 20);
 
   return (
     <Page title="Site Visits & Sample Flat Inspections">
@@ -112,23 +263,38 @@ export default function RealtySiteVisitsPage() {
         )}
 
         {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Site Visits</span>
+            </div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Kings Heights Site Visit Manager
+              Site Visit Manager
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Visitor check-in desk, sample flat tours & feedback ratings
-            </p>
           </div>
-          <Button
-            variant="filled"
-            color="primary"
-            onClick={() => navigate("/realty/leads")}
-          >
-            <PlusIcon className="w-4 h-4 mr-1.5" />
-            Schedule New Visit
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
+            <Button
+              variant="filled"
+              color="primary"
+              onClick={openNewVisitModal}
+            >
+              <PlusIcon className="w-4 h-4 mr-1.5" />
+              Schedule New Visit
+            </Button>
+          </div>
         </div>
 
         {/* KPI Cards */}
@@ -231,7 +397,7 @@ export default function RealtySiteVisitsPage() {
                     </td>
                   </tr>
                 ) : (
-                  visits.map((v) => (
+                  visitsPagination.pagedItems.map((v) => (
                     <tr key={v.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition">
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-gray-900 dark:text-white">
@@ -355,6 +521,7 @@ export default function RealtySiteVisitsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={visitsPagination} />
         </Card>
 
         {/* Modal: Check-In & Feedback Logger */}
@@ -434,6 +601,237 @@ export default function RealtySiteVisitsPage() {
                 </Button>
                 <Button type="submit" variant="filled" color="success">
                   Save Check-in & Mark Completed
+                </Button>
+              </FormActions>
+            </form>
+          </FormModal>
+        )}
+
+        {/* Modal: Schedule New Site Visit */}
+        {newVisitModalOpen && (
+          <FormModal
+            title="Schedule New Site Visit"
+            icon={<CalendarDaysIcon className="w-4 h-4 text-primary-600" />}
+            onClose={() => setNewVisitModalOpen(false)}
+            maxWidth="lg"
+          >
+            <form onSubmit={handleCreateSiteVisit} className="space-y-5">
+              {/* Step 1: Select Visitor / Lead */}
+              <FormSection label="Step 1: Select Visitor / Lead">
+                {!selectedLead ? (
+                  <div className="space-y-3">
+                    <div className="relative">
+                      <MagnifyingGlassIcon className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Search lead by name, phone or email..."
+                        value={leadSearchQuery}
+                        onChange={(e) => {
+                          setLeadSearchQuery(e.target.value);
+                          searchLeads(e.target.value);
+                        }}
+                        className="w-full pl-9 pr-9 py-2 text-sm rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        autoFocus
+                      />
+                      {leadSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLeadSearchQuery("");
+                            searchLeads("");
+                          }}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        >
+                          <XMarkIcon className="size-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="border border-slate-200 dark:border-dark-700 rounded-xl max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-dark-700 bg-slate-50/50 dark:bg-dark-900/40">
+                      {searchingLeads ? (
+                        <div className="p-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                          <Spinner size="sm" />
+                          <span>Searching leads database...</span>
+                        </div>
+                      ) : leadSearchResults.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-slate-500">
+                          {leadSearchQuery
+                            ? `No leads found matching "${leadSearchQuery}"`
+                            : "No leads available."}
+                        </div>
+                      ) : (
+                        leadSearchResults.map((lead) => (
+                          <div
+                            key={lead.id}
+                            onClick={() => {
+                              setSelectedLead(lead);
+                              if (lead.siteId && sites.some((s) => s.id === lead.siteId)) {
+                                setNewVisitForm((prev) => ({ ...prev, siteId: lead.siteId! }));
+                              }
+                            }}
+                            className="p-2.5 hover:bg-primary-50/60 dark:hover:bg-dark-700 cursor-pointer flex items-center justify-between transition text-xs"
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-slate-900 dark:text-dark-100">
+                                  {lead.name}
+                                </span>
+                                {lead.temperature && (
+                                  <Badge
+                                    size="sm"
+                                    color={
+                                      lead.temperature === "hot"
+                                        ? "error"
+                                        : lead.temperature === "warm"
+                                        ? "warning"
+                                        : "neutral"
+                                    }
+                                  >
+                                    {lead.temperature}
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-mono">
+                                📞 {lead.mobile} {lead.email ? `• ✉️ ${lead.email}` : ""}
+                              </div>
+                            </div>
+                            <Button size="sm" variant="outlined" color="primary">
+                              Select
+                            </Button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 bg-primary-50/50 dark:bg-primary-950/30 rounded-2xl border border-primary-200 dark:border-primary-800 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="size-10 rounded-xl bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 flex items-center justify-center">
+                        <UserIcon className="size-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-slate-900 dark:text-dark-100">
+                            {selectedLead.name}
+                          </span>
+                          {selectedLead.stage && (
+                            <Badge size="sm" color="primary">
+                              {selectedLead.stage.replace(/_/g, " ")}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 font-mono">
+                          {selectedLead.mobile} {selectedLead.email ? `• ${selectedLead.email}` : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      color="neutral"
+                      onClick={() => setSelectedLead(null)}
+                    >
+                      Change Lead
+                    </Button>
+                  </div>
+                )}
+              </FormSection>
+
+              {/* Step 2: Visit & Property Details */}
+              {selectedLead && (
+                <FormSection label="Step 2: Visit & Property Schedule">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {sites.length > 0 ? (
+                      <FormSelect
+                        label="Project / Site Location *"
+                        value={newVisitForm.siteId}
+                        onChange={(e) =>
+                          setNewVisitForm({ ...newVisitForm, siteId: Number(e.target.value) })
+                        }
+                        options={sites.map((s) => ({ label: s.name, value: s.id }))}
+                      />
+                    ) : (
+                      <FormInput
+                        label="Project / Site"
+                        value="Kings Heights"
+                        disabled
+                      />
+                    )}
+
+                    <FormInput
+                      label="Visit Date & Time *"
+                      type="datetime-local"
+                      required
+                      value={newVisitForm.scheduledAt}
+                      onChange={(e) =>
+                        setNewVisitForm({ ...newVisitForm, scheduledAt: e.target.value })
+                      }
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <FormInput
+                      label="Accompanied By / Party *"
+                      required
+                      placeholder="e.g. Family (3 members), Spouse, Individual Investor"
+                      value={newVisitForm.accompaniedBy}
+                      onChange={(e) =>
+                        setNewVisitForm({ ...newVisitForm, accompaniedBy: e.target.value })
+                      }
+                    />
+                    <FormInput
+                      label="Sample Flat / Towers of Interest"
+                      placeholder="e.g. Tower A - 2 BHK High Floor, 3 BHK Duplex"
+                      value={newVisitForm.notes}
+                      onChange={(e) =>
+                        setNewVisitForm({ ...newVisitForm, notes: e.target.value })
+                      }
+                    />
+                  </div>
+
+                  <div className="p-3.5 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <TruckIcon className="w-5 h-5 text-amber-600 flex-shrink-0" />
+                      <div>
+                        <div className="text-xs font-semibold text-gray-900 dark:text-gray-100">
+                          Complimentary Cab / Uber Pick-up
+                        </div>
+                        <div className="text-[11px] text-gray-500">
+                          Dispatch an executive cab to pick visitor from home/office
+                        </div>
+                      </div>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newVisitForm.bookCab}
+                        onChange={(e) =>
+                          setNewVisitForm({ ...newVisitForm, bookCab: e.target.checked })
+                        }
+                        className="sr-only peer"
+                      />
+                      <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-dark-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                    </label>
+                  </div>
+                </FormSection>
+              )}
+
+              <FormActions>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  color="neutral"
+                  onClick={() => setNewVisitModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="filled"
+                  color="primary"
+                  disabled={!selectedLead || savingNewVisit}
+                >
+                  {savingNewVisit ? "Scheduling..." : "Schedule Visit"}
                 </Button>
               </FormActions>
             </form>
