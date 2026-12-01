@@ -88,6 +88,12 @@ jobs:
 
             pm2 startOrReload /var/www/builderp/ecosystem.config.cjs --update-env
             pm2 save
-            sleep 3
-            curl -fsS -H "X-Tenant: kings" http://127.0.0.1:3010/api/v1/health
+            for i in 1 2 3 4 5; do
+              if curl -fsS -H "X-Tenant: kings" http://127.0.0.1:3010/api/v1/health; then
+                exit 0
+              fi
+              sleep 3
+            done
+            pm2 logs builderp-api --lines 50 --nostream || true
+            exit 1
           REMOTE
