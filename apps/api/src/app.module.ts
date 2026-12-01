@@ -22,6 +22,7 @@ import { SuperAdminModule } from './super-admin/super-admin.module';
 import { RealtyModule } from './realty/realty.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
+import { TrushiftModule } from './trushift/trushift.module';
 import { TenantMiddleware } from './common/middleware/tenant.middleware';
 
 const pinoParams: Params = {
@@ -86,6 +87,7 @@ const pinoParams: Params = {
     RealtyModule,
     RolesModule,
     UsersModule,
+    TrushiftModule,
   ],
 })
 export class AppModule implements NestModule {

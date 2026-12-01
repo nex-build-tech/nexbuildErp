@@ -34,6 +34,7 @@ export interface AuthContextType {
   resendOtp: (userId: number) => Promise<{ success: boolean; message: string }>;
   cancelOtp: () => void;
   logout: (reason?: string) => Promise<void>;
+  refreshUser: () => Promise<User | null>;
 }
 
 export const [AuthProvider, useAuthContext] =
