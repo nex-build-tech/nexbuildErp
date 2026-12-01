@@ -142,3 +142,54 @@
     border-color: var(--color-gray-200, currentColor);
   }
 }
+
+/* ═════════════════════════════════════════════════════════════════════════
+   Global Publication Print Cleanliness
+   Ensures white page, zero dark backdrops, and zero app chrome
+   ═════════════════════════════════════════════════════════════════════════ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 14mm 10mm 14mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+    height: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Flatten modal containers so they print cleanly */
+  .fixed.inset-0 {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+
+  .fixed.inset-0 > div {
+    max-width: 100% !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* Hide app navigation, sidebar, action buttons and close buttons during print */
+  nav, aside, header, .sidebar, button, .print-hidden, [role="navigation"] {
+    display: none !important;
+  }
+}
+
+/* Secure masked input that avoids triggering browser password manager prompts */
+.secure-mask-input {
+  -webkit-text-security: disc !important;
+}

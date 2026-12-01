@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
@@ -13,6 +13,13 @@ import {
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, FormInput, FormSelect, FormTextarea } from "../_shared/FormModal";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import { useAuthContext } from "@/app/contexts/auth/context";
+import { getRoleCode } from "@/app/navigation";
 
 interface LeadItem {
   id: number;
@@ -31,6 +38,7 @@ interface LeadItem {
   sourceName?: string;
   campaignId?: number;
   cpId?: number;
+  siteId?: number;
   slaBreached: boolean;
   firstResponseAt?: string | null;
   createdAt: string;
@@ -51,6 +59,22 @@ export default function RealtyLeadsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  const isBoss = roleCode === "boss" || roleCode === "owner" || roleCode === "director";
+
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [sources, setSources] = useState<LeadSource[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -67,9 +91,11 @@ export default function RealtyLeadsPage() {
   // Modals
   const [showNewModal, setShowNewModal] = useState(searchParams.get("action") === "new");
   const [showImportModal, setShowImportModal] = useState(false);
+  const [modalCompanyId, setModalCompanyId] = useState<number | "all">("all");
 
   // New Lead Form State
   const [formData, setFormData] = useState({
+    siteId: "",
     firstName: "",
     lastName: "",
     mobile: "",
@@ -85,8 +111,29 @@ export default function RealtyLeadsPage() {
   });
 
   // CSV Import State
+  const [importSiteId, setImportSiteId] = useState<number | string>("");
   const [csvContent, setCsvContent] = useState("");
   const [importSummary, setImportSummary] = useState<{ imported: number; duplicates: number } | null>(null);
+
+  // Sync modal company and site defaults
+  useEffect(() => {
+    if (selectedCompanyId) {
+      setModalCompanyId(selectedCompanyId);
+    }
+    if (selectedSiteId) {
+      setFormData((prev) => ({ ...prev, siteId: String(selectedSiteId) }));
+      setImportSiteId(String(selectedSiteId));
+    } else if (filteredSites.length > 0) {
+      setFormData((prev) => ({ ...prev, siteId: prev.siteId || String(filteredSites[0].id) }));
+      setImportSiteId((prev) => prev || String(filteredSites[0].id));
+    }
+  }, [selectedCompanyId, selectedSiteId, filteredSites]);
+
+  // Sites available inside the modal based on modal company selection
+  const modalAvailableSites = useMemo(() => {
+    if (modalCompanyId === "all") return sites;
+    return sites.filter((s) => s.companyId === Number(modalCompanyId));
+  }, [sites, modalCompanyId]);
 
   useEffect(() => {
     fetchInitialData();
@@ -94,13 +141,19 @@ export default function RealtyLeadsPage() {
 
   useEffect(() => {
     fetchLeads();
-  }, [selectedStage, selectedTemp, selectedSource, activeTab]);
+  }, [selectedStage, selectedTemp, selectedSource, activeTab, selectedSiteId, selectedCompanyId]);
 
   const fetchInitialData = async () => {
     try {
+      const campParams: any = {};
+      if (selectedSiteId) {
+        campParams.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        campParams.companyId = selectedCompanyId;
+      }
       const [srcRes, campRes, mastersRes] = await Promise.all([
         axios.get("/realty/crm/sources").catch(() => ({ data: { data: [] } })),
-        axios.get("/realty/crm/campaigns").catch(() => ({ data: { data: [] } })),
+        axios.get("/realty/crm/campaigns", { params: campParams }).catch(() => ({ data: { data: [] } })),
         axios.get("/realty/setup/sales-masters").catch(() => ({ data: { data: [] } })),
       ]);
       const loadedSources = srcRes.data?.data || [];
@@ -122,11 +175,15 @@ export default function RealtyLeadsPage() {
     try {
       setLoading(true);
       const params: Record<string, any> = {};
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
       if (selectedStage) params.stage = selectedStage;
       if (selectedTemp) params.temperature = selectedTemp;
       if (selectedSource) params.sourceId = selectedSource;
       if (activeTab === "hot") params.temperature = "hot";
-      if (activeTab === "sla_breach") params.slaBreached = "true";
 
       const res = await axios.get("/realty/crm/leads", { params });
       setLeads(res.data?.data || []);
@@ -157,8 +214,12 @@ export default function RealtyLeadsPage() {
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const targetSiteId = formData.siteId
+        ? Number(formData.siteId)
+        : (selectedSiteId || (filteredSites.length > 0 ? filteredSites[0].id : (sites[0]?.id || 1)));
+
       await axios.post("/realty/crm/leads", {
-        siteId: 1, // Kings Heights default
+        siteId: targetSiteId,
         firstName: formData.firstName,
         lastName: formData.lastName,
         mobile: formData.mobile,
@@ -186,8 +247,12 @@ export default function RealtyLeadsPage() {
       return;
     }
     try {
+      const targetSiteId = importSiteId
+        ? Number(importSiteId)
+        : (selectedSiteId || (filteredSites.length > 0 ? filteredSites[0].id : (sites[0]?.id || 1)));
+
       const res = await axios.post("/realty/crm/leads/import", {
-        siteId: 1,
+        siteId: targetSiteId,
         csvData: csvContent,
       });
       setImportSummary(res.data?.data || { imported: 0, duplicates: 0 });
@@ -198,50 +263,78 @@ export default function RealtyLeadsPage() {
   };
 
   const filteredLeads = leads.filter((l) => {
-    if (!searchTerm) return true;
-    const q = searchTerm.toLowerCase();
-    const fullName = `${l.firstName} ${l.lastName || ""}`.toLowerCase();
-    return (
-      fullName.includes(q) ||
-      l.leadNo.toLowerCase().includes(q) ||
-      l.mobile.includes(q) ||
-      (l.email && l.email.toLowerCase().includes(q))
-    );
+    if (searchTerm) {
+      const q = searchTerm.toLowerCase();
+      const fullName = `${l.firstName} ${l.lastName || ""}`.toLowerCase();
+      const matchesSearch =
+        fullName.includes(q) ||
+        l.leadNo.toLowerCase().includes(q) ||
+        l.mobile.includes(q) ||
+        (l.email && l.email.toLowerCase().includes(q));
+      if (!matchesSearch) return false;
+    }
+
+    // Filter by company's sites if company is selected and all sites is chosen
+    if (selectedCompanyId !== "all" && !selectedSiteId) {
+      const allowedSiteIds = new Set(filteredSites.map((s) => s.id));
+      if (l.siteId && !allowedSiteIds.has(l.siteId)) return false;
+    }
+
+    return true;
   });
+
+  const leadsPagination = usePagination(filteredLeads, 10);
 
   return (
     <Page title="Leads & Opportunities Register">
       <div className="space-y-6">
         {/* Page Top Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Leads Register</span>
+            </div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Leads & Opportunity Management
+              Leads &amp; Opportunity Management
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Capture, score, route, and nurture prospects for Kings Heights
-            </p>
           </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outlined"
-              color="neutral"
-              onClick={() => {
-                setShowImportModal(true);
-                setImportSummary(null);
-              }}
-            >
-              <ArrowUpTrayIcon className="w-4 h-4 mr-1.5" />
-              Import CSV
-            </Button>
-            <Button
-              variant="filled"
-              color="primary"
-              onClick={() => setShowNewModal(true)}
-            >
-              <PlusIcon className="w-4 h-4 mr-1.5" />
-              New Lead
-            </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
+            {!isBoss && (
+              <>
+                <Button
+                  variant="outlined"
+                  color="neutral"
+                  onClick={() => {
+                    setShowImportModal(true);
+                    setImportSummary(null);
+                  }}
+                >
+                  <ArrowUpTrayIcon className="w-4 h-4 mr-1.5" />
+                  Import CSV
+                </Button>
+                <Button
+                  variant="filled"
+                  color="primary"
+                  onClick={() => setShowNewModal(true)}
+                >
+                  <PlusIcon className="w-4 h-4 mr-1.5" />
+                  New Lead
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
@@ -251,7 +344,6 @@ export default function RealtyLeadsPage() {
             {[
               { id: "all", label: "All Leads" },
               { id: "hot", label: "🔥 Hot Leads" },
-              { id: "sla_breach", label: "⚠️ SLA Breached" },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -357,25 +449,24 @@ export default function RealtyLeadsPage() {
                   <th className="py-3.5 px-4">Source</th>
                   <th className="py-3.5 px-4">Score & Temp</th>
                   <th className="py-3.5 px-4">Stage</th>
-                  <th className="py-3.5 px-4">SLA</th>
                   <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700/60">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-gray-500">
+                    <td colSpan={7} className="py-12 text-center text-gray-500">
                       Loading leads...
                     </td>
                   </tr>
                 ) : filteredLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-gray-500">
+                    <td colSpan={7} className="py-12 text-center text-gray-500">
                       No matching leads found.
                     </td>
                   </tr>
                 ) : (
-                  filteredLeads.map((lead) => (
+                  leadsPagination.paginatedItems.map((lead) => (
                     <tr
                       key={lead.id}
                       className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition cursor-pointer"
@@ -388,6 +479,13 @@ export default function RealtyLeadsPage() {
                         <div className="text-xs text-gray-400 font-mono mt-0.5">
                           {lead.leadNo}
                         </div>
+                        {lead.siteId && (
+                          <div className="mt-1">
+                            <span className="text-[10px] font-semibold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/60 px-1.5 py-0.5 rounded border border-primary-200/50 dark:border-primary-800/40">
+                              {sites.find((s) => s.id === lead.siteId)?.name || `Site #${lead.siteId}`}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="font-medium text-gray-800 dark:text-gray-200">
@@ -444,17 +542,6 @@ export default function RealtyLeadsPage() {
                           {lead.stage.replace(/_/g, " ")}
                         </Badge>
                       </td>
-                      <td className="py-3.5 px-4">
-                        {lead.slaBreached ? (
-                          <Badge variant="soft" color="error" className="text-[11px] flex items-center gap-1">
-                            <ExclamationTriangleIcon className="w-3 h-3 inline" /> Breached
-                          </Badge>
-                        ) : lead.firstResponseAt ? (
-                          <span className="text-xs text-emerald-600 font-medium">Met</span>
-                        ) : (
-                          <span className="text-xs text-gray-400">Within SLA</span>
-                        )}
-                      </td>
                       <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           <a
@@ -489,6 +576,13 @@ export default function RealtyLeadsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={leadsPagination.currentPage}
+            pageSize={leadsPagination.pageSize}
+            totalItems={leadsPagination.totalItems}
+            onPageChange={leadsPagination.setCurrentPage}
+            onPageSizeChange={leadsPagination.setPageSize}
+          />
         </Card>
 
         {/* Modal: New Lead */}
@@ -500,27 +594,39 @@ export default function RealtyLeadsPage() {
             onClose={() => setShowNewModal(false)}
             maxWidth="lg"
           >
-            {/* Dynamic Live Score */}
-            <div className="mb-5 p-4 bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800/60 rounded-xl flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300">
-                  Dynamic AI Qualification Score
-                </p>
-                <p className="text-xs text-gray-600 dark:text-dark-300 mt-0.5">
-                  Calculated from budget, configuration preference, and buyer readiness
-                </p>
-              </div>
-              <div className="text-right ml-4 shrink-0">
-                <span className="text-3xl font-extrabold text-primary-700 dark:text-primary-300">
-                  {calculateLiveScore().score}
-                </span>
-                <span className="block text-[11px] font-bold text-primary-600 dark:text-primary-400 uppercase tracking-wider">
-                  {calculateLiveScore().temp}
-                </span>
-              </div>
-            </div>
+         
 
             <form onSubmit={handleCreateLead} className="space-y-5">
+              <FormSection label="Project &amp; Property Site">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormSelect
+                    label="Company / Legal Entity"
+                    value={modalCompanyId === "all" ? "" : String(modalCompanyId)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setModalCompanyId(val ? Number(val) : "all");
+                    }}
+                    options={[
+                      { label: "All Companies", value: "" },
+                      ...companies.map((c) => ({ label: `${c.name} (${c.code})`, value: String(c.id) })),
+                    ]}
+                  />
+                  <FormSelect
+                    label="Interested Project / Site"
+                    required
+                    value={formData.siteId ? String(formData.siteId) : ""}
+                    onChange={(e) => setFormData({ ...formData, siteId: e.target.value })}
+                    options={[
+                      { label: "Select Project Site", value: "" },
+                      ...modalAvailableSites.map((s) => ({
+                        label: `${s.name} (${s.code})${s.companyName ? ` • ${s.companyName}` : ""}`,
+                        value: String(s.id),
+                      })),
+                    ]}
+                  />
+                </div>
+              </FormSection>
+
               <FormSection label="Contact Details">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormInput
@@ -559,7 +665,7 @@ export default function RealtyLeadsPage() {
               </FormSection>
 
               <FormSection label="Source & Attribution">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   <FormSelect
                     label="Lead Source"
                     value={formData.sourceId}
@@ -567,15 +673,6 @@ export default function RealtyLeadsPage() {
                     options={[
                       { label: "Select Lead Source", value: "" },
                       ...sources.map((src) => ({ label: src.name, value: String(src.id) })),
-                    ]}
-                  />
-                  <FormSelect
-                    label="Campaign Tag (Optional)"
-                    value={formData.campaignId}
-                    onChange={(e) => setFormData({ ...formData, campaignId: e.target.value })}
-                    options={[
-                      { label: "Select Campaign", value: "" },
-                      ...campaigns.map((c) => ({ label: c.name, value: String(c.id) })),
                     ]}
                   />
                 </div>
@@ -655,6 +752,34 @@ export default function RealtyLeadsPage() {
             maxWidth="md"
           >
             <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormSelect
+                  label="Target Company"
+                  value={modalCompanyId === "all" ? "" : String(modalCompanyId)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setModalCompanyId(val ? Number(val) : "all");
+                  }}
+                  options={[
+                    { label: "All Companies", value: "" },
+                    ...companies.map((c) => ({ label: `${c.name} (${c.code})`, value: String(c.id) })),
+                  ]}
+                />
+                <FormSelect
+                  label="Target Project / Site"
+                  required
+                  value={String(importSiteId)}
+                  onChange={(e) => setImportSiteId(e.target.value)}
+                  options={[
+                    { label: "Select Project Site", value: "" },
+                    ...modalAvailableSites.map((s) => ({
+                      label: `${s.name} (${s.code})${s.companyName ? ` • ${s.companyName}` : ""}`,
+                      value: String(s.id),
+                    })),
+                  ]}
+                />
+              </div>
+
               <div className="text-xs text-gray-500 dark:text-dark-300 space-y-2">
                 <p>
                   Paste CSV lines with header:

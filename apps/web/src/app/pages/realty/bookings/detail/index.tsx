@@ -4,6 +4,11 @@ import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import dayjs from "dayjs";
+import relativeTime from "dayjs/plugin/relativeTime";
+
+dayjs.extend(relativeTime);
+
 import {
   DocumentCheckIcon,
   ArrowLeftIcon,
@@ -25,7 +30,22 @@ import {
   XMarkIcon,
   ExclamationCircleIcon,
   ChatBubbleBottomCenterTextIcon,
+  ChatBubbleLeftRightIcon,
+  PencilSquareIcon,
+  TrashIcon,
+  UserPlusIcon,
+  ArrowUpTrayIcon,
+  PlusIcon,
+  EyeIcon,
+  ArrowDownTrayIcon,
 } from "@heroicons/react/24/outline";
+import {
+  printHtmlDocument,
+  generateAllotmentLetterHtml,
+  generateCostSheetHtml,
+  generateBookingDossierHtml,
+  formatINR,
+} from "./printUtils";
 
 export default function RealtyBookingDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -38,7 +58,7 @@ export default function RealtyBookingDetailPage() {
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<"schedule" | "applicants" | "unit" | "charges" | "documents" | "audit">("schedule");
+  const [activeTab, setActiveTab] = useState<"schedule" | "applicants" | "unit" | "charges" | "documents" | "activity">("schedule");
 
   // Approval modal
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -52,13 +72,73 @@ export default function RealtyBookingDetailPage() {
   const [rejecting, setRejecting] = useState(false);
   const [rejectError, setRejectError] = useState("");
 
-  const fetchCustomer360 = async () => {
+  // Notes & Activity
+  const [newNote, setNewNote] = useState("");
+  const [submittingNote, setSubmittingNote] = useState(false);
+  const [noteError, setNoteError] = useState("");
+
+  // Modify Booking Modal
+  const [showModifyModal, setShowModifyModal] = useState(false);
+  const [modifying, setModifying] = useState(false);
+  const [modifyError, setModifyError] = useState("");
+  const [modifyForm, setModifyForm] = useState({
+    status: "",
+    loanBank: "",
+    loanAmount: "",
+    agreementDate: "",
+    registrationDate: "",
+    registrationNo: "",
+    possessionDate: "",
+    remarks: "",
+    mobile: "",
+    email: "",
+    permanentAddress: "",
+    city: "",
+    stateCode: "MH",
+    pincode: "",
+  });
+
+  // Delete / Cancel Booking
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Add Co-Applicant Modal
+  const [showAddApplicantModal, setShowAddApplicantModal] = useState(false);
+  const [addingApplicant, setAddingApplicant] = useState(false);
+  const [applicantError, setApplicantError] = useState("");
+  const [newApplicantForm, setNewApplicantForm] = useState({
+    title: "Mr.",
+    firstName: "",
+    lastName: "",
+    relation: "Co-Owner",
+    pan: "",
+    aadhaar: "",
+    mobile: "",
+    email: "",
+  });
+
+  // Document Upload Modal
+  const [showAddDocModal, setShowAddDocModal] = useState(false);
+  const [addingDoc, setAddingDoc] = useState(false);
+  const [docError, setDocError] = useState("");
+  const [newDocForm, setNewDocForm] = useState({
+    title: "",
+    type: "other" as "pan" | "aadhaar" | "photo" | "agreement" | "registration" | "allotment" | "other",
+    fileUrl: "",
+    isPrivate: true,
+  });
+
+  // Document Viewer Modal State (Customer Docs & System Generated Docs)
+  const [activeDocPreview, setActiveDocPreview] = useState<any | null>(null);
+  const [showPrintHubModal, setShowPrintHubModal] = useState(false);
+
+  const fetchBookingDetails = async () => {
     try {
       setLoading(true);
       const res = await axios.get(`/realty/post-sales/bookings/${id}`);
       setData(res.data?.data || res.data);
     } catch (err) {
-      console.error("Failed to load customer 360", err);
+      console.error("Failed to load booking details", err);
     } finally {
       setLoading(false);
     }
@@ -66,7 +146,7 @@ export default function RealtyBookingDetailPage() {
 
   useEffect(() => {
     if (id) {
-      fetchCustomer360();
+      fetchBookingDetails();
     }
   }, [id]);
 
@@ -83,7 +163,7 @@ export default function RealtyBookingDetailPage() {
       });
       setShowApproveModal(false);
       setApprovalRemarks("");
-      fetchCustomer360();
+      fetchBookingDetails();
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to approve booking");
     } finally {
@@ -104,7 +184,7 @@ export default function RealtyBookingDetailPage() {
       });
       setShowRejectModal(false);
       setRejectRemarks("");
-      fetchCustomer360();
+      fetchBookingDetails();
       alert(`Booking #${data?.booking?.bookingNo} has been rejected.`);
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to reject booking");
@@ -113,12 +193,205 @@ export default function RealtyBookingDetailPage() {
     }
   };
 
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newNote.trim()) return;
+    try {
+      setSubmittingNote(true);
+      setNoteError("");
+      await axios.post(`/realty/post-sales/bookings/${id}/notes`, {
+        content: newNote.trim(),
+        note: newNote.trim(),
+      });
+      setNewNote("");
+      await fetchBookingDetails();
+    } catch (err: any) {
+      console.error("Failed to add note", err);
+      setNoteError(err.response?.data?.message || "Failed to add note");
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
+
+  const handleOpenModifyModal = () => {
+    setModifyForm({
+      status: booking?.status || "booked",
+      loanBank: booking?.loanBank || "",
+      loanAmount: booking?.loanAmount || "",
+      agreementDate: booking?.agreementDate ? booking.agreementDate.split("T")[0] : "",
+      registrationDate: booking?.registrationDate ? booking.registrationDate.split("T")[0] : "",
+      registrationNo: booking?.registrationNo || "",
+      possessionDate: booking?.possessionDate ? booking.possessionDate.split("T")[0] : "",
+      remarks: booking?.remarks || "",
+      mobile: primaryApp?.mobile || "",
+      email: primaryApp?.email || "",
+      permanentAddress: primaryApp?.permanentAddress || "",
+      city: primaryApp?.city || "",
+      stateCode: primaryApp?.stateCode || "MH",
+      pincode: primaryApp?.pincode || "",
+    });
+    setModifyError("");
+    setShowModifyModal(true);
+  };
+
+  const handleSaveModifyBooking = async () => {
+    try {
+      setModifying(true);
+      setModifyError("");
+      await axios.patch(`/realty/post-sales/bookings/${id}`, {
+        status: modifyForm.status,
+        loanBank: modifyForm.loanBank || null,
+        loanAmount: modifyForm.loanAmount || null,
+        agreementDate: modifyForm.agreementDate || null,
+        registrationDate: modifyForm.registrationDate || null,
+        registrationNo: modifyForm.registrationNo || null,
+        possessionDate: modifyForm.possessionDate || null,
+        remarks: modifyForm.remarks || null,
+        primaryApplicant: {
+          mobile: modifyForm.mobile,
+          email: modifyForm.email,
+          permanentAddress: modifyForm.permanentAddress,
+          city: modifyForm.city,
+          stateCode: modifyForm.stateCode,
+          pincode: modifyForm.pincode,
+        },
+      });
+      setShowModifyModal(false);
+      await fetchBookingDetails();
+    } catch (err: any) {
+      console.error("Failed to modify booking", err);
+      setModifyError(err.response?.data?.message || "Failed to update booking particulars");
+    } finally {
+      setModifying(false);
+    }
+  };
+
+  const handleDeleteBooking = async () => {
+    try {
+      setDeleting(true);
+      await axios.delete(`/realty/post-sales/bookings/${id}`);
+      navigate("/realty/bookings");
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Failed to delete booking");
+      setDeleting(false);
+      setShowDeleteModal(false);
+    }
+  };
+
+  const handleAddApplicant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newApplicantForm.firstName.trim() || !newApplicantForm.lastName.trim()) {
+      setApplicantError("First name and last name are required.");
+      return;
+    }
+    try {
+      setAddingApplicant(true);
+      setApplicantError("");
+      await axios.post(`/realty/post-sales/bookings/${id}/applicants`, {
+        ...newApplicantForm,
+        type: "co_applicant",
+        pan: newApplicantForm.pan ? newApplicantForm.pan.toUpperCase() : undefined,
+        aadhaar: newApplicantForm.aadhaar ? newApplicantForm.aadhaar.replace(/\D/g, "") : undefined,
+      });
+      setShowAddApplicantModal(false);
+      setNewApplicantForm({
+        title: "Mr.",
+        firstName: "",
+        lastName: "",
+        relation: "Co-Owner",
+        pan: "",
+        aadhaar: "",
+        mobile: "",
+        email: "",
+      });
+      await fetchBookingDetails();
+    } catch (err: any) {
+      setApplicantError(err.response?.data?.message || "Failed to add co-applicant");
+    } finally {
+      setAddingApplicant(false);
+    }
+  };
+
+  const handleDeleteApplicant = async (applicantId: number) => {
+    if (!window.confirm("Are you sure you want to remove this co-applicant?")) return;
+    try {
+      await axios.delete(`/realty/post-sales/bookings/${id}/applicants/${applicantId}`);
+      await fetchBookingDetails();
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Failed to remove co-applicant");
+    }
+  };
+
+  const handleAddDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDocForm.title.trim()) {
+      setDocError("Document title is required.");
+      return;
+    }
+    try {
+      setAddingDoc(true);
+      setDocError("");
+      await axios.post(`/realty/post-sales/bookings/${id}/documents`, {
+        title: newDocForm.title.trim(),
+        type: newDocForm.type,
+        fileUrl: newDocForm.fileUrl.trim() || `/documents/booking-${booking?.bookingNo || id}-${newDocForm.type}.pdf`,
+        isPrivate: newDocForm.isPrivate,
+      });
+      setShowAddDocModal(false);
+      setNewDocForm({
+        title: "",
+        type: "other",
+        fileUrl: "",
+        isPrivate: true,
+      });
+      await fetchBookingDetails();
+    } catch (err: any) {
+      console.error("Failed to upload document", err);
+      setDocError(err.response?.data?.message || "Failed to add document");
+    } finally {
+      setAddingDoc(false);
+    }
+  };
+
+  const getPrintData = () => ({
+    booking,
+    company: data?.company || booking?.company,
+    tenant: data?.tenant || booking?.tenant,
+    site: data?.booking?.site || booking?.unit?.site,
+    applicants,
+    schedule,
+    parkings,
+    charges,
+    kpis,
+  });
+
+  const handlePrintDocument = (docType: 'allotment' | 'cost_sheet' | 'dossier') => {
+    const printData = getPrintData();
+    if (docType === 'allotment') {
+      printHtmlDocument(`Allotment-Letter-${booking?.bookingNo || id}`, generateAllotmentLetterHtml(printData));
+    } else if (docType === 'cost_sheet') {
+      printHtmlDocument(`Cost-Sheet-Schedule-${booking?.bookingNo || id}`, generateCostSheetHtml(printData));
+    } else {
+      printHtmlDocument(`Booking-Dossier-${booking?.bookingNo || id}`, generateBookingDossierHtml(printData));
+    }
+  };
+
+  const handleDeleteDocument = async (docId: number) => {
+    if (!window.confirm("Are you sure you want to remove this document?")) return;
+    try {
+      await axios.delete(`/realty/post-sales/bookings/${id}/documents/${docId}`);
+      await fetchBookingDetails();
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Failed to delete document");
+    }
+  };
+
   if (loading) {
     return (
-      <Page title="Customer 360">
+      <Page title="Booking Details">
         <div className="py-24 text-center">
           <ArrowPathIcon className="size-8 animate-spin mx-auto text-primary-500 mb-3" />
-          <p className="text-sm text-slate-500">Loading Customer 360 View...</p>
+          <p className="text-sm text-slate-500">Loading Booking Details...</p>
         </div>
       </Page>
     );
@@ -126,7 +399,7 @@ export default function RealtyBookingDetailPage() {
 
   if (!data || !data.booking) {
     return (
-      <Page title="Customer 360">
+      <Page title="Booking Details">
         <div className="py-24 text-center space-y-3">
           <h2 className="text-lg font-bold text-slate-800 dark:text-dark-100">Booking Record Not Found</h2>
           <Button variant="outlined" onClick={() => navigate("/realty/bookings")}>
@@ -187,7 +460,7 @@ export default function RealtyBookingDetailPage() {
   const currentStageIndex = lifecycleStages.findIndex((s) => s.key === booking.status || (booking.status === "agreement" && s.key === "agreement_done"));
 
   return (
-    <Page title={`Customer 360 - ${booking.bookingNo}`}>
+    <Page title={`Booking #${booking.bookingNo}`}>
       <div className="space-y-6 max-w-7xl mx-auto pb-12">
         {/* Top Navigation & Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -202,16 +475,17 @@ export default function RealtyBookingDetailPage() {
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
                 <DocumentCheckIcon className="size-7 text-primary-600" />
-                Customer 360: {primaryApp.firstName} {primaryApp.lastName}
+                Booking #{booking.bookingNo} • {primaryApp.firstName} {primaryApp.lastName}
               </h1>
               {getStatusBadge(booking.status)}
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Booking <span className="font-mono font-semibold text-slate-800 dark:text-dark-200">#{booking.bookingNo}</span> • Unit <span className="font-semibold text-primary-600">{booking.unit?.unitNo}</span> ({booking.unit?.carpetArea} sqft) • Kings Heights
+              Booking <span className="font-mono font-semibold text-slate-800 dark:text-dark-200">#{booking.bookingNo}</span> • Unit <span className="font-semibold text-primary-600">{booking.unit?.unitNo}</span> ({booking.unit?.carpetArea} sqft) • {data.site?.name || booking.site?.name || "Project"} • Booked on {booking.bookingDate ? new Date(booking.bookingDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"} {booking.bookingDate && `(${dayjs(booking.bookingDate).fromNow()})`}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Sales Head Approve/Reject */}
             {isSalesHead && booking.status === "pending_approval" && (
               <div className="flex items-center gap-1.5">
                 <Button
@@ -240,13 +514,36 @@ export default function RealtyBookingDetailPage() {
                 </Button>
               </div>
             )}
+
+            {/* Modify Booking Button */}
             <Button
               variant="outlined"
-              onClick={() => window.print()}
-              className="text-xs py-2 px-3 flex items-center gap-1.5"
+              onClick={handleOpenModifyModal}
+              className="text-xs py-2 px-3 flex items-center gap-1.5 font-medium"
+            >
+              <PencilSquareIcon className="size-4 text-slate-600 dark:text-dark-300" />
+              Modify Booking
+            </Button>
+
+            {/* Cancel / Delete Booking Button */}
+            {booking.status !== "cancelled" && (
+              <Button
+                variant="outlined"
+                onClick={() => setShowDeleteModal(true)}
+                className="text-xs py-2 px-3 flex items-center gap-1.5 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium"
+              >
+                <TrashIcon className="size-4" />
+                Cancel Booking
+              </Button>
+            )}
+
+            <Button
+              variant="outlined"
+              onClick={() => setShowPrintHubModal(true)}
+              className="text-xs py-2 px-3 flex items-center gap-1.5 border-primary-300 dark:border-primary-800 text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-950/40 font-medium"
             >
               <PrinterIcon className="size-4" />
-              Print Summary
+              Print / Export Docs
             </Button>
           </div>
         </div>
@@ -266,7 +563,7 @@ export default function RealtyBookingDetailPage() {
               <p className="mt-0.5 italic text-slate-800 dark:text-dark-100 leading-relaxed">&ldquo;{data.approval.remarks}&rdquo;</p>
               {data.approval.actedAt && (
                 <p className="mt-1 text-[10px] text-slate-500 dark:text-dark-400">
-                  Acted on: {new Date(data.approval.actedAt).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  Acted on: {new Date(data.approval.actedAt).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} ({dayjs(data.approval.actedAt).fromNow()})
                 </p>
               )}
             </div>
@@ -362,34 +659,46 @@ export default function RealtyBookingDetailPage() {
         </Card>
 
         {/* Tabs Bar */}
-        <div className="border-b border-slate-200 dark:border-dark-700 flex gap-6 text-xs font-semibold">
+        <div className="border-b border-slate-200 dark:border-dark-700 flex gap-6 text-xs font-semibold overflow-x-auto">
           <button
             onClick={() => setActiveTab("schedule")}
-            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors ${
+            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
               activeTab === "schedule"
                 ? "border-primary-600 text-primary-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
             <CalendarDaysIcon className="size-4" />
-            Payment Schedule (21 Milestones)
+            Payment Schedule ({schedule.length} Milestones)
           </button>
 
           <button
             onClick={() => setActiveTab("applicants")}
-            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors ${
+            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
               activeTab === "applicants"
                 ? "border-primary-600 text-primary-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
             <UsersIcon className="size-4" />
-            Applicants &amp; KYC
+            Applicants &amp; KYC ({applicants.length})
+          </button>
+
+          <button
+            onClick={() => setActiveTab("activity")}
+            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === "activity"
+                ? "border-primary-600 text-primary-600"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <ChatBubbleLeftRightIcon className="size-4" />
+            Notes &amp; Activity ({data.activities?.length || 0})
           </button>
 
           <button
             onClick={() => setActiveTab("unit")}
-            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors ${
+            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
               activeTab === "unit"
                 ? "border-primary-600 text-primary-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
@@ -401,7 +710,7 @@ export default function RealtyBookingDetailPage() {
 
           <button
             onClick={() => setActiveTab("charges")}
-            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors ${
+            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
               activeTab === "charges"
                 ? "border-primary-600 text-primary-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
@@ -413,7 +722,7 @@ export default function RealtyBookingDetailPage() {
 
           <button
             onClick={() => setActiveTab("documents")}
-            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors ${
+            className={`pb-3 flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
               activeTab === "documents"
                 ? "border-primary-600 text-primary-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
@@ -594,14 +903,49 @@ export default function RealtyBookingDetailPage() {
             </Card>
 
             {/* Co-Applicants */}
-            {coApps.length > 0 && (
-              <div className="space-y-4">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-dark-100">
-                  Co-Applicants &amp; Joint Owners ({coApps.length})
-                </h4>
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
+                    <UsersIcon className="size-4 text-primary-600" />
+                    Co-Applicants &amp; Joint Owners ({coApps.length})
+                  </h4>
+                  <p className="text-xs text-slate-500">Joint owners, guarantors, and secondary allottees on agreement.</p>
+                </div>
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    setShowAddApplicantModal(true);
+                    setApplicantError("");
+                  }}
+                  className="text-xs py-1.5 px-3 flex items-center gap-1.5 font-medium shrink-0"
+                >
+                  <UserPlusIcon className="size-4 text-primary-600" />
+                  Add Co-Applicant
+                </Button>
+              </div>
+
+              {coApps.length === 0 ? (
+                <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-dark-700 bg-slate-50/50 dark:bg-dark-800/50">
+                  <UsersIcon className="size-8 mx-auto text-slate-300 dark:text-dark-500 mb-2" />
+                  <p className="text-xs font-semibold text-slate-600 dark:text-dark-300">No co-applicants added yet</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5 mb-3">You can add joint owners or family members to this booking at any time.</p>
+                  <Button
+                    variant="outlined"
+                    onClick={() => {
+                      setShowAddApplicantModal(true);
+                      setApplicantError("");
+                    }}
+                    className="text-xs py-1 px-3"
+                  >
+                    <UserPlusIcon className="size-3.5 mr-1" />
+                    Add First Co-Applicant
+                  </Button>
+                </div>
+              ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {coApps.map((co: any) => (
-                    <Card key={co.id} className="p-4 shadow-sm space-y-3">
+                    <Card key={co.id} className="p-4 shadow-sm space-y-3 relative group">
                       <div className="flex justify-between items-center border-b border-slate-100 dark:border-dark-700 pb-2">
                         <div>
                           <h5 className="font-bold text-slate-900 dark:text-dark-100 text-xs">
@@ -609,9 +953,18 @@ export default function RealtyBookingDetailPage() {
                           </h5>
                           <span className="text-[10px] text-primary-600 font-semibold">{co.relation || "Joint Owner"}</span>
                         </div>
-                        <Badge color="neutral" className="text-[10px]">
-                          {co.type.toUpperCase()}
-                        </Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge color="neutral" className="text-[10px]">
+                            {co.type.toUpperCase()}
+                          </Badge>
+                          <button
+                            onClick={() => handleDeleteApplicant(co.id)}
+                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                            title="Remove Co-Applicant"
+                          >
+                            <TrashIcon className="size-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-xs">
@@ -635,8 +988,8 @@ export default function RealtyBookingDetailPage() {
                     </Card>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
 
@@ -776,66 +1129,390 @@ export default function RealtyBookingDetailPage() {
 
         {/* Tab 5: Documents */}
         {activeTab === "documents" && (
-          <Card className="p-6 shadow-sm space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-100 dark:border-dark-700 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-dark-100">
-                  Customer &amp; Booking Documents
-                </h3>
-                <p className="text-xs text-slate-500">
-                  KYC identity proofs, PAN card, allotment letters and signed cost sheet.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-750 flex items-center justify-between">
-                <div className="flex items-center gap-2.5 text-xs">
-                  <DocumentTextIcon className="size-5 text-primary-600" />
-                  <div>
-                    <span className="font-semibold block">Allotment Letter</span>
-                    <span className="text-[10px] text-slate-400">Generated on Booking</span>
-                  </div>
-                </div>
-                <Button variant="outlined" className="text-[11px] py-1 px-2">View</Button>
-              </div>
-
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-750 flex items-center justify-between">
-                <div className="flex items-center gap-2.5 text-xs">
-                  <DocumentTextIcon className="size-5 text-primary-600" />
-                  <div>
-                    <span className="font-semibold block">Cost Sheet Quotation</span>
-                    <span className="text-[10px] text-slate-400">Signed copy</span>
-                  </div>
-                </div>
-                <Button variant="outlined" className="text-[11px] py-1 px-2">View</Button>
-              </div>
-
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-750 flex items-center justify-between">
-                <div className="flex items-center gap-2.5 text-xs">
-                  <ShieldCheckIcon className="size-5 text-emerald-600" />
-                  <div>
-                    <span className="font-semibold block">KYC Verification</span>
-                    <span className="text-[10px] text-emerald-600 font-semibold">Verified</span>
-                  </div>
-                </div>
-                <Button variant="outlined" className="text-[11px] py-1 px-2">Verified</Button>
-              </div>
-
-              {documents.map((doc: any) => (
-                <div key={doc.id} className="p-3 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-750 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5 text-xs">
+          <div className="space-y-6">
+            <Card className="p-6 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 dark:border-dark-700 gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
                     <DocumentTextIcon className="size-5 text-primary-600" />
-                    <div>
-                      <span className="font-semibold block capitalize">{doc.type} Document</span>
-                      <span className="text-[10px] text-slate-400 font-mono">{doc.fileUrl || "Uploaded"}</span>
+                    Customer Documents &amp; Verification
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    KYC identity proofs, agreements, title documents, and compliance verification status.
+                  </p>
+                </div>
+                <Button
+                  color="primary"
+                  onClick={() => {
+                    setShowAddDocModal(true);
+                    setDocError("");
+                  }}
+                  className="text-xs py-1.5 px-3.5 flex items-center gap-1.5 font-semibold shrink-0"
+                >
+                  <PlusIcon className="size-4" />
+                  Upload Document
+                </Button>
+              </div>
+
+              {/* Document Summary Stats */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-dark-750 border border-slate-200 dark:border-dark-700">
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold">Total Documents</span>
+                  <div className="text-base font-bold font-mono text-slate-900 dark:text-dark-100 mt-0.5">
+                    {documents.length + 2}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-primary-50/70 dark:bg-primary-950/30 border border-primary-200 dark:border-primary-800">
+                  <span className="text-[10px] text-primary-600 dark:text-primary-400 uppercase font-semibold">Official System Records</span>
+                  <div className="text-base font-bold font-mono text-primary-700 dark:text-primary-300 mt-0.5">
+                    2
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                  <span className="text-[10px] text-amber-600 dark:text-amber-400 uppercase font-semibold">Customer Uploaded KYC</span>
+                  <div className="text-base font-bold font-mono text-amber-700 dark:text-amber-300 mt-0.5">
+                    {documents.length}
+                  </div>
+                </div>
+              </div>
+
+              {/* System Generated Core Booking Documents */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  System Generated Documents
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Allotment Letter */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/70 dark:bg-dark-750 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 text-xs min-w-0">
+                      <div className="size-9 rounded-lg bg-primary-100 dark:bg-primary-950/50 text-primary-600 flex items-center justify-center shrink-0">
+                        <DocumentTextIcon className="size-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h5 className="font-bold text-slate-900 dark:text-dark-100 truncate">
+                          Official Allotment Letter
+                        </h5>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Booking #{booking.bookingNo} • Unit {booking.unit?.unitNo}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        variant="outlined"
+                        onClick={() =>
+                          setActiveDocPreview({
+                            title: "Official Allotment Letter",
+                            isSystem: true,
+                            systemType: "allotment",
+                          })
+                        }
+                        className="text-[11px] py-1 px-2.5 flex items-center gap-1"
+                      >
+                        <EyeIcon className="size-3.5" />
+                        View
+                      </Button>
+                      <Button
+                        color="primary"
+                        onClick={() => handlePrintDocument("allotment")}
+                        className="text-[11px] py-1 px-2.5 flex items-center gap-1 bg-primary-600 hover:bg-primary-700 text-white"
+                      >
+                        <PrinterIcon className="size-3.5" />
+                        Print A4
+                      </Button>
                     </div>
                   </div>
-                  <Button variant="outlined" className="text-[11px] py-1 px-2">Download</Button>
+
+                  {/* Cost Sheet Quotation */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/70 dark:bg-dark-750 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 text-xs min-w-0">
+                      <div className="size-9 rounded-lg bg-indigo-100 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center shrink-0">
+                        <CurrencyRupeeIcon className="size-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h5 className="font-bold text-slate-900 dark:text-dark-100 truncate">
+                          Cost Sheet &amp; Milestone Schedule
+                        </h5>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Scheme: {booking.scheme?.name || "Standard Scheme"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        variant="outlined"
+                        onClick={() =>
+                          setActiveDocPreview({
+                            title: "Cost Sheet & Milestone Schedule",
+                            isSystem: true,
+                            systemType: "cost_sheet",
+                          })
+                        }
+                        className="text-[11px] py-1 px-2.5 flex items-center gap-1"
+                      >
+                        <EyeIcon className="size-3.5" />
+                        View
+                      </Button>
+                      <Button
+                        color="primary"
+                        onClick={() => handlePrintDocument("cost_sheet")}
+                        className="text-[11px] py-1 px-2.5 flex items-center gap-1 bg-primary-600 hover:bg-primary-700 text-white"
+                      >
+                        <PrinterIcon className="size-3.5" />
+                        Print A4
+                      </Button>
+                    </div>
+                  </div>
                 </div>
-              ))}
+              </div>
+
+              {/* Uploaded Customer KYC & Legal Documents */}
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Uploaded Customer Documents ({documents.length})
+                  </h4>
+                  <span className="text-[11px] text-slate-400">KYC &amp; Applicant Proofs</span>
+                </div>
+
+                {documents.length === 0 ? (
+                  <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-dark-700 bg-slate-50/40 dark:bg-dark-800/40 space-y-2">
+                    <DocumentTextIcon className="size-8 mx-auto text-slate-300 dark:text-dark-500" />
+                    <p className="text-xs font-semibold text-slate-700 dark:text-dark-200">
+                      No customer documents uploaded yet
+                    </p>
+                    <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
+                      Upload customer PAN card, Aadhaar, bank sanction letters, or signed agreement copies.
+                    </p>
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        setShowAddDocModal(true);
+                        setDocError("");
+                      }}
+                      className="text-xs py-1 px-3 mt-1"
+                    >
+                      <PlusIcon className="size-3.5 mr-1" />
+                      Upload First Document
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {documents.map((doc: any) => {
+                      return (
+                        <Card
+                          key={doc.id}
+                          className="p-4 shadow-xs space-y-3 border border-slate-200 dark:border-dark-700 hover:border-slate-300 dark:hover:border-dark-600 transition-all"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className="size-10 rounded-xl flex items-center justify-center shrink-0 bg-primary-100 dark:bg-primary-950/50 text-primary-600">
+                                <DocumentTextIcon className="size-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <h5 className="font-bold text-xs text-slate-900 dark:text-dark-100 leading-snug truncate">
+                                  {doc.title || `${doc.type?.toUpperCase()} Document`}
+                                </h5>
+                                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                  <Badge color="neutral" className="text-[10px] uppercase font-mono">
+                                    {doc.type}
+                                  </Badge>
+                                  {doc.isPrivate && (
+                                    <span className="text-[10px] text-slate-400 flex items-center gap-0.5">
+                                      <LockClosedIcon className="size-3" />
+                                      Confidential
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] text-slate-400">
+                                    • {dayjs(doc.createdAt).fromNow()}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={() => handleDeleteDocument(doc.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                              title="Delete Document"
+                            >
+                              <TrashIcon className="size-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Action Toolbar */}
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-dark-700">
+                            <span className="text-[10px] font-mono text-slate-400 truncate max-w-[160px]" title={doc.fileUrl}>
+                              {doc.fileUrl?.split("/").pop() || "Document File"}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Button
+                                variant="outlined"
+                                onClick={() => setActiveDocPreview(doc)}
+                                className="text-[11px] py-1 px-2.5 flex items-center gap-1"
+                              >
+                                <EyeIcon className="size-3.5" />
+                                View
+                              </Button>
+                              <a
+                                href={doc.fileUrl || "#"}
+                                target="_blank"
+                                rel="noreferrer"
+                                download
+                                className="inline-block"
+                              >
+                                <Button
+                                  variant="outlined"
+                                  className="text-[11px] py-1 px-2.5 flex items-center gap-1"
+                                >
+                                  <ArrowDownTrayIcon className="size-3.5" />
+                                  Download
+                                </Button>
+                              </a>
+                            </div>
+                          </div>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {/* Tab 6: Notes & Activity Timeline */}
+        {activeTab === "activity" && (
+          <div className="space-y-6">
+            {/* Add Internal Note Card */}
+            <Card className="p-4 shadow-sm border border-slate-200 dark:border-dark-700">
+              <form onSubmit={handleAddNote} autoComplete="off" data-lpignore="true" data-form-type="other" className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-800 dark:text-dark-100 flex items-center gap-1.5">
+                    <ChatBubbleLeftRightIcon className="size-4 text-primary-600" />
+                    Add Internal Note / Follow-Up Activity
+                  </h4>
+                  <span className="text-[10px] text-slate-400">Recorded with timestamp</span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                  placeholder="Record discussions, bank sanction follow-ups, payment reminders, legal agreement updates..."
+                  className="w-full text-xs p-3 rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                />
+                {noteError && (
+                  <p className="text-[11px] text-rose-500 font-medium">{noteError}</p>
+                )}
+                <div className="flex justify-between items-center pt-1">
+                  <span className="text-[10px] text-slate-400">
+                    {newNote.trim().length} characters
+                  </span>
+                  <Button
+                    type="submit"
+                    color="primary"
+                    disabled={submittingNote || !newNote.trim()}
+                    className="text-xs py-1.5 px-4 font-semibold shadow-xs"
+                  >
+                    {submittingNote ? "Posting..." : "Post Note"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+
+            {/* Activities Timeline Feed */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-dark-400">
+                  Activity History &amp; Audit Trail ({data.activities?.length || 0})
+                </h4>
+                <span className="text-[11px] text-slate-400">Chronological feed</span>
+              </div>
+
+              {(!data.activities || data.activities.length === 0) ? (
+                <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-dark-700 bg-slate-50/50 dark:bg-dark-800/50">
+                  <ClockIcon className="size-8 mx-auto text-slate-300 dark:text-dark-500 mb-2" />
+                  <p className="text-xs font-semibold text-slate-600 dark:text-dark-300">No activity recorded yet</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Activities will appear automatically as actions occur on this booking.</p>
+                </div>
+              ) : (
+                <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-200 dark:before:bg-dark-700">
+                  {data.activities.map((act: any) => {
+                    const actType = act.type || act.activityType || "system";
+                    const isNote = actType === "note";
+                    const isApproval = actType === "approval";
+                    const isReject = actType === "rejection";
+                    const isApplicant = actType.includes("applicant");
+                    const isUpdate = actType === "update" || actType === "status_change";
+                    const authorName = act.performedByName || act.userName || "System";
+                    const actContent = act.content || act.description || "";
+
+                    return (
+                      <div key={act.id} className="relative group">
+                        {/* Dot / Icon badge on timeline */}
+                        <div className={`absolute -left-6 top-1 size-5 rounded-full flex items-center justify-center ring-4 ring-white dark:ring-dark-850 ${
+                          isNote
+                            ? "bg-blue-500 text-white"
+                            : isApproval
+                            ? "bg-emerald-500 text-white"
+                            : isReject
+                            ? "bg-rose-500 text-white"
+                            : isApplicant
+                            ? "bg-indigo-500 text-white"
+                            : isUpdate
+                            ? "bg-amber-500 text-white"
+                            : "bg-slate-500 text-white"
+                        }`}>
+                          {isNote && <ChatBubbleLeftRightIcon className="size-3" />}
+                          {isApproval && <CheckCircleIcon className="size-3" />}
+                          {isReject && <XMarkIcon className="size-3" />}
+                          {isApplicant && <UsersIcon className="size-3" />}
+                          {isUpdate && <PencilSquareIcon className="size-3" />}
+                          {!isNote && !isApproval && !isReject && !isApplicant && !isUpdate && (
+                            <ClockIcon className="size-3" />
+                          )}
+                        </div>
+
+                        {/* Activity Card */}
+                        <div className="p-3.5 rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-800 shadow-xs space-y-1.5 transition-all hover:border-slate-300 dark:hover:border-dark-600">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-slate-900 dark:text-dark-100">
+                                {authorName}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                isNote
+                                  ? "bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300"
+                                  : isApproval
+                                  ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-300"
+                                  : isReject
+                                  ? "bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300"
+                                  : isApplicant
+                                  ? "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300"
+                                  : isUpdate
+                                  ? "bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-300"
+                                  : "bg-slate-100 dark:bg-dark-700 text-slate-600 dark:text-dark-300"
+                              }`}>
+                                {actType.replace("_", " ")}
+                              </span>
+                            </div>
+                            <span
+                              className="text-[10px] text-slate-400 font-medium"
+                              title={new Date(act.createdAt).toLocaleString("en-IN")}
+                            >
+                              {dayjs(act.createdAt).fromNow()}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-dark-200 whitespace-pre-wrap leading-relaxed">
+                            {actContent}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </Card>
+          </div>
         )}
 
         {/* ── Redesigned Authorize Booking Modal ──────────────────────── */}
@@ -1039,6 +1716,881 @@ export default function RealtyBookingDetailPage() {
                   <XMarkIcon className="size-4" />
                   {rejecting ? "Rejecting..." : "Confirm Rejection"}
                 </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Modify Booking Modal ────────────────────────────────────── */}
+        {showModifyModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="max-w-2xl w-full bg-white dark:bg-dark-750 border border-slate-200 dark:border-dark-600 rounded-2xl shadow-2xl p-6 flex flex-col gap-5 my-8">
+              <div className="flex items-start justify-between border-b border-slate-100 dark:border-dark-700 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-primary-100 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
+                    <PencilSquareIcon className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Modify Booking Particulars
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Booking #{booking.bookingNo} • Unit {booking.unit?.unitNo}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowModifyModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-dark-200"
+                >
+                  <XMarkIcon className="size-5" />
+                </button>
+              </div>
+
+              {modifyError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+                  {modifyError}
+                </div>
+              )}
+
+              <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+                {/* Status & Lifecycle */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Booking Status &amp; Stage
+                  </h4>
+                  <select
+                    value={modifyForm.status}
+                    onChange={(e) => setModifyForm({ ...modifyForm, status: e.target.value })}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-semibold"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="pending_approval">Pending Approval</option>
+                    <option value="booked">Booked</option>
+                    <option value="agreement_done">Agreement Done</option>
+                    <option value="registered">Registered</option>
+                    <option value="possession">Possession Handed Over</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+
+                {/* Legal & Registration Dates */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Legal &amp; Registration Particulars
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Agreement Date</label>
+                      <input
+                        type="date"
+                        value={modifyForm.agreementDate}
+                        onChange={(e) => setModifyForm({ ...modifyForm, agreementDate: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Registration Date</label>
+                      <input
+                        type="date"
+                        value={modifyForm.registrationDate}
+                        onChange={(e) => setModifyForm({ ...modifyForm, registrationDate: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Registration Document No.</label>
+                      <input
+                        type="text"
+                        value={modifyForm.registrationNo}
+                        onChange={(e) => setModifyForm({ ...modifyForm, registrationNo: e.target.value })}
+                        placeholder="e.g. BDR-1234-2026"
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Possession Date</label>
+                      <input
+                        type="date"
+                        value={modifyForm.possessionDate}
+                        onChange={(e) => setModifyForm({ ...modifyForm, possessionDate: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bank / Loan */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Home Loan Particulars
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Financing Bank</label>
+                      <input
+                        type="text"
+                        value={modifyForm.loanBank}
+                        onChange={(e) => setModifyForm({ ...modifyForm, loanBank: e.target.value })}
+                        placeholder="e.g. HDFC Bank, SBI, ICICI"
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Sanctioned Amount (₹)</label>
+                      <input
+                        type="number"
+                        value={modifyForm.loanAmount}
+                        onChange={(e) => setModifyForm({ ...modifyForm, loanAmount: e.target.value })}
+                        placeholder="e.g. 5000000"
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary Applicant Contact Updates */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Primary Applicant Contact
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Mobile</label>
+                      <input
+                        type="tel"
+                        value={modifyForm.mobile}
+                        onChange={(e) => setModifyForm({ ...modifyForm, mobile: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Email</label>
+                      <input
+                        type="email"
+                        value={modifyForm.email}
+                        onChange={(e) => setModifyForm({ ...modifyForm, email: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Permanent Address</label>
+                      <input
+                        type="text"
+                        value={modifyForm.permanentAddress}
+                        onChange={(e) => setModifyForm({ ...modifyForm, permanentAddress: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">City</label>
+                      <input
+                        type="text"
+                        value={modifyForm.city}
+                        onChange={(e) => setModifyForm({ ...modifyForm, city: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Pincode</label>
+                      <input
+                        type="text"
+                        value={modifyForm.pincode}
+                        onChange={(e) => setModifyForm({ ...modifyForm, pincode: e.target.value })}
+                        className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Remarks */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Remarks &amp; Special Conditions
+                  </h4>
+                  <textarea
+                    rows={2}
+                    value={modifyForm.remarks}
+                    onChange={(e) => setModifyForm({ ...modifyForm, remarks: e.target.value })}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                  />
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-dark-700">
+                <Button
+                  variant="outlined"
+                  disabled={modifying}
+                  onClick={() => setShowModifyModal(false)}
+                  className="text-xs py-2 px-4"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  color="primary"
+                  disabled={modifying}
+                  onClick={handleSaveModifyBooking}
+                  className="text-xs py-2 px-5 font-semibold shadow-xs"
+                >
+                  {modifying ? "Saving Changes..." : "Save Changes"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Cancel / Delete Booking Modal ───────────────────────────── */}
+        {showDeleteModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+            <div className="max-w-md w-full bg-white dark:bg-dark-750 border border-slate-200 dark:border-dark-600 rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="size-11 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <TrashIcon className="size-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Cancel Booking #{booking.bookingNo}?
+                    </h3>
+                    <p className="text-xs text-slate-500">Unit: {booking.unit?.unitNo}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowDeleteModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                >
+                  <XMarkIcon className="size-5" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 text-xs text-rose-900 dark:text-rose-200 leading-relaxed">
+                Cancelling this booking will revert Unit <strong>{booking.unit?.unitNo}</strong> and associated parking back to <strong>Available</strong> status in inventory. This action cannot be reversed.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-dark-700">
+                <Button
+                  variant="outlined"
+                  disabled={deleting}
+                  onClick={() => setShowDeleteModal(false)}
+                  className="text-xs py-2 px-4"
+                >
+                  Keep Booking
+                </Button>
+                <Button
+                  color="error"
+                  disabled={deleting}
+                  onClick={handleDeleteBooking}
+                  className="text-xs py-2 px-5 font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-xs"
+                >
+                  {deleting ? "Cancelling..." : "Confirm Cancellation"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Add Co-Applicant Modal ───────────────────────────────────── */}
+        {showAddApplicantModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+            <div className="max-w-lg w-full bg-white dark:bg-dark-750 border border-slate-200 dark:border-dark-600 rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
+              <div className="flex items-start justify-between border-b border-slate-100 dark:border-dark-700 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-primary-100 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
+                    <UserPlusIcon className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Add Co-Applicant / Joint Owner
+                    </h3>
+                    <p className="text-xs text-slate-500">Booking #{booking.bookingNo}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowAddApplicantModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                >
+                  <XMarkIcon className="size-5" />
+                </button>
+              </div>
+
+              {applicantError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+                  {applicantError}
+                </div>
+              )}
+
+              <form onSubmit={handleAddApplicant} autoComplete="off" data-lpignore="true" data-form-type="other" className="space-y-3 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Title</label>
+                    <select
+                      value={newApplicantForm.title}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, title: e.target.value })}
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                    >
+                      <option value="Mr.">Mr.</option>
+                      <option value="Mrs.">Mrs.</option>
+                      <option value="Ms.">Ms.</option>
+                      <option value="Dr.">Dr.</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">First Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newApplicantForm.firstName}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, firstName: e.target.value })}
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Last Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newApplicantForm.lastName}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, lastName: e.target.value })}
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Relationship</label>
+                    <select
+                      value={newApplicantForm.relation}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, relation: e.target.value })}
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                    >
+                      <option value="Spouse">Spouse</option>
+                      <option value="Son">Son</option>
+                      <option value="Daughter">Daughter</option>
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Brother">Brother</option>
+                      <option value="Sister">Sister</option>
+                      <option value="Partner">Business Partner</option>
+                      <option value="Co-Owner">Co-Owner</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Mobile Number</label>
+                    <input
+                      type="tel"
+                      value={newApplicantForm.mobile}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, mobile: e.target.value })}
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">PAN Number</label>
+                    <input
+                      type="text"
+                      value={newApplicantForm.pan}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, pan: e.target.value.toUpperCase() })}
+                      placeholder="ABCDE1234F"
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Aadhaar Number</label>
+                    <input
+                      type="text"
+                      value={newApplicantForm.aadhaar}
+                      onChange={(e) => setNewApplicantForm({ ...newApplicantForm, aadhaar: e.target.value })}
+                      placeholder="12 digits"
+                      className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Email</label>
+                  <input
+                    type="email"
+                    value={newApplicantForm.email}
+                    onChange={(e) => setNewApplicantForm({ ...newApplicantForm, email: e.target.value })}
+                    className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-dark-700">
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    disabled={addingApplicant}
+                    onClick={() => setShowAddApplicantModal(false)}
+                    className="text-xs py-2 px-4"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    color="primary"
+                    disabled={addingApplicant}
+                    className="text-xs py-2 px-5 font-semibold shadow-xs"
+                  >
+                    {addingApplicant ? "Adding..." : "Add Co-Applicant"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── Upload / Add Document Modal ─────────────────────────────── */}
+        {showAddDocModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+            <div className="max-w-lg w-full bg-white dark:bg-dark-750 border border-slate-200 dark:border-dark-600 rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
+              <div className="flex items-start justify-between border-b border-slate-100 dark:border-dark-700 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-primary-100 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
+                    <ArrowUpTrayIcon className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Upload Customer Document
+                    </h3>
+                    <p className="text-xs text-slate-500">Booking #{booking.bookingNo} • Unit {booking.unit?.unitNo}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowAddDocModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                >
+                  <XMarkIcon className="size-5" />
+                </button>
+              </div>
+
+              {docError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+                  {docError}
+                </div>
+              )}
+
+              <form onSubmit={handleAddDocument} autoComplete="off" data-lpignore="true" data-form-type="other" className="space-y-4 text-xs">
+                <div>
+                  <label className="block text-slate-700 dark:text-dark-200 font-semibold mb-1">
+                    Document Title <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newDocForm.title}
+                    onChange={(e) => setNewDocForm({ ...newDocForm, title: e.target.value })}
+                    placeholder="e.g. Primary Buyer PAN Card, Bank Sanction Letter, Signed Agreement..."
+                    className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-medium"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-0.5">A clear title helps staff identify and verify this document quickly.</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-700 dark:text-dark-200 font-semibold mb-1">
+                      Document Category / Type
+                    </label>
+                    <select
+                      value={newDocForm.type}
+                      onChange={(e) => setNewDocForm({ ...newDocForm, type: e.target.value as any })}
+                      className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                    >
+                      <option value="pan">PAN Card</option>
+                      <option value="aadhaar">Aadhaar Card</option>
+                      <option value="photo">Passport Photo</option>
+                      <option value="agreement">Agreement for Sale</option>
+                      <option value="registration">Registration / Index II</option>
+                      <option value="allotment">Allotment / Offer Letter</option>
+                      <option value="other">Other / Bank Sanction</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-dark-200 font-semibold mb-1">
+                      Access Restriction
+                    </label>
+                    <label className="flex items-center gap-2 mt-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newDocForm.isPrivate}
+                        onChange={(e) => setNewDocForm({ ...newDocForm, isPrivate: e.target.checked })}
+                        className="rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                      />
+                      <span className="text-slate-700 dark:text-dark-200">Confidential / Internal</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-dark-200 font-semibold mb-1">
+                    Select File or URL
+                  </label>
+                  <input
+                    type="file"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setNewDocForm({
+                          ...newDocForm,
+                          title: newDocForm.title || file.name.replace(/\.[^/.]+$/, ""),
+                          fileUrl: `/uploads/documents/${file.name}`,
+                        });
+                      }
+                    }}
+                    className="w-full p-2 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-800 text-slate-600 dark:text-dark-300 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100"
+                  />
+                  {newDocForm.fileUrl && (
+                    <p className="text-[10px] text-emerald-600 mt-1 font-mono">
+                      Selected: {newDocForm.fileUrl}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-dark-700">
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    disabled={addingDoc}
+                    onClick={() => setShowAddDocModal(false)}
+                    className="text-xs py-2 px-4"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    color="primary"
+                    disabled={addingDoc}
+                    className="text-xs py-2 px-5 font-semibold shadow-xs"
+                  >
+                    {addingDoc ? "Uploading..." : "Save & Add Document"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── Print & Export Center Modal ─────────────────────────────── */}
+        {showPrintHubModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+            <div className="max-w-xl w-full bg-white dark:bg-dark-750 border border-slate-200 dark:border-dark-600 rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
+              <div className="flex items-start justify-between border-b border-slate-100 dark:border-dark-700 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-primary-100 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
+                    <PrinterIcon className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Print &amp; Document Center
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Official A4 printable documents with Company Letterhead &amp; Corporate Logo
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowPrintHubModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-dark-200"
+                >
+                  <XMarkIcon className="size-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {/* 1. Official Allotment Letter */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-800 flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-slate-900 dark:text-dark-100">
+                        Official Allotment Letter
+                      </span>
+                      <span className="text-[10px] bg-primary-100 text-primary-800 dark:bg-primary-950/60 dark:text-primary-300 px-2 py-0.5 rounded font-semibold">
+                        A4 Letterhead
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Addressed to purchaser with unit specs, agreed value, and allotment conditions.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        setShowPrintHubModal(false);
+                        setActiveDocPreview({
+                          title: "Official Allotment Letter",
+                          isSystem: true,
+                          systemType: "allotment",
+                        });
+                      }}
+                      className="text-xs py-1.5 px-3 flex items-center gap-1"
+                    >
+                      <EyeIcon className="size-3.5" />
+                      View
+                    </Button>
+                    <Button
+                      color="primary"
+                      onClick={() => handlePrintDocument("allotment")}
+                      className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-600 hover:bg-primary-700 text-white"
+                    >
+                      <PrinterIcon className="size-3.5" />
+                      Print
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 2. Cost Sheet & Payment Schedule */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-800 flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-slate-900 dark:text-dark-100">
+                        Cost Sheet &amp; Milestone Schedule
+                      </span>
+                      <span className="text-[10px] bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 px-2 py-0.5 rounded font-semibold">
+                        Financial Quotation
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Complete financial breakdown, taxes, charges, and milestone-wise demand progress.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        setShowPrintHubModal(false);
+                        setActiveDocPreview({
+                          title: "Cost Sheet & Milestone Schedule",
+                          isSystem: true,
+                          systemType: "cost_sheet",
+                        });
+                      }}
+                      className="text-xs py-1.5 px-3 flex items-center gap-1"
+                    >
+                      <EyeIcon className="size-3.5" />
+                      View
+                    </Button>
+                    <Button
+                      color="primary"
+                      onClick={() => handlePrintDocument("cost_sheet")}
+                      className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-600 hover:bg-primary-700 text-white"
+                    >
+                      <PrinterIcon className="size-3.5" />
+                      Print
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 3. Booking Application Dossier */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-800 flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-slate-900 dark:text-dark-100">
+                        Complete Booking Application Dossier
+                      </span>
+                      <span className="text-[10px] bg-slate-200 text-slate-800 dark:bg-dark-600 dark:text-dark-200 px-2 py-0.5 rounded font-semibold">
+                        Audit File
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Unified customer dossier with KYC, co-applicants, unit details &amp; ledger reconciliation.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        setShowPrintHubModal(false);
+                        setActiveDocPreview({
+                          title: "Booking Application Dossier",
+                          isSystem: true,
+                          systemType: "dossier",
+                        });
+                      }}
+                      className="text-xs py-1.5 px-3 flex items-center gap-1"
+                    >
+                      <EyeIcon className="size-3.5" />
+                      View
+                    </Button>
+                    <Button
+                      color="primary"
+                      onClick={() => handlePrintDocument("dossier")}
+                      className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-600 hover:bg-primary-700 text-white"
+                    >
+                      <PrinterIcon className="size-3.5" />
+                      Print
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-dark-700">
+                <Button
+                  variant="outlined"
+                  onClick={() => setShowPrintHubModal(false)}
+                  className="text-xs py-2 px-4"
+                >
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Document Viewer & Full A4 Print Preview Modal ────────────── */}
+        {activeDocPreview && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-in fade-in">
+            <div className="max-w-4xl w-full bg-white dark:bg-dark-800 border border-slate-200 dark:border-dark-700 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+              {/* Top Navigation & Action Toolbar */}
+              <div className="px-6 py-3.5 border-b border-slate-200 dark:border-dark-700 flex items-center justify-between bg-slate-50 dark:bg-dark-900 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="size-8 rounded-lg bg-primary-100 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
+                    <DocumentTextIcon className="size-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-dark-100 truncate">
+                      {activeDocPreview.title || "Document Viewer"}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {activeDocPreview.isSystem
+                        ? "Official System Generated Record • Letterhead with Corporate Logo"
+                        : `${activeDocPreview.type?.toUpperCase()} Document • Uploaded ${dayjs(activeDocPreview.createdAt).fromNow()}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {activeDocPreview.isSystem ? (
+                    <Button
+                      color="primary"
+                      onClick={() => handlePrintDocument(activeDocPreview.systemType || "allotment")}
+                      className="text-xs py-1.5 px-3.5 flex items-center gap-1.5 bg-primary-600 hover:bg-primary-700 text-white shadow-xs"
+                    >
+                      <PrinterIcon className="size-3.5" />
+                      Print Document (A4)
+                    </Button>
+                  ) : (
+                    activeDocPreview.fileUrl && (
+                      <a
+                        href={activeDocPreview.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        download
+                        className="inline-block"
+                      >
+                        <Button
+                          variant="outlined"
+                          className="text-xs py-1.5 px-3 flex items-center gap-1.5"
+                        >
+                          <ArrowDownTrayIcon className="size-3.5" />
+                          Download
+                        </Button>
+                      </a>
+                    )
+                  )}
+
+                  <button
+                    onClick={() => setActiveDocPreview(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-dark-200 hover:bg-slate-100 dark:hover:bg-dark-700 transition-colors"
+                  >
+                    <XMarkIcon className="size-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Document Body Viewport */}
+              <div className="p-6 overflow-y-auto bg-slate-100/60 dark:bg-dark-950 flex-1">
+                {activeDocPreview.isSystem ? (
+                  /* High-Fidelity A4 Paper Preview Container */
+                  <div className="bg-white text-slate-900 p-8 sm:p-12 shadow-xl border border-slate-200 rounded-xl mx-auto max-w-3xl min-h-[500px]">
+                    <div
+                      dangerouslySetInnerHTML={{
+                        __html:
+                          activeDocPreview.systemType === "allotment"
+                            ? generateAllotmentLetterHtml(getPrintData())
+                            : activeDocPreview.systemType === "cost_sheet"
+                            ? generateCostSheetHtml(getPrintData())
+                            : generateBookingDossierHtml(getPrintData()),
+                      }}
+                    />
+                  </div>
+                ) : (
+                  /* Customer Document Viewport */
+                  <div className="bg-white dark:bg-dark-850 p-6 rounded-xl border border-slate-200 dark:border-dark-700 shadow-sm max-w-2xl mx-auto space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-dark-700">
+                      <div>
+                        <h4 className="font-bold text-sm text-slate-900 dark:text-dark-100">
+                          {activeDocPreview.title}
+                        </h4>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                          <span className="uppercase font-mono font-bold text-primary-600">
+                            {activeDocPreview.type}
+                          </span>
+                          <span>•</span>
+                          <span>{dayjs(activeDocPreview.createdAt).fromNow()}</span>
+                        </div>
+                      </div>
+                      {activeDocPreview.isPrivate && (
+                        <span className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-full flex items-center gap-1 border border-amber-200 dark:border-amber-900">
+                          <LockClosedIcon className="size-3.5" />
+                          Confidential
+                        </span>
+                      )}
+                    </div>
+
+                    {activeDocPreview.fileUrl &&
+                    (activeDocPreview.fileUrl.endsWith(".png") ||
+                      activeDocPreview.fileUrl.endsWith(".jpg") ||
+                      activeDocPreview.fileUrl.endsWith(".jpeg") ||
+                      activeDocPreview.fileUrl.endsWith(".webp") ||
+                      activeDocPreview.fileUrl.endsWith(".svg") ||
+                      activeDocPreview.fileUrl.startsWith("data:image")) ? (
+                      <div className="p-4 bg-slate-50 dark:bg-dark-900 rounded-xl flex items-center justify-center border border-slate-200 dark:border-dark-700">
+                        <img
+                          src={activeDocPreview.fileUrl}
+                          alt={activeDocPreview.title}
+                          className="max-h-[55vh] object-contain rounded-lg shadow-sm"
+                        />
+                      </div>
+                    ) : (
+                      <div className="p-10 text-center rounded-xl bg-slate-50 dark:bg-dark-900 border border-dashed border-slate-200 dark:border-dark-700 space-y-3">
+                        <DocumentTextIcon className="size-12 mx-auto text-primary-500" />
+                        <div>
+                          <p className="font-semibold text-xs text-slate-800 dark:text-dark-100 font-mono">
+                            {activeDocPreview.fileUrl?.split("/").pop() || "Document File"}
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            Uploaded KYC &amp; Verification Document
+                          </p>
+                        </div>
+                        {activeDocPreview.fileUrl && (
+                          <div className="pt-2">
+                            <a
+                              href={activeDocPreview.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              download
+                            >
+                              <Button
+                                variant="outlined"
+                                className="text-xs py-1.5 px-4 inline-flex items-center gap-1.5"
+                              >
+                                <ArrowDownTrayIcon className="size-3.5" />
+                                Download / Open Original
+                              </Button>
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>

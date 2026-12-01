@@ -3,6 +3,7 @@ import {
   bigint,
   varchar,
   text,
+  mediumtext,
   mysqlEnum,
   boolean,
   timestamp,
@@ -62,6 +63,9 @@ export const reProjectSettings = mysqlTable(
     cpTagValidityDays: int('cp_tag_validity_days').default(60),
     letterheadHtml: text('letterhead_html'),
     bankDetailsText: text('bank_details_text'),
+    bannerUrl: mediumtext('banner_url'),
+    imagesJson: mediumtext('images_json'),
+    brochureUrl: text('brochure_url'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
   },
@@ -645,9 +649,15 @@ export const reBookingDocuments = mysqlTable(
     id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
     tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
     bookingId: bigint('booking_id', { mode: 'number' }).notNull(),
+    title: varchar('title', { length: 255 }),
     type: mysqlEnum('type', ['pan', 'aadhaar', 'photo', 'agreement', 'registration', 'allotment', 'other']).notNull(),
     fileUrl: text('file_url').notNull(),
     isPrivate: boolean('is_private').default(true).notNull(),
+    verificationStatus: mysqlEnum('verification_status', ['pending', 'verified', 'rejected']).default('pending').notNull(),
+    verifiedBy: bigint('verified_by', { mode: 'number' }),
+    verifiedByName: varchar('verified_by_name', { length: 150 }),
+    verifiedAt: timestamp('verified_at'),
+    verificationRemarks: text('verification_remarks'),
     createdBy: bigint('created_by', { mode: 'number' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
@@ -655,6 +665,25 @@ export const reBookingDocuments = mysqlTable(
   (table) => [
     index('re_booking_documents_tenant_idx').on(table.tenantId),
     index('re_booking_documents_booking_idx').on(table.bookingId),
+  ]
+);
+
+// ── re_booking_activities ─────────────────────────────────────────────────────
+export const reBookingActivities = mysqlTable(
+  're_booking_activities',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    bookingId: bigint('booking_id', { mode: 'number' }).notNull(),
+    type: varchar('type', { length: 50 }).default('note').notNull(),
+    content: text('content').notNull(),
+    performedBy: bigint('performed_by', { mode: 'number' }),
+    performedByName: varchar('performed_by_name', { length: 150 }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('re_booking_activities_tenant_idx').on(table.tenantId),
+    index('re_booking_activities_booking_idx').on(table.bookingId),
   ]
 );
 

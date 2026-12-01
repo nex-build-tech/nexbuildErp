@@ -60,6 +60,7 @@ export const navigationIcons: Record<string, ElementType> = {
   contractors: PrototypesIcon,
   siteOperations: FormsIcon,
   // Realty root icons
+  bossOverview: ChartBarSquareIcon,
   realtySales: BuildingOfficeIcon,
   realtyPostSales: CurrencyRupeeIcon,
   realtySetup: Cog6ToothIcon,
@@ -68,6 +69,7 @@ export const navigationIcons: Record<string, ElementType> = {
   "superAdmin.tenants": BuildingOfficeIcon,
   "superAdmin.reports": DocumentChartBarIcon,
   "superAdmin.security": ShieldCheckIcon,
+  "superAdmin.salesMasters": AdjustmentsHorizontalIcon,
   "dashboards.home": HomeIcon,
   "dashboards.reports": DocumentChartBarIcon,
   "settings.general": HiUserIcon,
@@ -111,6 +113,7 @@ export const navigationIcons: Record<string, ElementType> = {
   "realtyPostSales.cancellations": XCircleIcon,
   "realtyPostSales.reports": DocumentChartBarIcon,
   // Realty Setup child icons
+  "realtySetup.users": UserGroupIcon,
   "realtySetup.companies": BuildingOfficeIcon,
   "realtySetup.project": WrenchScrewdriverIcon,
   "realtySetup.plans": TableCellsIcon,

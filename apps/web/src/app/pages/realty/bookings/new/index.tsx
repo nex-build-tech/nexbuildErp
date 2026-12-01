@@ -1,8 +1,14 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { useState, useEffect, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import {
+  REALTY_STORAGE_SITE_KEY,
+  REALTY_STORAGE_COMPANY_KEY,
+  REALTY_COMPANY_CHANGE_EVENT,
+  SiteOption,
+} from "../../_shared/CompanySiteFilter";
 import {
   DocumentCheckIcon,
   UserIcon,
@@ -19,6 +25,7 @@ import {
   InformationCircleIcon,
   TrashIcon,
   PlusIcon,
+  BuildingOffice2Icon,
 } from "@heroicons/react/24/outline";
 
 interface UnitOption {
@@ -62,9 +69,18 @@ interface CoApplicant {
 
 export default function RealtyNewBookingPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const querySiteId = searchParams.get("siteId");
 
   // Wizard Step (1 to 7)
   const [currentStep, setCurrentStep] = useState(1);
+
+  // Projects list (Filtered by selected company if applicable, otherwise all)
+  const allProjectsRef = useRef<SiteOption[]>([]);
+  const [filteredProjects, setFilteredProjects] = useState<SiteOption[]>([]);
+  const projects = filteredProjects;
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [selectedProjectId, setSelectedProjectId] = useState<number | "">("");
 
   // Loading & Options
   const [loadingUnits, setLoadingUnits] = useState(false);
@@ -73,7 +89,6 @@ export default function RealtyNewBookingPage() {
   const [parkingSlots, setParkingSlots] = useState<ParkingOption[]>([]);
 
   // Step 1: Unit & Scheme
-  const [siteId] = useState(1); // Kings Heights
   const [selectedUnitId, setSelectedUnitId] = useState<number | "">("");
   const [selectedSchemeId, setSelectedSchemeId] = useState<number | "">("");
 
@@ -81,7 +96,7 @@ export default function RealtyNewBookingPage() {
   const [previewCalc, setPreviewCalc] = useState<any>(null);
   const [calculating, setCalculating] = useState(false);
 
-  // Step 2: Primary Applicant
+  // Step 2: Primary Applicant (Production-ready clean defaults)
   const [applicant, setApplicant] = useState({
     title: "Mr.",
     firstName: "",
@@ -97,7 +112,7 @@ export default function RealtyNewBookingPage() {
     permanentAddress: "",
     correspondenceAddress: "",
     sameAddress: true,
-    city: "Mumbai",
+    city: "",
     stateCode: "MH",
     pincode: "",
   });
@@ -113,7 +128,7 @@ export default function RealtyNewBookingPage() {
   const [selectedParkingSlotId, setSelectedParkingSlotId] = useState<number | "">("");
 
   // Step 6: Booking Amount
-  const [bookingAmount, setBookingAmount] = useState<number>(200000);
+  const [bookingAmount, setBookingAmount] = useState<number | "">("");
   const [paymentMode, setPaymentMode] = useState("NEFT");
   const [referenceNo, setReferenceNo] = useState("");
   const [bookingDate, setBookingDate] = useState(new Date().toISOString().split("T")[0]);
@@ -123,42 +138,132 @@ export default function RealtyNewBookingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  // 1. Initial Load: Units, Schemes, Parkings
+  // Helper to filter projects based on company selection
+  const updateProjectList = (compVal: number | "all", siteList: SiteOption[]) => {
+    let list = siteList.filter((s) => s.status !== "inactive" && !s.deletedAt);
+    if (compVal !== "all") {
+      list = list.filter((s) => s.companyId === Number(compVal));
+    }
+    setFilteredProjects(list);
+
+    // If only 1 project in the filtered list, auto-select it by default!
+    if (list.length === 1) {
+      setSelectedProjectId(list[0].id);
+      localStorage.setItem(REALTY_STORAGE_SITE_KEY, String(list[0].id));
+    } else if (selectedProjectId && list.some((p) => p.id === selectedProjectId)) {
+      // Keep current valid selection
+    } else if (querySiteId && list.some((p) => p.id === Number(querySiteId))) {
+      setSelectedProjectId(Number(querySiteId));
+      localStorage.setItem(REALTY_STORAGE_SITE_KEY, String(querySiteId));
+    } else if (list.length > 0) {
+      // Check saved preference or leave unselected for user to choose
+      const savedSite = localStorage.getItem(REALTY_STORAGE_SITE_KEY);
+      const match = list.find((p) => p.id === Number(savedSite));
+      if (match) {
+        setSelectedProjectId(match.id);
+      }
+    } else {
+      setSelectedProjectId("");
+    }
+  };
+
+  // 1. Initial Load: Fetch Projects & listen to company filter changes
   useEffect(() => {
-    const loadInitialData = async () => {
+    let isMounted = true;
+    const fetchProjects = async () => {
+      try {
+        setLoadingProjects(true);
+        const res = await axios.get("/masters/sites");
+        if (!isMounted) return;
+
+        const list: SiteOption[] = res.data?.data || res.data || [];
+        const validList = Array.isArray(list) ? list.filter((s: any) => s.status !== "inactive" && !s.deletedAt) : [];
+        allProjectsRef.current = validList;
+
+        const savedComp = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
+        const currentComp = savedComp && savedComp !== "all" ? Number(savedComp) : "all";
+        updateProjectList(currentComp, validList);
+      } catch (err) {
+        console.error("Failed to load projects list", err);
+      } finally {
+        if (isMounted) setLoadingProjects(false);
+      }
+    };
+
+    fetchProjects();
+
+    const handleCompanyChange = () => {
+      const savedComp = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
+      const currentComp = savedComp && savedComp !== "all" ? Number(savedComp) : "all";
+      updateProjectList(currentComp, allProjectsRef.current);
+    };
+
+    window.addEventListener(REALTY_COMPANY_CHANGE_EVENT, handleCompanyChange);
+    return () => {
+      isMounted = false;
+      window.removeEventListener(REALTY_COMPANY_CHANGE_EVENT, handleCompanyChange);
+    };
+  }, [querySiteId]);
+
+  // 2. Fetch Units, Schemes, and Parking Slots whenever selectedProjectId changes
+  useEffect(() => {
+    if (!selectedProjectId) {
+      setUnits([]);
+      setSchemes([]);
+      setParkingSlots([]);
+      setSelectedUnitId("");
+      setSelectedSchemeId("");
+      setSelectedParkingSlotId("");
+      setPreviewCalc(null);
+      return;
+    }
+
+    const loadProjectData = async () => {
       try {
         setLoadingUnits(true);
-        // Available or held units
+        setSelectedUnitId("");
+        setSelectedSchemeId("");
+        setSelectedParkingSlotId("");
+        setPreviewCalc(null);
+
         const [unitsRes, schemesRes, parkingsRes] = await Promise.all([
-          axios.get(`/realty/inventory/units?siteId=${siteId}`),
-          axios.get(`/realty/setup/schemes?siteId=${siteId}`),
-          axios.get(`/realty/inventory/parking-grid?siteId=${siteId}`),
+          axios.get(`/realty/setup/units?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
+          axios.get(`/realty/setup/schemes?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
+          axios.get(`/realty/setup/parking-slots?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
         ]);
 
         const uData = unitsRes.data?.data || unitsRes.data || [];
         const sData = schemesRes.data?.data || schemesRes.data || [];
         const pData = parkingsRes.data?.data || parkingsRes.data || [];
 
-        // filter available units
-        const availUnits = uData.filter((u: any) => u.status === "available" || u.status === "hold");
+        // filter available or held units
+        const availUnits = (Array.isArray(uData) ? uData : []).filter(
+          (u: any) => u.status === "available" || u.status === "hold"
+        );
         setUnits(availUnits);
-        setSchemes(sData);
+        setSchemes(Array.isArray(sData) ? sData : []);
 
         // filter available parking
-        const availParkings = pData.filter((p: any) => p.status === "available");
+        const slotsList = Array.isArray(pData)
+          ? pData
+          : Array.isArray((pData as any)?.slots)
+          ? (pData as any).slots
+          : [];
+        const availParkings = slotsList.filter((p: any) => p.status === "available");
         setParkingSlots(availParkings);
       } catch (err) {
-        console.error("Failed to load setup data", err);
+        console.error("Failed to load project inventory and schemes", err);
       } finally {
         setLoadingUnits(false);
       }
     };
-    loadInitialData();
-  }, [siteId]);
 
-  // 2. Fetch live pricing calculation whenever unit, scheme, discount or parking changes
+    loadProjectData();
+  }, [selectedProjectId]);
+
+  // 3. Fetch live pricing calculation whenever project, unit, scheme, discount or parking changes
   useEffect(() => {
-    if (!selectedUnitId || !selectedSchemeId) {
+    if (!selectedProjectId || !selectedUnitId || !selectedSchemeId) {
       setPreviewCalc(null);
       return;
     }
@@ -166,17 +271,14 @@ export default function RealtyNewBookingPage() {
     const fetchPreview = async () => {
       try {
         setCalculating(true);
-        const params = new URLSearchParams({
-          schemeId: String(selectedSchemeId),
-          discountPct: String(discountPct || 0),
-          flatDiscountAmt: String(flatDiscountAmt || 0),
+        const res = await axios.post("/realty/inventory/cost-sheets/calculate", {
+          siteId: Number(selectedProjectId),
+          unitId: Number(selectedUnitId),
+          schemeId: Number(selectedSchemeId),
+          discountPct: discountPct || 0,
+          flatDiscountAmt: flatDiscountAmt || 0,
+          parkingSlotId: selectedParkingSlotId ? Number(selectedParkingSlotId) : undefined,
         });
-        if (selectedParkingSlotId) {
-          params.append("parkingSlotId", String(selectedParkingSlotId));
-        }
-        const res = await axios.get(
-          `/realty/inventory/units/${selectedUnitId}/cost-sheet-preview?${params.toString()}`
-        );
         const data = res.data?.data || res.data;
         setPreviewCalc(data?.calculation || null);
       } catch (err) {
@@ -187,7 +289,7 @@ export default function RealtyNewBookingPage() {
     };
 
     fetchPreview();
-  }, [selectedUnitId, selectedSchemeId, discountPct, flatDiscountAmt, selectedParkingSlotId]);
+  }, [selectedProjectId, selectedUnitId, selectedSchemeId, discountPct, flatDiscountAmt, selectedParkingSlotId]);
 
   // Co-applicant helpers
   const addCoApplicant = () => {
@@ -226,6 +328,10 @@ export default function RealtyNewBookingPage() {
   const validateStep = (step: number): boolean => {
     setErrorMsg("");
     if (step === 1) {
+      if (!selectedProjectId) {
+        setErrorMsg("Please select a project.");
+        return false;
+      }
       if (!selectedUnitId) {
         setErrorMsg("Please select an available unit.");
         return false;
@@ -255,6 +361,13 @@ export default function RealtyNewBookingPage() {
       }
       return true;
     }
+    if (step === 6) {
+      if (!bookingAmount || Number(bookingAmount) <= 0) {
+        setErrorMsg("Please enter a valid booking amount received.");
+        return false;
+      }
+      return true;
+    }
     return true;
   };
 
@@ -276,7 +389,7 @@ export default function RealtyNewBookingPage() {
       setErrorMsg("");
 
       const payload = {
-        siteId,
+        siteId: Number(selectedProjectId),
         unitId: Number(selectedUnitId),
         schemeId: Number(selectedSchemeId),
         bookingDate,
@@ -314,6 +427,7 @@ export default function RealtyNewBookingPage() {
     }
   };
 
+  const selectedProject = projects.find((p) => p.id === Number(selectedProjectId));
   const selectedUnit = units.find((u) => u.id === Number(selectedUnitId));
   const selectedScheme = schemes.find((s) => s.id === Number(selectedSchemeId));
   const maxAllowedDiscount = selectedScheme ? parseFloat(selectedScheme.maxDiscountPct || "0") : 0;
@@ -333,7 +447,7 @@ export default function RealtyNewBookingPage() {
     <Page title="New Booking Wizard">
       <div className="max-w-5xl mx-auto space-y-6 pb-12">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <button
               onClick={() => navigate("/realty/bookings")}
@@ -346,12 +460,9 @@ export default function RealtyNewBookingPage() {
               <DocumentCheckIcon className="size-7 text-primary-600" />
               7-Step Booking Wizard
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Kings Heights Tower A &amp; B • Statutory Compliant • AES-256-GCM Encrypted Aadhaar
-            </p>
           </div>
-          <div className="text-right">
-            <span className="text-xs font-semibold px-2.5 py-1 bg-primary-100 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 rounded-full">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-semibold px-3 py-1.5 bg-primary-100 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 rounded-full shrink-0 shadow-2xs">
               Step {currentStep} of 7
             </span>
           </div>
@@ -413,28 +524,73 @@ export default function RealtyNewBookingPage() {
             <div className="border-b border-slate-100 dark:border-dark-700 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
                 <DocumentCheckIcon className="size-5 text-primary-600" />
-                Step 1: Select Unit &amp; Payment Scheme
+                Step 1: Select Project, Unit &amp; Payment Scheme
               </h3>
               <p className="text-xs text-slate-500">
-                Choose the apartment to book and select the milestone payment scheme.
+                Choose the project, apartment to book, and select the milestone payment scheme.
               </p>
+            </div>
+
+            {/* Project Selection in Step 1 */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <BuildingOffice2Icon className="size-4 text-primary-600" />
+                  Project / Site <span className="text-red-500">*</span>
+                </span>
+                {projects.length === 1 && (
+                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded">
+                    ✓ Auto-selected (Only 1 project available)
+                  </span>
+                )}
+              </label>
+              <select
+                value={selectedProjectId || ""}
+                onChange={(e) => {
+                  const val = e.target.value ? Number(e.target.value) : "";
+                  setSelectedProjectId(val);
+                  if (val) localStorage.setItem(REALTY_STORAGE_SITE_KEY, String(val));
+                }}
+                disabled={loadingProjects}
+                className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100 font-semibold"
+              >
+                <option value="">-- Choose Project --</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
-                  Unit (Available / Held) <span className="text-red-500">*</span>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1 flex items-center justify-between">
+                  <span>Unit (Available / Held) <span className="text-red-500">*</span></span>
+                  {selectedProjectId && (
+                    <span className="text-[11px] font-normal text-slate-400">
+                      {units.length} available
+                    </span>
+                  )}
                 </label>
                 <select
                   value={selectedUnitId}
                   onChange={(e) => setSelectedUnitId(e.target.value ? Number(e.target.value) : "")}
-                  disabled={loadingUnits}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
+                  disabled={loadingUnits || !selectedProjectId}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100 disabled:opacity-60"
                 >
-                  <option value="">-- Choose Unit --</option>
+                  <option value="">
+                    {!selectedProjectId
+                      ? "-- First Select a Project --"
+                      : loadingUnits
+                      ? "Loading Units..."
+                      : units.length === 0
+                      ? "-- No Available Units in this Project --"
+                      : `-- Choose Unit (${units.length} units) --`}
+                  </option>
                   {units.map((u) => (
                     <option key={u.id} value={u.id}>
-                      Unit {u.unitNo} ({u.unitType?.name || "Apartment"}, {u.carpetArea} sqft, Floor {u.floor?.levelNo || 0}) - Rate ₹{parseFloat(u.baseRate).toLocaleString("en-IN")}/sqft
+                      Unit {u.unitNo} ({u.unitType?.name || "Apartment"}, {u.carpetArea} sqft{u.floor?.levelNo !== undefined ? `, Floor ${u.floor.levelNo}` : ""}) - Rate ₹{parseFloat(u.baseRate).toLocaleString("en-IN")}/sqft
                     </option>
                   ))}
                 </select>
@@ -461,15 +617,29 @@ export default function RealtyNewBookingPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
-                  Payment Scheme <span className="text-red-500">*</span>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1 flex items-center justify-between">
+                  <span>Payment Scheme <span className="text-red-500">*</span></span>
+                  {selectedProjectId && (
+                    <span className="text-[11px] font-normal text-slate-400">
+                      {schemes.length} schemes
+                    </span>
+                  )}
                 </label>
                 <select
                   value={selectedSchemeId}
                   onChange={(e) => setSelectedSchemeId(e.target.value ? Number(e.target.value) : "")}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
+                  disabled={loadingUnits || !selectedProjectId}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100 disabled:opacity-60"
                 >
-                  <option value="">-- Choose Payment Scheme --</option>
+                  <option value="">
+                    {!selectedProjectId
+                      ? "-- First Select a Project --"
+                      : loadingUnits
+                      ? "Loading Schemes..."
+                      : schemes.length === 0
+                      ? "-- No Schemes Configured for this Project --"
+                      : `-- Choose Payment Scheme (${schemes.length}) --`}
+                  </option>
                   {schemes.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} (Max Disc: {s.maxDiscountPct}%)
@@ -1246,6 +1416,12 @@ export default function RealtyNewBookingPage() {
                 <h4 className="font-bold text-slate-800 dark:text-dark-100 border-b pb-1">
                   Unit &amp; Scheme Details
                 </h4>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Project:</span>
+                  <span className="font-bold text-primary-600 dark:text-primary-400">
+                    {selectedProject?.name || `Project #${selectedProjectId}`}
+                  </span>
+                </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Unit Number:</span>
                   <span className="font-bold">{selectedUnit?.unitNo}</span>

@@ -2,7 +2,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { eq, and, or, isNull, desc, asc, inArray, sql, lte } from 'drizzle-orm';
+import { eq, ne, and, or, isNull, desc, asc, inArray, sql, lte, like } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '../../database/schema';
 import { randomUUID } from 'crypto';
@@ -55,6 +55,7 @@ export interface CreateLeadDto {
 
 export interface LeadFilterDto {
   siteId?: number | undefined;
+  companyId?: number | undefined;
   stage?: string | undefined;
   temperature?: 'hot' | 'warm' | 'cold' | undefined;
   sourceId?: number | undefined;
@@ -79,10 +80,11 @@ export interface ScheduleFollowupDto {
 }
 
 export interface ScheduleSiteVisitDto {
-  siteId: number;
+  siteId?: number | undefined;
   scheduledAt: string;
   attendedBy?: number | undefined;
   feedback?: string | undefined;
+  notes?: string | undefined;
 }
 
 @Injectable()
@@ -113,14 +115,33 @@ export class CrmService {
     return { id: (result as any).insertId, ...dto };
   }
 
+  async getCompanySiteIds(tenantId: number, companyId: number): Promise<number[]> {
+    const compSites = await this.db.db
+      .select({ id: schema.sites.id })
+      .from(schema.sites)
+      .where(
+        and(
+          eq(schema.sites.tenantId, tenantId),
+          eq(schema.sites.companyId, companyId),
+          isNull(schema.sites.deletedAt),
+          ne(schema.sites.status, 'inactive')
+        )
+      );
+    return compSites.map((s) => s.id);
+  }
+
   // ════════════════════════════════════════════════════════════════════════════
   // 2. MARKETING CAMPAIGNS
   // ════════════════════════════════════════════════════════════════════════════
 
-  async getCampaigns(tenantId: number, siteId?: number) {
+  async getCampaigns(tenantId: number, siteId?: number, companyId?: number) {
     const conditions = [eq(schema.reCampaigns.tenantId, tenantId)];
     if (siteId) {
       conditions.push(eq(schema.reCampaigns.siteId, siteId));
+    } else if (companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reCampaigns.siteId, siteIds));
     }
     return this.db.db
       .select({
@@ -358,6 +379,10 @@ export class CrmService {
 
     if (filters.siteId) {
       conditions.push(eq(schema.reLeads.siteId, filters.siteId));
+    } else if (filters.companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reLeads.siteId, siteIds));
     }
     if (filters.stage && filters.stage !== 'all') {
       conditions.push(eq(schema.reLeads.stage, filters.stage));
@@ -376,6 +401,10 @@ export class CrmService {
     }
     if (filters.slaBreached !== undefined) {
       conditions.push(eq(schema.reLeads.slaBreached, filters.slaBreached));
+    }
+    if (filters.search && filters.search.trim()) {
+      const s = `%${filters.search.trim()}%`;
+      conditions.push(or(like(schema.reLeads.name, s), like(schema.reLeads.mobile, s), like(schema.reLeads.email, s)) as any);
     }
 
     const leads = await this.db.db
@@ -621,22 +650,39 @@ export class CrmService {
   async scheduleSiteVisit(tenantId: number, leadId: number, userId: number, dto: ScheduleSiteVisitDto) {
     const scheduled = new Date(dto.scheduledAt);
 
+    let siteId = dto.siteId;
+    if (!siteId) {
+      const lead = await this.db.db.query.reLeads.findFirst({
+        where: and(eq(schema.reLeads.id, leadId), eq(schema.reLeads.tenantId, tenantId)),
+      });
+      if (lead?.siteId) {
+        siteId = lead.siteId;
+      } else {
+        const defaultSite = await this.db.db.query.sites.findFirst({
+          where: eq(schema.sites.tenantId, tenantId),
+        });
+        siteId = defaultSite?.id ?? 1;
+      }
+    }
+
+    const feedbackText = [dto.feedback, dto.notes].filter(Boolean).join(' | ') || null;
+
     const [result] = await this.db.db.insert(schema.reSiteVisits).values({
       uuid: randomUUID(),
       tenantId,
       leadId,
-      siteId: dto.siteId,
+      siteId,
       scheduledAt: scheduled,
       status: 'scheduled',
       attendedBy: dto.attendedBy ?? userId,
-      feedback: dto.feedback ?? null,
+      feedback: feedbackText,
       createdBy: userId,
     });
 
     // Advance lead stage to 'site_visit_scheduled'
     await this.updateLeadStage(tenantId, leadId, userId, 'site_visit_scheduled');
 
-    return { id: (result as any).insertId, ...dto };
+    return { id: (result as any).insertId, ...dto, siteId };
   }
 
   async updateSiteVisitStatus(
@@ -670,10 +716,14 @@ export class CrmService {
     return { success: true, status };
   }
 
-  async getSiteVisits(tenantId: number, siteId?: number) {
+  async getSiteVisits(tenantId: number, siteId?: number, companyId?: number) {
     const conditions = [eq(schema.reSiteVisits.tenantId, tenantId)];
     if (siteId) {
       conditions.push(eq(schema.reSiteVisits.siteId, siteId));
+    } else if (companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reSiteVisits.siteId, siteIds));
     }
 
     const visits = await this.db.db
@@ -697,8 +747,22 @@ export class CrmService {
     return visits;
   }
 
-  async getFollowupsList(tenantId: number, userId?: number, filter?: string, leadId?: number) {
+  async getFollowupsList(
+    tenantId: number,
+    userId?: number,
+    filter?: string,
+    leadId?: number,
+    siteId?: number,
+    companyId?: number
+  ) {
     const conditions = [eq(schema.reFollowups.tenantId, tenantId)];
+    if (siteId) {
+      conditions.push(eq(schema.reLeads.siteId, siteId));
+    } else if (companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, companyId);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reLeads.siteId, siteIds));
+    }
     if (userId) {
       const userCond = or(eq(schema.reFollowups.assignedTo, userId), isNull(schema.reFollowups.assignedTo));
       if (userCond) conditions.push(userCond);
@@ -734,6 +798,18 @@ export class CrmService {
     // If filter=today had no results (e.g. all due in future), fallback to pending followups so agenda has items
     let list = followups;
     if (filter === 'today' && list.length === 0) {
+      const fallbackConditions = [
+        eq(schema.reFollowups.tenantId, tenantId),
+        eq(schema.reFollowups.status, 'pending'),
+      ];
+      if (siteId) {
+        fallbackConditions.push(eq(schema.reLeads.siteId, siteId));
+      } else if (companyId) {
+        const siteIds = await this.getCompanySiteIds(tenantId, companyId);
+        if (siteIds.length > 0) {
+          fallbackConditions.push(inArray(schema.reLeads.siteId, siteIds));
+        }
+      }
       list = await this.db.db
         .select({
           id: schema.reFollowups.id,
@@ -749,7 +825,7 @@ export class CrmService {
         })
         .from(schema.reFollowups)
         .leftJoin(schema.reLeads, eq(schema.reFollowups.leadId, schema.reLeads.id))
-        .where(and(eq(schema.reFollowups.tenantId, tenantId), eq(schema.reFollowups.status, 'pending')))
+        .where(and(...fallbackConditions))
         .orderBy(asc(schema.reFollowups.dueAt));
     }
 
@@ -848,10 +924,27 @@ export class CrmService {
   // 9. SALES DASHBOARD METRICS
   // ════════════════════════════════════════════════════════════════════════════
 
-  async getSalesDashboard(tenantId: number, siteId?: number) {
+  async getSalesDashboard(tenantId: number, siteId?: number, companyId?: number) {
     const conditions = [eq(schema.reLeads.tenantId, tenantId)];
     if (siteId) {
       conditions.push(eq(schema.reLeads.siteId, siteId));
+    } else if (companyId) {
+      const siteIds = await this.getCompanySiteIds(tenantId, companyId);
+      if (siteIds.length === 0) {
+        return {
+          totalLeads: 0,
+          hotLeads: 0,
+          warmLeads: 0,
+          coldLeads: 0,
+          slaBreaches: 0,
+          leadsByStage: {},
+          recentLeads: [],
+          totalBookedUnits: 0,
+          totalAvailableUnits: 0,
+          totalRevenueWon: 0,
+        };
+      }
+      conditions.push(inArray(schema.reLeads.siteId, siteIds));
     }
 
     const allLeads = await this.db.db

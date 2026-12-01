@@ -580,6 +580,7 @@ export class RealtyInventoryService {
     tenantId: number,
     query?: {
       siteId?: number | undefined;
+      companyId?: number | undefined;
       status?: string | undefined;
       leadId?: number | undefined;
       unitId?: number | undefined;
@@ -588,6 +589,14 @@ export class RealtyInventoryService {
     const conditions = [eq(schema.reCostSheets.tenantId, tenantId)];
     if (query?.siteId) {
       conditions.push(eq(schema.reUnits.siteId, query.siteId));
+    } else if (query?.companyId) {
+      const companySites = await this.db.db
+        .select({ id: schema.sites.id })
+        .from(schema.sites)
+        .where(and(eq(schema.sites.tenantId, tenantId), eq(schema.sites.companyId, query.companyId)));
+      const siteIds = companySites.map((s) => s.id);
+      if (siteIds.length === 0) return [];
+      conditions.push(inArray(schema.reUnits.siteId, siteIds));
     }
     if (query?.status) {
       conditions.push(eq(schema.reCostSheets.status, query.status as any));

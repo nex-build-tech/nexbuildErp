@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { eq, and, desc, asc, inArray, gte, lte } from 'drizzle-orm';
+import { eq, ne, and, desc, asc, inArray, gte, lte, isNull } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '../../database/schema';
 
 export interface ReportFilterDto {
   siteId?: number | undefined;
+  companyId?: number | undefined;
   fromDate?: string | undefined;
   toDate?: string | undefined;
   status?: string | undefined;
@@ -15,6 +16,22 @@ export interface ReportFilterDto {
 @Injectable()
 export class RealtyReportsService {
   constructor(private readonly db: DatabaseService) {}
+
+  /** Resolve a companyId to its siteIds within a tenant. */
+  private async getCompanySiteIds(tenantId: number, companyId: number): Promise<number[]> {
+    const rows = await this.db.db
+      .select({ id: schema.sites.id })
+      .from(schema.sites)
+      .where(
+        and(
+          eq(schema.sites.tenantId, tenantId),
+          eq(schema.sites.companyId, companyId),
+          isNull(schema.sites.deletedAt),
+          ne(schema.sites.status, 'inactive')
+        )
+      );
+    return rows.map((r) => r.id);
+  }
 
   /**
    * 1. Collection Report
@@ -32,6 +49,15 @@ export class RealtyReportsService {
     }
     if (filters.toDate) {
       conditions.push(lte(schema.reReceipts.receiptDate, new Date(filters.toDate)));
+    }
+
+    // Resolve allowed site IDs for company-level filtering
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) return { summary: { totalReceipts: 0, totalAmount: 0, totalTds: 0, netCollected: 0, modeBreakdown: {} }, rows: [] };
     }
 
     const receipts = await this.db.db
@@ -70,7 +96,9 @@ export class RealtyReportsService {
     // Filter by siteId if specified
     const filteredReceipts = filters.siteId
       ? receipts.filter((r) => r.unitId && unitSiteMap.get(r.unitId) === filters.siteId)
-      : receipts;
+      : (allowedSiteIds !== null
+          ? receipts.filter((r) => r.unitId && allowedSiteIds!.includes(unitSiteMap.get(r.unitId)!))
+          : receipts);
 
     const applicants = bookingIds.length > 0
       ? await this.db.db
@@ -141,6 +169,23 @@ export class RealtyReportsService {
    * Aging buckets: 0-30 days, 31-60 days, 61-90 days, 90+ days.
    */
   async getOutstandingAgingReport(tenantId: number, filters: ReportFilterDto) {
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalDemands: 0,
+            totalOutstanding: 0,
+            agingSummary: { bucket0_30: 0, bucket31_60: 0, bucket61_90: 0, bucket90Plus: 0 },
+          },
+          rows: [],
+        };
+      }
+    }
+
     const conditions = [
       eq(schema.reDemands.tenantId, tenantId),
       inArray(schema.reDemands.status, ['draft', 'sent']),
@@ -185,7 +230,9 @@ export class RealtyReportsService {
 
     const filteredDemands = filters.siteId
       ? demands.filter((d) => d.unitId && unitSiteMap.get(d.unitId) === filters.siteId)
-      : demands;
+      : (allowedSiteIds !== null
+          ? demands.filter((d) => d.unitId && allowedSiteIds!.includes(unitSiteMap.get(d.unitId)!))
+          : demands);
 
     const applicants = bookingIds.length > 0
       ? await this.db.db
@@ -273,9 +320,28 @@ export class RealtyReportsService {
    * Grouped by construction stages.
    */
   async getDemandVsCollectionReport(tenantId: number, filters: ReportFilterDto) {
-    const stageConditions = [eq(schema.rePayStages.tenantId, tenantId)];
+    let allowedSiteIds: number[] | null = null;
     if (filters.siteId) {
-      stageConditions.push(eq(schema.rePayStages.siteId, filters.siteId));
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalStages: 0,
+            overallDemanded: 0,
+            overallCollected: 0,
+            overallOutstanding: 0,
+            overallCollectionPercentage: 0,
+          },
+          rows: [],
+        };
+      }
+    }
+
+    const stageConditions = [eq(schema.rePayStages.tenantId, tenantId)];
+    if (allowedSiteIds !== null) {
+      stageConditions.push(inArray(schema.rePayStages.siteId, allowedSiteIds));
     }
 
     const stages = await this.db.db
@@ -350,6 +416,24 @@ export class RealtyReportsService {
    * 4. Receipt Register
    */
   async getReceiptRegister(tenantId: number, filters: ReportFilterDto) {
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalReceipts: 0,
+            totalAmount: 0,
+            totalTds: 0,
+            netReceived: 0,
+          },
+          rows: [],
+        };
+      }
+    }
+
     const conditions = [eq(schema.reReceipts.tenantId, tenantId)];
     if (filters.status) {
       conditions.push(eq(schema.reReceipts.status, filters.status as any));
@@ -398,7 +482,9 @@ export class RealtyReportsService {
 
     const filteredReceipts = filters.siteId
       ? receipts.filter((r) => r.unitId && unitSiteMap.get(r.unitId) === filters.siteId)
-      : receipts;
+      : (allowedSiteIds !== null
+          ? receipts.filter((r) => r.unitId && allowedSiteIds!.includes(unitSiteMap.get(r.unitId)!))
+          : receipts);
 
     const applicants = bookingIds.length > 0
       ? await this.db.db
@@ -461,9 +547,25 @@ export class RealtyReportsService {
    * Comprehensive unit inventory and financial registry.
    */
   async getFlatStatusRegister(tenantId: number, filters: ReportFilterDto) {
-    const conditions = [eq(schema.reUnits.tenantId, tenantId)];
+    let allowedSiteIds: number[] | null = null;
     if (filters.siteId) {
-      conditions.push(eq(schema.reUnits.siteId, filters.siteId));
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalUnits: 0,
+            statusCounts: {},
+          },
+          rows: [],
+        };
+      }
+    }
+
+    const conditions = [eq(schema.reUnits.tenantId, tenantId)];
+    if (allowedSiteIds !== null) {
+      conditions.push(inArray(schema.reUnits.siteId, allowedSiteIds));
     }
     if (filters.wingId) {
       conditions.push(eq(schema.reUnits.wingId, filters.wingId));
@@ -610,6 +712,21 @@ export class RealtyReportsService {
    * 6. Customer Directory
    */
   async getCustomerDirectory(tenantId: number, filters: ReportFilterDto) {
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalCustomers: 0,
+          },
+          rows: [],
+        };
+      }
+    }
+
     const conditions = [
       eq(schema.reBookings.tenantId, tenantId),
       inArray(schema.reBookings.status, ['booked', 'agreement_done', 'registered', 'pending_approval']),
@@ -648,7 +765,9 @@ export class RealtyReportsService {
 
     const filteredBookings = filters.siteId
       ? bookings.filter((b) => unitSiteMap.get(b.unitId) === filters.siteId)
-      : bookings;
+      : (allowedSiteIds !== null
+          ? bookings.filter((b) => allowedSiteIds!.includes(unitSiteMap.get(b.unitId)!))
+          : bookings);
 
     const applicants = bookingIds.length > 0
       ? await this.db.db
@@ -703,6 +822,24 @@ export class RealtyReportsService {
    * Applicable when agreement value >= ₹50,00,000.
    */
   async getTdsReconciliationReport(tenantId: number, filters: ReportFilterDto) {
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalEligibleBookings: 0,
+            overallTdsDue: 0,
+            overallTdsDeposited: 0,
+            overallPendingTds: 0,
+          },
+          rows: [],
+        };
+      }
+    }
+
     const conditions = [
       eq(schema.reBookings.tenantId, tenantId),
       inArray(schema.reBookings.status, ['booked', 'agreement_done', 'registered']),
@@ -734,7 +871,9 @@ export class RealtyReportsService {
 
     const filteredBookings = filters.siteId
       ? bookings.filter((b) => unitSiteMap.get(b.unitId) === filters.siteId)
-      : bookings;
+      : (allowedSiteIds !== null
+          ? bookings.filter((b) => allowedSiteIds!.includes(unitSiteMap.get(b.unitId)!))
+          : bookings);
 
     const applicants = bookingIds.length > 0
       ? await this.db.db
@@ -823,7 +962,30 @@ export class RealtyReportsService {
    * 8. GST Summary Report
    */
   async getGstReport(tenantId: number, filters: ReportFilterDto) {
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalInvoices: 0,
+            totalTaxable: 0,
+            totalCgst: 0,
+            totalSgst: 0,
+            totalGst: 0,
+            totalGross: 0,
+          },
+          rows: [],
+        };
+      }
+    }
+
     const demandConditions = [eq(schema.reDemands.tenantId, tenantId)];
+    if (allowedSiteIds !== null) {
+      demandConditions.push(inArray(schema.reUnits.siteId, allowedSiteIds));
+    }
     if (filters.fromDate) {
       demandConditions.push(gte(schema.reDemands.demandDate, new Date(filters.fromDate)));
     }
@@ -841,6 +1003,8 @@ export class RealtyReportsService {
         total: schema.reDemands.total,
       })
       .from(schema.reDemands)
+      .leftJoin(schema.reBookings, eq(schema.reDemands.bookingId, schema.reBookings.id))
+      .leftJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
       .where(and(...demandConditions));
 
     let totalTaxable = 0;
@@ -887,8 +1051,28 @@ export class RealtyReportsService {
   /**
    * 9. Cancellations & Transfers Report
    */
-  async getCancellationsReport(tenantId: number, _filters: ReportFilterDto) {
+  async getCancellationsReport(tenantId: number, filters: ReportFilterDto) {
+    let allowedSiteIds: number[] | null = null;
+    if (filters.siteId) {
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalCancelled: 0,
+            totalForfeited: 0,
+            totalRefundDue: 0,
+          },
+          rows: [],
+        };
+      }
+    }
+
     const cancelConditions = [eq(schema.reCancellations.tenantId, tenantId)];
+    if (allowedSiteIds !== null) {
+      cancelConditions.push(inArray(schema.reUnits.siteId, allowedSiteIds));
+    }
 
     const cancellations = await this.db.db
       .select({
@@ -901,6 +1085,8 @@ export class RealtyReportsService {
         refundStatus: schema.reCancellations.refundStatus,
       })
       .from(schema.reCancellations)
+      .leftJoin(schema.reBookings, eq(schema.reCancellations.bookingId, schema.reBookings.id))
+      .leftJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
       .where(and(...cancelConditions))
       .orderBy(desc(schema.reCancellations.id));
 
@@ -930,9 +1116,25 @@ export class RealtyReportsService {
    * 10. Parking Inventory Report
    */
   async getParkingInventoryReport(tenantId: number, filters: ReportFilterDto) {
-    const conditions = [eq(schema.reParkingSlots.tenantId, tenantId)];
+    let allowedSiteIds: number[] | null = null;
     if (filters.siteId) {
-      conditions.push(eq(schema.reParkingSlots.siteId, filters.siteId));
+      allowedSiteIds = [filters.siteId];
+    } else if (filters.companyId) {
+      allowedSiteIds = await this.getCompanySiteIds(tenantId, filters.companyId);
+      if (allowedSiteIds.length === 0) {
+        return {
+          summary: {
+            totalSlots: 0,
+            statusCounts: {},
+          },
+          rows: [],
+        };
+      }
+    }
+
+    const conditions = [eq(schema.reParkingSlots.tenantId, tenantId)];
+    if (allowedSiteIds !== null) {
+      conditions.push(inArray(schema.reParkingSlots.siteId, allowedSiteIds));
     }
 
     const slots = await this.db.db

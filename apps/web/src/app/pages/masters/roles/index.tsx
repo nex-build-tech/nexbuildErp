@@ -45,8 +45,7 @@ interface PermissionItem {
 export default function RolesMasterPage() {
   const { user } = useAuthContext();
   const currentRole = getRoleCode(user?.role);
-  const isAuthorized =
-    currentRole === "super_admin" || currentRole === "admin" || currentRole === "boss";
+  const isAuthorized = currentRole === "super_admin";
 
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [groupedPermissions, setGroupedPermissions] = useState<Record<string, PermissionItem[]>>({});

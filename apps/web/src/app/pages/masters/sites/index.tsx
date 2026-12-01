@@ -13,7 +13,12 @@ import {
   XCircleIcon,
   BuildingOffice2Icon,
   ArrowTopRightOnSquareIcon,
+  MapIcon,
 } from "@heroicons/react/24/outline";
+import {
+  GoogleMapLocationPicker,
+  LocationResult,
+} from "@/components/shared/GoogleMapLocationPicker";
 import {
   FormModal,
   FormSection,
@@ -49,6 +54,7 @@ interface CompanyOption {
   id: number;
   name: string;
   code: string;
+  status?: string;
 }
 
 export default function SitesMaster() {
@@ -56,7 +62,7 @@ export default function SitesMaster() {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("active");
   const [loading, setLoading] = useState(true);
 
   // Modal State
@@ -64,6 +70,7 @@ export default function SitesMaster() {
   const [editingSite, setEditingSite] = useState<SiteItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -89,8 +96,8 @@ export default function SitesMaster() {
     setLoading(true);
     try {
       const [sitesRes, compRes] = await Promise.all([
-        axios.get("/masters/sites"),
-        axios.get("/realty/setup/companies").catch(() => ({ data: [] })),
+        axios.get("/masters/sites?includeInactive=true"),
+        axios.get("/realty/setup/companies?includeInactive=true").catch(() => ({ data: [] })),
       ]);
 
       const sList = sitesRes.data?.data || sitesRes.data || [];
@@ -107,10 +114,11 @@ export default function SitesMaster() {
 
   const handleOpenAdd = () => {
     setEditingSite(null);
+    const activeComps = companies.filter((c) => c.status !== "inactive");
     setFormData({
       code: "",
       name: "",
-      companyId: companies.length > 0 ? companies[0].id : "",
+      companyId: activeComps.length > 0 ? activeComps[0].id : "",
       clientName: "",
       address: "",
       city: "Mumbai",
@@ -174,6 +182,18 @@ export default function SitesMaster() {
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
+  };
+
+  const handleLocationSelected = (location: LocationResult) => {
+    setFormData((prev) => ({
+      ...prev,
+      latitude: location.latitude.toFixed(7),
+      longitude: location.longitude.toFixed(7),
+      geofenceRadius: location.geofenceRadius,
+      ...(location.address ? { address: location.address } : {}),
+      ...(location.city ? { city: location.city } : {}),
+      ...(location.pincode ? { pincode: location.pincode } : {}),
+    }));
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -284,12 +304,14 @@ export default function SitesMaster() {
                 onChange={(e) => setSelectedCompanyId(e.target.value)}
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-800 text-slate-800 dark:text-dark-100 font-medium"
               >
-                <option value="all">🏢 All Parent Companies ({companies.length})</option>
-                {companies.map((c) => (
-                  <option key={c.id} value={String(c.id)}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
+                <option value="all">🏢 All Parent Companies ({companies.filter((c) => c.status !== "inactive").length})</option>
+                {companies
+                  .filter((c) => c.status !== "inactive" || String(c.id) === selectedCompanyId)
+                  .map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.name} ({c.code})
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -419,9 +441,21 @@ export default function SitesMaster() {
                           </a>
                         </div>
                       ) : (
-                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                          Set latitude & longitude to enable geo-tagged employee attendance.
-                        </p>
+                        <div className="flex items-center justify-between">
+                          <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                            GPS coordinates missing.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleOpenEdit(site);
+                              setTimeout(() => setMapPickerOpen(true), 200);
+                            }}
+                            className="text-primary-600 hover:underline text-[11px] font-semibold flex items-center gap-0.5"
+                          >
+                            <MapIcon className="size-3" /> Set on Map
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -465,11 +499,13 @@ export default function SitesMaster() {
                     onChange={(e) => setFormData({ ...formData, companyId: e.target.value })}
                   >
                     <option value="">-- Select Parent Company --</option>
-                    {companies.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.code})
-                      </option>
-                    ))}
+                    {companies
+                      .filter((c) => c.status !== "inactive" || c.id === Number(formData.companyId))
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code}){c.status === "inactive" ? " (Inactive)" : ""}
+                        </option>
+                      ))}
                   </FormSelect>
 
                   <FormSelect
@@ -536,22 +572,65 @@ export default function SitesMaster() {
               </FormSection>
 
               <FormSection label="Trushift Attendance Geofence & GPS">
-                <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-xl text-xs text-blue-800 dark:text-blue-300">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold">GPS Coordinates for Attendance Radius:</span>
-                    <button
-                      type="button"
-                      onClick={handleDetectGPS}
-                      disabled={detectingGps}
-                      className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 shadow-xs transition"
-                    >
-                      <MapPinIcon className="size-3.5" />
-                      {detectingGps ? "Detecting GPS..." : "📍 Detect My Location"}
-                    </button>
+                <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-xl text-xs text-blue-900 dark:text-blue-200 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold flex items-center gap-1.5 text-blue-900 dark:text-blue-100">
+                        <GlobeAmericasIcon className="size-4 text-blue-600 dark:text-blue-400" />
+                        Site Geofence & Location Coordinates:
+                      </span>
+                      <p className="text-[11px] text-blue-700 dark:text-blue-300 mt-0.5">
+                        Pick coordinates using Google Map or auto-detect GPS for Trushift Attendance verification.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMapPickerOpen(true)}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+                      >
+                        <MapIcon className="size-4" />
+                        Pick on Google Map
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleDetectGPS}
+                        disabled={detectingGps}
+                        className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs transition"
+                      >
+                        <MapPinIcon className="size-3.5" />
+                        {detectingGps ? "Detecting..." : "Detect GPS"}
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-1">
-                    When employees check in using the Trushift Attendance mobile app or portal, their device GPS is verified against this location within the set geofence radius.
-                  </p>
+
+                  {/* Visual Coordinate Status Indicator */}
+                  {formData.latitude && formData.longitude ? (
+                    <div className="p-2.5 rounded-lg bg-white/80 dark:bg-dark-800/80 border border-blue-200 dark:border-blue-800 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span className="font-mono text-slate-800 dark:text-dark-100 font-semibold">
+                          {parseFloat(formData.latitude).toFixed(7)}, {parseFloat(formData.longitude).toFixed(7)}
+                        </span>
+                        <span className="text-slate-400 text-[11px]">
+                          ({formData.geofenceRadius || 200}m radius)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setMapPickerOpen(true)}
+                        className="text-primary-600 dark:text-primary-400 hover:underline font-semibold text-[11px] flex items-center gap-1"
+                      >
+                        Adjust on Map <ArrowTopRightOnSquareIcon className="size-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
+                      ⚠️ No coordinates selected yet. Click &quot;Pick on Google Map&quot; to place your project site marker.
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -597,6 +676,19 @@ export default function SitesMaster() {
             </form>
           </FormModal>
         )}
+
+        {/* Google Map Location Picker Modal */}
+        <GoogleMapLocationPicker
+          isOpen={mapPickerOpen}
+          onClose={() => setMapPickerOpen(false)}
+          onSelect={handleLocationSelected}
+          initialLat={formData.latitude}
+          initialLng={formData.longitude}
+          initialRadius={Number(formData.geofenceRadius) || 200}
+          initialAddress={formData.address}
+          initialCity={formData.city}
+          title={formData.name ? `Pick Location: ${formData.name}` : "Pick Project Site Location & Geofence"}
+        />
       </div>
     </Page>
   );

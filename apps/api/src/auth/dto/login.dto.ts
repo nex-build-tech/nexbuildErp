@@ -21,13 +21,37 @@ export class LoginDto {
   @IsString()
   @IsOptional()
   totpCode?: string;
+
+  @ApiPropertyOptional({ example: '111111', description: '6-digit Mobile OTP code (Master: 111111)' })
+  @IsString()
+  @IsOptional()
+  otpCode?: string;
+}
+
+export class VerifyOtpDto {
+  @ApiProperty({ example: 1, description: 'User ID' })
+  @IsNumber()
+  @IsNotEmpty()
+  userId!: number;
+
+  @ApiProperty({ example: '111111', description: '6-digit Mobile OTP' })
+  @IsString()
+  @IsNotEmpty()
+  otp!: string;
+}
+
+export class ResendOtpDto {
+  @ApiProperty({ example: 1, description: 'User ID' })
+  @IsNumber()
+  @IsNotEmpty()
+  userId!: number;
 }
 
 export class RefreshTokenDto {
-  @ApiProperty({ description: 'Refresh token string' })
+  @ApiPropertyOptional({ description: 'Refresh token string' })
   @IsString()
-  @IsNotEmpty()
-  refreshToken!: string;
+  @IsOptional()
+  refreshToken?: string;
 }
 
 export class EnableTotpDto {

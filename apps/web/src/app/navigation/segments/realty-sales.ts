@@ -82,21 +82,5 @@ export const realtySales: NavigationTree = {
       transKey: "nav.realtySales.receipts",
       icon: "realtySales.receipts",
     },
-    {
-      id: "realtySales.channelPartners",
-      path: path(ROOT, "/channel-partners"),
-      type: "item",
-      title: "Channel Partners",
-      transKey: "nav.realtySales.channelPartners",
-      icon: "realtySales.channelPartners",
-    },
-    {
-      id: "realtySales.masters",
-      path: path(ROOT, "/masters"),
-      type: "item",
-      title: "Sales Masters",
-      transKey: "nav.realtySales.masters",
-      icon: "realtySales.masters",
-    },
   ],
 };

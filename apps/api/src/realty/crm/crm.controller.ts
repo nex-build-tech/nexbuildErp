@@ -65,8 +65,17 @@ export class CrmController {
   @Permissions('realty.lead.view')
   @ApiOperation({ summary: 'Get marketing campaigns' })
   @ApiQuery({ name: 'siteId', required: false, type: Number })
-  async getCampaigns(@Req() req: AuthenticatedRequest, @Query('siteId') siteId?: number) {
-    return this.crmService.getCampaigns(req.user.tenantId, siteId ? Number(siteId) : undefined);
+  @ApiQuery({ name: 'companyId', required: false, type: Number })
+  async getCampaigns(
+    @Req() req: AuthenticatedRequest,
+    @Query('siteId') siteId?: number,
+    @Query('companyId') companyId?: number
+  ) {
+    return this.crmService.getCampaigns(
+      req.user.tenantId,
+      siteId ? Number(siteId) : undefined,
+      companyId ? Number(companyId) : undefined
+    );
   }
 
   @Post('campaigns')
@@ -96,6 +105,7 @@ export class CrmController {
   @Permissions('realty.lead.view')
   @ApiOperation({ summary: 'List leads with filters and saved views' })
   @ApiQuery({ name: 'siteId', required: false, type: Number })
+  @ApiQuery({ name: 'companyId', required: false, type: Number })
   @ApiQuery({ name: 'stage', required: false, type: String })
   @ApiQuery({ name: 'temperature', required: false, type: String })
   @ApiQuery({ name: 'sourceId', required: false, type: Number })
@@ -106,6 +116,7 @@ export class CrmController {
   async getLeads(
     @Req() req: AuthenticatedRequest,
     @Query('siteId') siteId?: number,
+    @Query('companyId') companyId?: number,
     @Query('stage') stage?: string,
     @Query('temperature') temperature?: 'hot' | 'warm' | 'cold',
     @Query('sourceId') sourceId?: number,
@@ -116,6 +127,7 @@ export class CrmController {
   ) {
     const filters: LeadFilterDto = {
       siteId: siteId ? Number(siteId) : undefined,
+      companyId: companyId ? Number(companyId) : undefined,
       stage,
       temperature,
       sourceId: sourceId ? Number(sourceId) : undefined,
@@ -197,8 +209,17 @@ export class CrmController {
   @Permissions('realty.sitevisit.manage')
   @ApiOperation({ summary: 'Get site visits board' })
   @ApiQuery({ name: 'siteId', required: false, type: Number })
-  async getSiteVisits(@Req() req: AuthenticatedRequest, @Query('siteId') siteId?: number) {
-    return this.crmService.getSiteVisits(req.user.tenantId, siteId ? Number(siteId) : undefined);
+  @ApiQuery({ name: 'companyId', required: false, type: Number })
+  async getSiteVisits(
+    @Req() req: AuthenticatedRequest,
+    @Query('siteId') siteId?: number,
+    @Query('companyId') companyId?: number
+  ) {
+    return this.crmService.getSiteVisits(
+      req.user.tenantId,
+      siteId ? Number(siteId) : undefined,
+      companyId ? Number(companyId) : undefined
+    );
   }
 
   @Patch('site-visits/:id/status')
@@ -221,11 +242,15 @@ export class CrmController {
   @Get('followups')
   @Permissions('realty.lead.view')
   @ApiOperation({ summary: 'Get scheduled follow-ups' })
+  @ApiQuery({ name: 'siteId', required: false, type: Number })
+  @ApiQuery({ name: 'companyId', required: false, type: Number })
   async getFollowups(
     @Req() req: AuthenticatedRequest,
     @Query('filter') filter?: string,
     @Query('leadId') leadId?: string,
-    @Query('all') all?: string
+    @Query('all') all?: string,
+    @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string
   ) {
     const isGlobal =
       all === 'true' ||
@@ -235,13 +260,26 @@ export class CrmController {
       req.user.tenantId,
       isGlobal ? undefined : req.user.userId,
       filter,
-      leadId ? Number(leadId) : undefined
+      leadId ? Number(leadId) : undefined,
+      siteId ? Number(siteId) : undefined,
+      companyId ? Number(companyId) : undefined
     );
+  }
+
+  @Patch('followups/:id/done')
+  @Permissions('realty.lead.edit')
+  @ApiOperation({ summary: 'Mark follow-up done with outcome' })
+  async markFollowupDone(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { outcome: string }
+  ) {
+    return this.crmService.completeFollowup(req.user.tenantId, id, req.user.userId, body.outcome);
   }
 
   @Patch('followups/:id/complete')
   @Permissions('realty.lead.edit')
-  @ApiOperation({ summary: 'Mark follow-up done with outcome' })
+  @ApiOperation({ summary: 'Mark follow-up complete with outcome' })
   async completeFollowup(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
@@ -271,7 +309,16 @@ export class CrmController {
   @Permissions('realty.lead.view')
   @ApiOperation({ summary: 'Get sales pipeline KPIs and metrics' })
   @ApiQuery({ name: 'siteId', required: false, type: Number })
-  async getSalesDashboard(@Req() req: AuthenticatedRequest, @Query('siteId') siteId?: number) {
-    return this.crmService.getSalesDashboard(req.user.tenantId, siteId ? Number(siteId) : undefined);
+  @ApiQuery({ name: 'companyId', required: false, type: Number })
+  async getSalesDashboard(
+    @Req() req: AuthenticatedRequest,
+    @Query('siteId') siteId?: number,
+    @Query('companyId') companyId?: number
+  ) {
+    return this.crmService.getSalesDashboard(
+      req.user.tenantId,
+      siteId ? Number(siteId) : undefined,
+      companyId ? Number(companyId) : undefined
+    );
   }
 }

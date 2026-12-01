@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import {
   CurrencyRupeeIcon,
   PlusIcon,
@@ -120,6 +121,8 @@ export default function ChargeHeadsPriceListPage() {
     }
   };
 
+  const chargeHeadsPagination = usePagination(chargeHeads, 20);
+
   return (
     <Page title="Charge Heads & Price List">
       <div className="space-y-6 pb-12">
@@ -130,9 +133,6 @@ export default function ChargeHeadsPriceListPage() {
               <CurrencyRupeeIcon className="size-7 text-primary-600" />
               Charge Heads &amp; Price List
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Configure standard extra charge heads, statutory GST rates, base rates, and floor rise calculation tables.
-            </p>
           </div>
 
           <Button color="primary" onClick={handleOpenCreate}>
@@ -218,7 +218,7 @@ export default function ChargeHeadsPriceListPage() {
                     </td>
                   </tr>
                 ) : (
-                  chargeHeads.map((ch, idx) => (
+                  chargeHeadsPagination.pagedItems.map((ch, idx) => (
                   <tr key={ch.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
                     <td className="py-2.5 px-3 font-mono text-slate-400">{ch.sequence || idx + 1}</td>
                     <td className="py-2.5 px-3 font-mono font-bold text-primary-600">{ch.code}</td>
@@ -266,6 +266,7 @@ export default function ChargeHeadsPriceListPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={chargeHeadsPagination} />
         </Card>
 
         {/* Create / Edit Modal */}

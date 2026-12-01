@@ -4,7 +4,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { eq, and, desc, asc, inArray, sql, gte } from 'drizzle-orm';
+import { eq, ne, and, desc, asc, inArray, sql, gte, isNull } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '../../database/schema';
 import { randomUUID } from 'crypto';
@@ -112,9 +112,44 @@ export class ChannelPartnersService {
 
   async getChannelPartners(
     tenantId: number,
-    filter?: { status?: string | undefined; tier?: string | undefined; search?: string | undefined },
+    filter?: {
+      status?: string | undefined;
+      tier?: string | undefined;
+      search?: string | undefined;
+      siteId?: number | undefined;
+      companyId?: number | undefined;
+    },
   ) {
+    let allowedSiteIds: number[] | null = null;
+    if (filter?.siteId) {
+      allowedSiteIds = [filter.siteId];
+    } else if (filter?.companyId) {
+      const rows = await this.db.db
+        .select({ id: schema.sites.id })
+        .from(schema.sites)
+        .where(
+          and(
+            eq(schema.sites.tenantId, tenantId),
+            eq(schema.sites.companyId, filter.companyId),
+            isNull(schema.sites.deletedAt),
+            ne(schema.sites.status, 'inactive')
+          )
+        );
+      allowedSiteIds = rows.map((r) => r.id);
+      if (allowedSiteIds.length === 0) return [];
+    }
+
     const conditions = [eq(schema.reChannelPartners.tenantId, tenantId)];
+
+    if (allowedSiteIds !== null) {
+      const cpAccess = await this.db.db
+        .select({ cpId: schema.reCpProjectAccess.cpId })
+        .from(schema.reCpProjectAccess)
+        .where(inArray(schema.reCpProjectAccess.siteId, allowedSiteIds));
+      const cpIds = Array.from(new Set(cpAccess.map((c) => c.cpId)));
+      if (cpIds.length === 0) return [];
+      conditions.push(inArray(schema.reChannelPartners.id, cpIds));
+    }
 
     if (filter?.status) {
       conditions.push(eq(schema.reChannelPartners.status, filter.status as any));

@@ -176,12 +176,14 @@ export class RealtyInventoryController {
   async listCostSheets(
     @CurrentTenant() tenant: TenantContext,
     @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string,
     @Query('status') status?: string,
     @Query('leadId') leadId?: string,
     @Query('unitId') unitId?: string
   ) {
     return this.inventoryService.listCostSheets(tenant.id, {
       siteId: siteId ? Number(siteId) : undefined,
+      companyId: companyId ? Number(companyId) : undefined,
       status: status || undefined,
       leadId: leadId ? Number(leadId) : undefined,
       unitId: unitId ? Number(unitId) : undefined,

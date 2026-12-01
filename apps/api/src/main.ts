@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import express from 'express';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
@@ -21,6 +22,10 @@ async function bootstrap(): Promise<void> {
 
   // ── Pino logger ────────────────────────────────────────────────────────
   app.useLogger(app.get(Logger));
+
+  // ── Body size limit (base64 images in company/project media payloads) ──
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ limit: '15mb', extended: true }));
 
   // ── Security middleware ────────────────────────────────────────────────
   app.use(helmet());

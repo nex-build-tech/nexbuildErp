@@ -22,11 +22,13 @@ export class RealtyDashboardController {
   @ApiOperation({ summary: 'Get reconciled Post-Sales executive dashboard metrics' })
   async getPostSalesDashboard(
     @CurrentTenant() tenant: TenantContext,
-    @Query('siteId') siteId?: string
+    @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string
   ) {
     return this.dashboardService.getPostSalesDashboard(
       tenant.id,
-      siteId ? Number(siteId) : undefined
+      siteId ? Number(siteId) : undefined,
+      companyId ? Number(companyId) : undefined
     );
   }
 }

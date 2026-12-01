@@ -12,6 +12,18 @@ import {
   XMarkIcon,
   ExclamationCircleIcon,
 } from "@heroicons/react/24/outline";
+import {
+  useCompanySite,
+  CompanySiteSelector,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import {
+  printHtmlDocument,
+  generateDemandPrintHtml,
+  getActiveCompanyLogo,
+  getActiveCompanyName,
+  KINGS_EMBLEM_SVG,
+} from "../_shared/realtyPrintUtils";
 
 interface PayStage {
   id: number;
@@ -82,12 +94,31 @@ export default function RealtyDemandsPage() {
   // Notification / message
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // Company and Site Filter Hook
+  const {
+    companies,
+    sites,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    currentCompany,
+    currentSite,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
+
   const fetchData = async () => {
     try {
       setLoading(true);
+      const params: any = {};
+      if (selectedSiteId) {
+        params.siteId = selectedSiteId;
+      } else if (selectedCompanyId !== "all") {
+        params.companyId = selectedCompanyId;
+      }
       const [stagesRes, demandsRes] = await Promise.all([
-        axios.get("/realty/setup/pay-stages"),
-        axios.get("/realty/post-sales/demands"),
+        axios.get("/realty/setup/pay-stages", { params: selectedSiteId ? { siteId: selectedSiteId } : params }),
+        axios.get("/realty/post-sales/demands", { params }),
       ]);
       const sRaw = stagesRes.data?.data !== undefined ? stagesRes.data.data : stagesRes.data;
       const dRaw = demandsRes.data?.data !== undefined ? demandsRes.data.data : demandsRes.data;
@@ -103,7 +134,7 @@ export default function RealtyDemandsPage() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [selectedSiteId, selectedCompanyId]);
 
   const openCompleteModal = (stage: PayStage) => {
     setCompletingStage(stage);
@@ -116,7 +147,7 @@ export default function RealtyDemandsPage() {
     try {
       setSavingStage(true);
       await axios.post(`/realty/post-sales/stages/${completingStage.id}/complete`, {
-        siteId: 1,
+        siteId: selectedSiteId || 1,
         completionDate,
         certificateNo: certificateNo || undefined,
       });
@@ -138,8 +169,9 @@ export default function RealtyDemandsPage() {
       setSelectedStage(stage);
       setLoadingEligible(true);
       setShowEligibleModal(true);
+      const sId = selectedSiteId || 1;
       const res = await axios.get(
-        `/realty/post-sales/stages/${stage.id}/eligible-bookings?siteId=1`
+        `/realty/post-sales/stages/${stage.id}/eligible-bookings?siteId=${sId}`
       );
       const raw = res.data?.data !== undefined ? res.data.data : res.data;
       const list: EligibleBooking[] = Array.isArray(raw) ? raw : [];
@@ -160,8 +192,9 @@ export default function RealtyDemandsPage() {
     if (!selectedStage || selectedBookingIds.length === 0) return;
     try {
       setGenerating(true);
+      const sId = selectedSiteId || 1;
       const res = await axios.post("/realty/post-sales/demands/bulk-generate", {
-        siteId: 1,
+        siteId: sId,
         stageId: selectedStage.id,
         dueDate,
         bookingIds: selectedBookingIds,
@@ -201,21 +234,36 @@ export default function RealtyDemandsPage() {
     return `₹${n.toLocaleString("en-IN")}`;
   };
 
+  const demandsPagination = usePagination(demands, 10);
+
   return (
     <Page title="Construction Stages & Demands Run">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Realty Sales Suite</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Construction Stages &amp; Demands</span>
+            </div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <DocumentTextIcon className="size-7 text-primary-600" />
               Construction Stages &amp; Demands Run
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Manage civil milestone completions, calculate payment stage eligibility, and bulk-generate demand letters.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={true}
+            />
+
             <Button
               variant="outlined"
               onClick={fetchData}
@@ -364,7 +412,7 @@ export default function RealtyDemandsPage() {
                     </td>
                   </tr>
                 ) : (
-                  demands.map((demand) => {
+                  demandsPagination.paginatedItems.map((demand) => {
                     const bal = Math.max(0, Number(demand.totalAmount) - Number(demand.paidAmount));
                     return (
                       <tr key={demand.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -433,6 +481,13 @@ export default function RealtyDemandsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={demandsPagination.currentPage}
+            pageSize={demandsPagination.pageSize}
+            totalItems={demandsPagination.totalItems}
+            onPageChange={demandsPagination.setCurrentPage}
+            onPageSizeChange={demandsPagination.setPageSize}
+          />
         </Card>
 
         {/* MODAL 1: Mark Stage Complete */}
@@ -633,18 +688,41 @@ export default function RealtyDemandsPage() {
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
               <div className="flex justify-between items-start border-b pb-4 mb-4">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight text-blue-900">
-                    KINGS BUILDERS &amp; DEVELOPERS
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Kings Heights Tower A &amp; B, Kothrud, Pune - 411038 | MahaRERA: P52100012345
-                  </p>
+                <div className="flex items-center gap-3">
+                  {getActiveCompanyLogo() ? (
+                    <img
+                      src={getActiveCompanyLogo()!}
+                      alt={getActiveCompanyName()}
+                      className="max-h-11 max-w-[150px] object-contain shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className="shrink-0"
+                      dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
+                    />
+                  )}
+                  <div>
+                    <h2 className="text-lg font-extrabold tracking-tight text-slate-900 uppercase">
+                      {getActiveCompanyName()}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Kings Heights Tower A &amp; B, Kothrud, Pune - 411038 | MahaRERA: P52100012345
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="outlined" onClick={() => window.print()} className="text-xs py-1.5 px-3 flex items-center gap-1">
+                  <Button
+                    variant="outlined"
+                    onClick={() =>
+                      printHtmlDocument(
+                        `Demand-${viewingDemand.demandNo}`,
+                        generateDemandPrintHtml({ demand: viewingDemand })
+                      )
+                    }
+                    className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-50 text-primary-700 border-primary-300 font-semibold"
+                  >
                     <PrinterIcon className="size-4" />
-                    Print
+                    Print Notice (Clean A4)
                   </Button>
                   <button onClick={() => setViewingDemand(null)} className="text-slate-400 hover:text-slate-600">
                     <XMarkIcon className="size-5" />

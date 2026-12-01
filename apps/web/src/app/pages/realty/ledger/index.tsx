@@ -1,7 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import {
+  printHtmlDocument,
+  generateSoaPrintHtml,
+  getActiveCompanyLogo,
+  getActiveCompanyName,
+  KINGS_EMBLEM_SVG,
+} from "../_shared/realtyPrintUtils";
 import {
   DocumentCheckIcon,
   PrinterIcon,
@@ -57,6 +66,7 @@ interface LedgerResponse {
 }
 
 export default function RealtyCustomerLedgerPage() {
+  const siteFilter = useCompanySite();
   const [bookingOptions, setBookingOptions] = useState<BookingOption[]>([]);
   const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
   const [ledgerData, setLedgerData] = useState<LedgerResponse | null>(null);
@@ -81,7 +91,13 @@ export default function RealtyCustomerLedgerPage() {
   useEffect(() => {
     const fetchBookings = async () => {
       try {
-        const res = await axios.get("/realty/post-sales/bookings");
+        const params: any = {};
+        if (siteFilter.selectedSiteId) {
+          params.siteId = siteFilter.selectedSiteId;
+        } else if (siteFilter.selectedCompanyId !== "all") {
+          params.companyId = siteFilter.selectedCompanyId;
+        }
+        const res = await axios.get("/realty/post-sales/bookings", { params });
         const raw = res.data?.data !== undefined ? res.data.data : res.data;
         const rawList = Array.isArray(raw) ? raw : [];
         const list = rawList.map((b: any) => ({
@@ -96,6 +112,9 @@ export default function RealtyCustomerLedgerPage() {
         setBookingOptions(list);
         if (list.length > 0) {
           setSelectedBookingId(list[0].id);
+        } else {
+          setSelectedBookingId(null);
+          setLedgerData(null);
         }
       } catch (err: any) {
         console.error("Failed to load bookings for ledger:", err);
@@ -103,7 +122,7 @@ export default function RealtyCustomerLedgerPage() {
       }
     };
     fetchBookings();
-  }, []);
+  }, [siteFilter.selectedSiteId, siteFilter.selectedCompanyId]);
 
   // Load ledger for selected booking
   const fetchLedger = async (bId: number) => {
@@ -169,21 +188,30 @@ export default function RealtyCustomerLedgerPage() {
     return `₹${n.toLocaleString("en-IN")}`;
   };
 
+  const ledgerEntries = useMemo(() => ledgerData?.entries || [], [ledgerData]);
+  const ledgerPagination = usePagination(ledgerEntries, 20);
+
   return (
     <Page title="Customer Ledger & Statement of Account (SOA)">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <DocumentCheckIcon className="size-7 text-primary-600" />
               Customer Ledger &amp; Statement of Account (SOA)
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Real-time running balances, debit/credit audit trail, interest accrual calculations, and printable statements.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CompanySiteSelector
+              companies={siteFilter.companies}
+              filteredSites={siteFilter.filteredSites}
+              selectedCompanyId={siteFilter.selectedCompanyId}
+              selectedSiteId={siteFilter.selectedSiteId}
+              onCompanyChange={siteFilter.setSelectedCompanyId}
+              onSiteChange={siteFilter.setSelectedSiteId}
+              loading={siteFilter.loading}
+            />
             <Button
               variant="outlined"
               onClick={handleAccrueNightly}
@@ -344,7 +372,7 @@ export default function RealtyCustomerLedgerPage() {
                     </td>
                   </tr>
                 ) : (
-                  ledgerData.entries.map((entry) => (
+                  ledgerPagination.pagedItems.map((entry) => (
                     <tr key={entry.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="px-4 py-3 font-sans">
                         {new Date(entry.entryDate).toLocaleDateString("en-IN")}
@@ -386,6 +414,7 @@ export default function RealtyCustomerLedgerPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={ledgerPagination} />
         </Card>
 
         {/* MODAL: Interest Waiver */}
@@ -445,18 +474,41 @@ export default function RealtyCustomerLedgerPage() {
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
               <div className="flex justify-between items-start border-b pb-4 mb-4">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight text-blue-900">
-                    KINGS BUILDERS &amp; DEVELOPERS
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Kings Heights Tower A &amp; B, Pune | MahaRERA: P52100012345
-                  </p>
+                <div className="flex items-center gap-3">
+                  {getActiveCompanyLogo() ? (
+                    <img
+                      src={getActiveCompanyLogo()!}
+                      alt={getActiveCompanyName()}
+                      className="max-h-11 max-w-[150px] object-contain shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className="shrink-0"
+                      dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
+                    />
+                  )}
+                  <div>
+                    <h2 className="text-lg font-extrabold tracking-tight text-slate-900 uppercase">
+                      {getActiveCompanyName()}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Kings Heights Tower A &amp; B, Pune | MahaRERA: P52100012345
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="outlined" onClick={() => window.print()} className="text-xs py-1.5 px-3 flex items-center gap-1">
+                  <Button
+                    variant="outlined"
+                    onClick={() =>
+                      printHtmlDocument(
+                        `SOA-${ledgerData.booking.bookingNo}`,
+                        generateSoaPrintHtml({ ledgerData })
+                      )
+                    }
+                    className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-50 text-primary-700 border-primary-300 font-semibold"
+                  >
                     <PrinterIcon className="size-4" />
-                    Print SOA
+                    Print SOA (Clean A4)
                   </Button>
                   <button onClick={() => setShowPrintModal(false)} className="text-slate-400 hover:text-slate-600">
                     <XMarkIcon className="size-5" />

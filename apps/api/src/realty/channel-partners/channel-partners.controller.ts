@@ -49,11 +49,21 @@ export class ChannelPartnersController {
     @Query('status') status?: string,
     @Query('tier') tier?: string,
     @Query('search') search?: string,
+    @Query('siteId') siteId?: string,
+    @Query('companyId') companyId?: string,
   ) {
-    const filter: { status?: string | undefined; tier?: string | undefined; search?: string | undefined } = {};
+    const filter: {
+      status?: string | undefined;
+      tier?: string | undefined;
+      search?: string | undefined;
+      siteId?: number | undefined;
+      companyId?: number | undefined;
+    } = {};
     if (status) filter.status = status;
     if (tier) filter.tier = tier;
     if (search) filter.search = search;
+    if (siteId) filter.siteId = Number(siteId);
+    if (companyId) filter.companyId = Number(companyId);
 
     return this.cpService.getChannelPartners(req.user.tenantId, filter);
   }

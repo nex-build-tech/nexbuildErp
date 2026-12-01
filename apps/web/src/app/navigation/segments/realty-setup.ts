@@ -27,12 +27,12 @@ export const realtySetup: NavigationTree = {
       icon: "masters.sites",
     },
     {
-      id: "realtySetup.roles",
-      path: "/masters/roles",
+      id: "realtySetup.users",
+      path: "/masters/users",
       type: "item",
-      title: "Roles & Security Master",
-      transKey: "nav.realtySetup.roles",
-      icon: "settings",
+      title: "Users & Login Access",
+      transKey: "nav.realtySetup.users",
+      icon: "realtySetup.users",
     },
     {
       id: "realtySetup.project",
@@ -66,21 +66,6 @@ export const realtySetup: NavigationTree = {
       transKey: "nav.realtySetup.letters",
       icon: "realtySetup.letters",
     },
-    {
-      id: "realtySetup.routing",
-      path: path(ROOT, "/routing"),
-      type: "item",
-      title: "Routing Rules",
-      transKey: "nav.realtySetup.routing",
-      icon: "realtySetup.routing",
-    },
-    {
-      id: "realtySetup.masters",
-      path: path(ROOT, "/masters"),
-      type: "item",
-      title: "Sales Dropdown Masters",
-      transKey: "nav.realtySetup.masters",
-      icon: "realtySetup.masters",
-    },
+    // Lead Routing & SLA Escalation hidden for now as per instructions
   ],
 };

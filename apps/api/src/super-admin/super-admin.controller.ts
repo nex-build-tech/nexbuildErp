@@ -56,6 +56,15 @@ export class SuperAdminController {
     return this.superAdminService.updateTenantStatus(id, status);
   }
 
+  @Patch('tenants/:id/plan')
+  @ApiOperation({ summary: 'Update tenant tier/plan and maximum user seat limit' })
+  async updateTenantPlan(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { plan?: string; maxUsers?: number },
+  ) {
+    return this.superAdminService.updateTenantPlan(id, body);
+  }
+
   @Post('tenants/:id/impersonate')
   @ApiOperation({ summary: 'Switch context and generate impersonation token for tenant' })
   async impersonateTenant(@Param('id', ParseIntPipe) id: number) {

@@ -3,6 +3,7 @@ import { useNavigate, Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button } from "@/components/ui";
+import { CompanySiteSelector, useCompanySite } from "../../_shared/CompanySiteFilter";
 import {
   ArrowLeftIcon,
   CheckCircleIcon,
@@ -20,9 +21,10 @@ interface BookingOption {
 
 export default function RealtyNewReceiptPage() {
   const navigate = useNavigate();
+  const siteFilter = useCompanySite();
   const [bookingOptions, setBookingOptions] = useState<BookingOption[]>([]);
   const [selectedBookingId, setSelectedBookingId] = useState<number | "">("");
-  const [receiptAmount, setReceiptAmount] = useState<string>("");
+  const [receiptAmount, setReceiptAmount] = useState<string>("" );
   const [receiptDate, setReceiptDate] = useState<string>(
     new Date().toISOString().split("T")[0]
   );
@@ -38,7 +40,10 @@ export default function RealtyNewReceiptPage() {
   useEffect(() => {
     const fetchBookings = async () => {
       try {
-        const res = await axios.get("/realty/post-sales/bookings");
+        const url = siteFilter.selectedSiteId
+          ? `/realty/post-sales/bookings?siteId=${siteFilter.selectedSiteId}`
+          : "/realty/post-sales/bookings";
+        const res = await axios.get(url);
         const raw = res.data?.data !== undefined ? res.data.data : res.data;
         const rawList = Array.isArray(raw) ? raw : [];
         const list = rawList.map((b: any) => ({
@@ -51,12 +56,13 @@ export default function RealtyNewReceiptPage() {
           agreementValue: Number(b.agreementValue) || 0,
         }));
         setBookingOptions(list);
+        setSelectedBookingId("");
       } catch (err) {
         console.error("Failed to load bookings:", err);
       }
     };
     fetchBookings();
-  }, []);
+  }, [siteFilter.selectedSiteId]);
 
   const handleBookingSelect = (bId: number) => {
     setSelectedBookingId(bId);
@@ -114,22 +120,30 @@ export default function RealtyNewReceiptPage() {
     <Page title="Create New Receipt">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <BanknotesIcon className="size-7 text-primary-600" />
               Create New Receipt
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Record a customer payment with automatic Section 194-IA TDS calculation and FIFO demand settlement.
-            </p>
           </div>
-          <Link to="/realty/receipts">
-            <Button variant="outlined" className="text-xs py-2 px-3 flex items-center gap-1.5">
-              <ArrowLeftIcon className="size-4" />
-              Back to Receipts
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <CompanySiteSelector
+              companies={siteFilter.companies}
+              filteredSites={siteFilter.filteredSites}
+              selectedCompanyId={siteFilter.selectedCompanyId}
+              selectedSiteId={siteFilter.selectedSiteId}
+              onCompanyChange={siteFilter.setSelectedCompanyId}
+              onSiteChange={siteFilter.setSelectedSiteId}
+              loading={siteFilter.loading}
+            />
+            <Link to="/realty/receipts">
+              <Button variant="outlined" className="text-xs py-2 px-3 flex items-center gap-1.5">
+                <ArrowLeftIcon className="size-4" />
+                Back to Receipts
+              </Button>
+            </Link>
+          </div>
         </div>
 
         {toast && (

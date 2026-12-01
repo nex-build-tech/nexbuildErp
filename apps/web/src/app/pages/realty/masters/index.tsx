@@ -11,6 +11,7 @@ import {
   AdjustmentsHorizontalIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, FormInput, FormSelect, FormTextarea } from "../_shared/FormModal";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
 
 interface SalesMasterItem {
   id: number;
@@ -43,14 +44,22 @@ const BADGE_COLORS = [
   { label: "Primary (Blue)", value: "primary" },
   { label: "Success (Green)", value: "success" },
   { label: "Warning (Yellow/Orange)", value: "warning" },
-  { label: "Danger (Red)", value: "danger" },
+  { label: "Danger (Red)", value: "error" },
   { label: "Info (Sky)", value: "info" },
-  { label: "Purple", value: "purple" },
-  { label: "Amber", value: "amber" },
-  { label: "Emerald", value: "emerald" },
-  { label: "Indigo", value: "indigo" },
-  { label: "Gray", value: "gray" },
+  { label: "Purple (Secondary)", value: "secondary" },
+  { label: "Neutral / Gray", value: "neutral" },
 ];
+
+const resolveBadgeColor = (color: string): any => {
+  const c = (color || "").toLowerCase().trim();
+  if (c === "gray" || c === "slate") return "neutral";
+  if (c === "danger") return "error";
+  if (c === "emerald") return "success";
+  if (c === "amber") return "warning";
+  if (c === "indigo") return "primary";
+  if (c === "purple") return "secondary";
+  return c || "primary";
+};
 
 export default function SalesMastersPage() {
   const [items, setItems] = useState<SalesMasterItem[]>([]);
@@ -193,6 +202,8 @@ export default function SalesMastersPage() {
     return CATEGORIES.find((c) => c.id === catId) || { label: catId, icon: "📁", desc: "" };
   };
 
+  const mastersPagination = usePagination(filteredItems, 20);
+
   return (
     <Page title="Sales Dropdown Masters">
       <div className="space-y-6 pb-12">
@@ -203,9 +214,6 @@ export default function SalesMastersPage() {
               <AdjustmentsHorizontalIcon className="size-7 text-primary-600" />
               Sales Dropdown Masters
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              Sales Head Configuration Workspace: Define, order, and customize all dropdown choices across Leads, Pipeline Stages, Activities, and Bookings.
-            </p>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -333,7 +341,7 @@ export default function SalesMastersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
-                  {filteredItems.map((item) => {
+                  {mastersPagination.pagedItems.map((item) => {
                     const catInfo = getCategoryInfo(item.category);
                     return (
                       <tr
@@ -372,7 +380,7 @@ export default function SalesMastersPage() {
                           )}
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <Badge variant="soft" color={(item.color as any) || "primary"} className="capitalize">
+                          <Badge variant="soft" color={resolveBadgeColor(item.color)} className="capitalize">
                             {item.color}
                           </Badge>
                         </td>
@@ -427,6 +435,7 @@ export default function SalesMastersPage() {
               </table>
             </div>
           )}
+          <TablePagination pagination={mastersPagination} />
         </Card>
 
         {/* MODAL: ADD / EDIT SALES MASTER OPTION */}

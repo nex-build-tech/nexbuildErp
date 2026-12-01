@@ -58,13 +58,15 @@ const BadgeInner = forwardRef(
     } = props as BadgeProps<E>;
     const Component = component || "div";
 
+    const isNeutral = color === "neutral" || (color as string) === "gray" || (color as string) === "slate";
+
     return (
       <Component
         className={clsx(
           "badge-base",
           !unstyled && [
             "badge",
-            color === "neutral"
+            isNeutral
               ? [
                 neutralVariants[variant],
                 isGlow &&

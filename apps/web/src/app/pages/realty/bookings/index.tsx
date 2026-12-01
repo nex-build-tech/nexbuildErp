@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
@@ -23,6 +23,18 @@ import {
   XMarkIcon,
   ChatBubbleBottomCenterTextIcon,
 } from "@heroicons/react/24/outline";
+import {
+  REALTY_STORAGE_SITE_KEY,
+  REALTY_STORAGE_COMPANY_KEY,
+  REALTY_COMPANY_CHANGE_EVENT,
+  SiteOption,
+} from "../_shared/CompanySiteFilter";
+import { TablePagination, usePagination } from "../_shared/TablePagination";
+import { printHtmlDocument, generateBookingDossierHtml } from "./detail/printUtils";
+import dayjs from "dayjs";
+import relativeTime from "dayjs/plugin/relativeTime";
+
+dayjs.extend(relativeTime);
 
 interface BookingListItem {
   id: number;
@@ -83,10 +95,75 @@ export default function RealtyBookingsPage() {
   const [bookingFormDetail, setBookingFormDetail] = useState<any>(null);
   const [loadingFormDetail, setLoadingFormDetail] = useState(false);
 
+  // Pure Project Selection for Bookings (Filtered by Company)
+  const [selectedSiteId, setSelectedSiteId] = useState<number | "all">("all");
+  const allSitesRef = useRef<SiteOption[]>([]);
+  const [filteredSites, setFilteredSites] = useState<SiteOption[]>([]);
+  const sites = filteredSites;
+  const [loadingSites, setLoadingSites] = useState(true);
+
+  const updateSitesForCompany = (compVal: number | "all", siteList: SiteOption[]) => {
+    let list = siteList.filter((s) => s.status !== "inactive" && !s.deletedAt);
+    if (compVal !== "all") {
+      list = list.filter((s) => s.companyId === Number(compVal));
+    }
+    setFilteredSites(list);
+
+    if (list.length === 1) {
+      setSelectedSiteId(list[0].id);
+      localStorage.setItem(REALTY_STORAGE_SITE_KEY, String(list[0].id));
+    } else {
+      const savedSite = localStorage.getItem(REALTY_STORAGE_SITE_KEY);
+      if (savedSite && list.some((s) => s.id === Number(savedSite))) {
+        setSelectedSiteId(Number(savedSite));
+      } else {
+        setSelectedSiteId("all");
+      }
+    }
+  };
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchSites = async () => {
+      try {
+        setLoadingSites(true);
+        const res = await axios.get("/masters/sites");
+        if (!isMounted) return;
+        const list: SiteOption[] = res.data?.data || res.data || [];
+        const validList = Array.isArray(list) ? list.filter((s: any) => s.status !== "inactive" && !s.deletedAt) : [];
+        allSitesRef.current = validList;
+
+        const savedComp = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
+        const currentComp = savedComp && savedComp !== "all" ? Number(savedComp) : "all";
+        updateSitesForCompany(currentComp, validList);
+      } catch (err) {
+        console.error("Failed to load projects", err);
+      } finally {
+        if (isMounted) setLoadingSites(false);
+      }
+    };
+    fetchSites();
+
+    const handleCompanyChange = () => {
+      const savedComp = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
+      const currentComp = savedComp && savedComp !== "all" ? Number(savedComp) : "all";
+      updateSitesForCompany(currentComp, allSitesRef.current);
+    };
+
+    window.addEventListener(REALTY_COMPANY_CHANGE_EVENT, handleCompanyChange);
+    return () => {
+      isMounted = false;
+      window.removeEventListener(REALTY_COMPANY_CHANGE_EVENT, handleCompanyChange);
+    };
+  }, []);
+
   const fetchBookings = async () => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
+      if (selectedSiteId && selectedSiteId !== "all") {
+        params.append("siteId", String(selectedSiteId));
+      }
       if (statusFilter && statusFilter !== "all") {
         params.append("status", statusFilter);
       }
@@ -105,7 +182,7 @@ export default function RealtyBookingsPage() {
 
   useEffect(() => {
     fetchBookings();
-  }, [statusFilter]);
+  }, [statusFilter, selectedSiteId]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,7 +391,8 @@ export default function RealtyBookingsPage() {
                   year: "numeric",
                   hour: "2-digit",
                   minute: "2-digit",
-                })}
+                })}{" "}
+                ({dayjs(b.approvalActedAt).fromNow()})
               </span>
             )}
             {/* Tooltip Caret */}
@@ -325,21 +403,56 @@ export default function RealtyBookingsPage() {
     );
   };
 
+  const bookingsPagination = usePagination(bookings, 10);
+
   return (
-    <Page title="Bookings & Customer 360">
+    <Page title="Bookings & Allotments">
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100 dark:border-dark-750">
           <div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 dark:text-dark-400 mb-1">
+              <span>Post-Sales &amp; CRM</span>
+              <span>/</span>
+              <span className="text-slate-600 dark:text-dark-200">Bookings &amp; Allotments</span>
+            </div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
               <DocumentCheckIcon className="size-7 text-primary-600" />
-              Bookings &amp; Customer 360
+              Bookings &amp; Allotments
             </h1>
-            <p className="text-sm text-slate-500 dark:text-dark-400 mt-1">
-              End-to-end booking life-cycle, statutory encrypted Aadhaar compliance, milestone payment schedules &amp; approval workflows.
-            </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Pure Project Selector for Bookings */}
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-800 shadow-2xs">
+              <BuildingOffice2Icon className="size-4 text-primary-600 dark:text-primary-400 shrink-0" />
+              <span className="text-[10px] font-bold text-slate-400 dark:text-dark-400 uppercase tracking-wider shrink-0 select-none">
+                Project:
+              </span>
+              <select
+                value={selectedSiteId}
+                onChange={(e) => {
+                  const val = e.target.value === "all" ? "all" : Number(e.target.value);
+                  setSelectedSiteId(val);
+                  if (val !== "all") {
+                    localStorage.setItem(REALTY_STORAGE_SITE_KEY, String(val));
+                  }
+                }}
+                disabled={loadingSites}
+                className="bg-transparent border-none p-0 pr-3 text-xs font-semibold text-slate-800 dark:text-dark-100 focus:outline-hidden focus:ring-0 cursor-pointer max-w-[160px] sm:max-w-[220px] truncate"
+                title="Filter by Project"
+              >
+                {sites.length > 1 && (
+                  <option value="all">All Projects ({sites.length})</option>
+                )}
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+                {sites.length === 0 && <option value="all">No Projects Found</option>}
+              </select>
+            </div>
+
             <Button
               variant="outlined"
               onClick={handleExportCSV}
@@ -358,7 +471,7 @@ export default function RealtyBookingsPage() {
             </Button>
             <Button
               color="primary"
-              onClick={() => navigate("/realty/bookings/new")}
+              onClick={() => navigate(`/realty/bookings/new${selectedSiteId !== "all" ? `?siteId=${selectedSiteId}` : ""}`)}
               className="text-xs py-2 px-4 flex items-center gap-1.5 shadow-sm"
             >
               <PlusIcon className="size-4" />
@@ -496,7 +609,7 @@ export default function RealtyBookingsPage() {
                     </td>
                   </tr>
                 ) : (
-                  bookings.map((b) => (
+                  bookingsPagination.paginatedItems.map((b) => (
                     <tr key={b.id} className="hover:bg-slate-50/80 dark:hover:bg-dark-750 transition-colors">
                       <td className="py-3 px-4 font-mono font-medium text-primary-600 dark:text-primary-400">
                         <Link to={`/realty/bookings/${b.id}`} className="hover:underline flex items-center gap-1.5">
@@ -522,8 +635,21 @@ export default function RealtyBookingsPage() {
                       <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 dark:text-dark-100">
                         ₹{parseFloat(b.agreementValue || "0").toLocaleString("en-IN")}
                       </td>
-                      <td className="py-3 px-3 text-center text-slate-500 whitespace-nowrap">
-                        {b.bookingDate ? new Date(b.bookingDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <div className="text-xs font-medium text-slate-800 dark:text-dark-100">
+                          {b.bookingDate
+                            ? new Date(b.bookingDate).toLocaleDateString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })
+                            : "-"}
+                        </div>
+                        {b.bookingDate && (
+                          <div className="text-[10px] text-slate-400 dark:text-dark-400">
+                            {dayjs(b.bookingDate).fromNow()}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-center">
                         {renderStatusWithTooltip(b)}
@@ -533,11 +659,11 @@ export default function RealtyBookingsPage() {
                           <Button
                             variant="outlined"
                             onClick={() => navigate(`/realty/bookings/${b.id}`)}
-                            className="text-xs py-1 px-2 flex items-center gap-1"
-                            title="Open Customer 360 view"
+                            className="text-xs py-1 px-2.5 flex items-center gap-1 font-medium"
+                            title="View booking details"
                           >
                             <EyeIcon className="size-3.5" />
-                            360 View
+                            View Details
                           </Button>
 
                           <Button
@@ -599,6 +725,13 @@ export default function RealtyBookingsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={bookingsPagination.currentPage}
+            pageSize={bookingsPagination.pageSize}
+            totalItems={bookingsPagination.totalItems}
+            onPageChange={bookingsPagination.setCurrentPage}
+            onPageSizeChange={bookingsPagination.setPageSize}
+          />
         </Card>
 
         {/* ── Redesigned Approve Booking Modal ───────────────────────────── */}
@@ -889,11 +1022,30 @@ export default function RealtyBookingsPage() {
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outlined"
-                    onClick={() => window.print()}
-                    className="text-xs py-1.5 px-3 flex items-center gap-1.5"
+                    onClick={() => {
+                      if (bookingFormDetail) {
+                        printHtmlDocument(
+                          `Booking-Form-${bookingFormDetail.booking?.bookingNo || viewingBookingForm.bookingNo}`,
+                          generateBookingDossierHtml({
+                            booking: bookingFormDetail.booking,
+                            company: bookingFormDetail.company || bookingFormDetail.booking?.company,
+                            tenant: bookingFormDetail.tenant || bookingFormDetail.booking?.tenant,
+                            site: bookingFormDetail.booking?.site || bookingFormDetail.booking?.unit?.site,
+                            applicants: bookingFormDetail.applicants,
+                            schedule: bookingFormDetail.schedule,
+                            parkings: bookingFormDetail.parkings,
+                            charges: bookingFormDetail.charges,
+                            kpis: bookingFormDetail.kpis,
+                          })
+                        );
+                      } else {
+                        window.print();
+                      }
+                    }}
+                    className="text-xs py-1.5 px-3 flex items-center gap-1.5 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 border-primary-300 dark:border-primary-800"
                   >
                     <PrinterIcon className="size-4" />
-                    Print Booking Form
+                    Print Official Form (A4)
                   </Button>
                   <button
                     onClick={() => {

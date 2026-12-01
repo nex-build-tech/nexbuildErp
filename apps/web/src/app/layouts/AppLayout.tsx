@@ -25,12 +25,13 @@ export function AppLayout() {
     if (document?.body?.dataset) {
       let cancelled = false;
 
-      document.body.dataset.layout = "main-layout";
+      // Respect the user's chosen theme layout so the sidebar CSS works correctly
+      document.body.dataset.layout = themeLayout;
 
       // Fix flicker layout
       queueMicrotask(() => {
         if (cancelled) return;
-        document.body.dataset.layout = "main-layout";
+        document.body.dataset.layout = themeLayout;
       });
 
       return () => {

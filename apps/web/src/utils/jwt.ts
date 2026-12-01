@@ -17,14 +17,18 @@ const isTokenValid = (authToken: string): boolean => {
   }
 };
 
-const setSession = (authToken?: string | null): void => {
+const setSession = (authToken?: string | null, refreshToken?: string | null): void => {
   if (typeof authToken === "string" && authToken.trim() !== "") {
     // Store token in local storage and set authorization header for axios
     localStorage.setItem("authToken", authToken);
     axios.defaults.headers.common.Authorization = `Bearer ${authToken}`;
+    if (typeof refreshToken === "string" && refreshToken.trim() !== "") {
+      localStorage.setItem("refreshToken", refreshToken);
+    }
   } else {
-    // Remove token from local storage and delete authorization header from axios
+    // Remove tokens from local storage and delete authorization header from axios
     localStorage.removeItem("authToken");
+    localStorage.removeItem("refreshToken");
     delete axios.defaults.headers.common.Authorization;
   }
 };
