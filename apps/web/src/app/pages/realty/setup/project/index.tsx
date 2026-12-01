@@ -1,42 +1,29 @@
 import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge, Spinner } from "@/components/ui";
 import { useCompanySite, CompanySiteSelector } from "../../_shared/CompanySiteFilter";
 import {
-  WrenchScrewdriverIcon,
   BuildingOfficeIcon,
   Squares2X2Icon,
   TruckIcon,
   PlusIcon,
   TagIcon,
-  ArrowPathIcon,
   PencilSquareIcon,
   TrashIcon,
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
-  ShareIcon,
   MagnifyingGlassIcon,
   CheckCircleIcon,
   XMarkIcon,
-  ArrowTopRightOnSquareIcon,
   PhotoIcon,
   MapPinIcon,
   CalendarDaysIcon,
   ShieldCheckIcon,
   DocumentArrowDownIcon,
-  InformationCircleIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
-
-interface SiteItem {
-  id: number;
-  code: string;
-  name: string;
-  status?: string;
-  city?: string;
-  address?: string;
-}
 
 interface PhaseItem {
   id: number;
@@ -984,37 +971,6 @@ export default function ProjectSetupWizardPage() {
     const link = document.createElement("a");
     link.setAttribute("href", encodeURI(csvContent));
     link.setAttribute("download", `${currentSite?.code || "Project"}_Parking_Bays_${new Date().toISOString().split("T")[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const exportSetupSummary = () => {
-    const summaryLines = [
-      `PROJECT SETUP CONFIGURATION REPORT`,
-      `Site: ${currentSite?.name} (${currentSite?.code})`,
-      `Generated: ${new Date().toLocaleString()}`,
-      `-----------------------------------------`,
-      `MahaRERA No: ${settingsData.reraNo || "Not specified"}`,
-      `Launch Date: ${settingsData.launchDate || "—"}`,
-      `Possession Date: ${settingsData.possessionDate || "—"}`,
-      `Stamp Duty %: ${settingsData.stampDutyPct}%`,
-      `Metro Cess %: ${settingsData.metroCessPct}%`,
-      `Registration %: ${settingsData.registrationPct}% (Cap: ₹${settingsData.registrationCap})`,
-      `GST Rate: ${settingsData.gstRateUnderConstruction}%`,
-      `Delayed Interest: ${settingsData.interestRatePa}% p.a. (Grace: ${settingsData.interestGraceDays} days)`,
-      `Lead Hold Hours: ${settingsData.holdHoursDefault} hrs`,
-      `CP Tag Validity: ${settingsData.cpTagValidityDays} days`,
-      `Bank Details: ${settingsData.bankDetailsText || "—"}`,
-      `-----------------------------------------`,
-      `Wings Count: ${wings.length}`,
-      `Total Units: ${units.length} (Available: ${units.filter((u) => u.status === "available").length}, Booked: ${units.filter((u) => u.status === "booked").length})`,
-      `Parking Bays: ${parkingSlots.length} (Available: ${parkingSlots.filter((p) => p.status === "available").length})`,
-    ];
-    const textBlob = new Blob([summaryLines.join("\n")], { type: "text/plain" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(textBlob);
-    link.download = `${currentSite?.code || "Project"}_Setup_Summary_${new Date().toISOString().split("T")[0]}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

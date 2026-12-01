@@ -14,7 +14,6 @@ import {
   PlusIcon,
   MagnifyingGlassIcon,
   UserIcon,
-  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, InfoRow, FormInput, FormSelect, FormTextarea } from "../_shared/FormModal";
 import {
@@ -56,12 +55,9 @@ export default function RealtyFollowupsPage() {
   // Company and Site Filter Hook
   const {
     companies,
-    sites,
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });

@@ -1,5 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { UsersService, CurrentUserPayload, isLowerRole, isSalesRole } from './users.service';
+import {
+  UsersService,
+  CurrentUserPayload,
+  isLowerRole,
+  isAdminAssignableRole,
+} from './users.service';
 import { DatabaseService } from '../database/database.service';
 import { ForbiddenException, BadRequestException, NotFoundException } from '@nestjs/common';
 
@@ -189,23 +194,20 @@ describe('UsersService & RBAC Logic', () => {
     });
   });
 
-  describe('isSalesRole helper', () => {
-    it('should identify sales and CRM roles as sales roles', () => {
-      expect(isSalesRole('sales_head')).toBe(true);
-      expect(isSalesRole('presales')).toBe(true);
-      expect(isSalesRole('sales_exec')).toBe(true);
-      expect(isSalesRole('crm_exec')).toBe(true);
-      expect(isSalesRole('crm_accounts')).toBe(true);
-      expect(isSalesRole('channel_partner')).toBe(true);
+  describe('isAdminAssignableRole helper', () => {
+    it('should identify sales head and sales executive as admin-assignable roles', () => {
+      expect(isAdminAssignableRole('sales_head')).toBe(true);
+      expect(isAdminAssignableRole('sales_exec')).toBe(true);
     });
 
-    it('should identify non-sales roles as false', () => {
-      expect(isSalesRole('super_admin')).toBe(false);
-      expect(isSalesRole('boss')).toBe(false);
-      expect(isSalesRole('admin')).toBe(false);
-      expect(isSalesRole('store')).toBe(false);
-      expect(isSalesRole('purchase')).toBe(false);
-      expect(isSalesRole('sitemgr')).toBe(false);
+    it('should identify restricted and non-sales roles as false', () => {
+      expect(isAdminAssignableRole('super_admin')).toBe(false);
+      expect(isAdminAssignableRole('boss')).toBe(false);
+      expect(isAdminAssignableRole('admin')).toBe(false);
+      expect(isAdminAssignableRole('presales')).toBe(false);
+      expect(isAdminAssignableRole('store')).toBe(false);
+      expect(isAdminAssignableRole('purchase')).toBe(false);
+      expect(isAdminAssignableRole('sitemgr')).toBe(false);
     });
   });
 
@@ -254,7 +256,7 @@ describe('UsersService & RBAC Logic', () => {
           email: 'newadmin@kings.in',
           roleId: 3,
         }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('prevents Admin from creating non-sales role users (e.g. store keeper)', async () => {
@@ -275,7 +277,7 @@ describe('UsersService & RBAC Logic', () => {
           email: 'newstore@kings.in',
           roleId: 5,
         }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('allows Admin to create a sales role user', async () => {

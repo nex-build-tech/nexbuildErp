@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { fetchCompaniesOnce } from "@/components/template/CompanySelector";
-import { BuildingOfficeIcon, BuildingOffice2Icon, MapPinIcon } from "@heroicons/react/24/outline";
+import { BuildingOfficeIcon, BuildingOffice2Icon } from "@heroicons/react/24/outline";
 
 export interface CompanyItem {
   id: number;
@@ -35,6 +35,7 @@ export interface SiteOption {
   city?: string;
   address?: string;
   status?: string;
+  deletedAt?: string | null;
 }
 
 export const REALTY_STORAGE_SITE_KEY = "builderp_realty_selected_site_id";
@@ -47,7 +48,7 @@ export interface UseCompanySiteOptions {
 }
 
 export function useCompanySite(options: UseCompanySiteOptions = {}) {
-  const { allowAllCompanies = true, allowAllSites = false } = options;
+  const { allowAllSites = false } = options;
 
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [sites, setSites] = useState<SiteOption[]>([]);
@@ -267,6 +268,7 @@ export interface CompanySiteSelectorProps {
   allowAllCompanies?: boolean;
   allowAllSites?: boolean;
   showCompany?: boolean;
+  loading?: boolean;
   className?: string;
   size?: "sm" | "md";
 }

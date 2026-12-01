@@ -11,7 +11,6 @@ import {
   BuildingOfficeIcon,
   PlusIcon,
   CheckCircleIcon,
-  ExclamationTriangleIcon,
   CurrencyRupeeIcon,
   DocumentTextIcon,
 } from "@heroicons/react/24/outline";

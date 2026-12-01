@@ -35,12 +35,9 @@ export default function RealtyReportsPage() {
   // Company and Site Filter Hook
   const {
     companies,
-    sites,
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
     loading: filterLoading,

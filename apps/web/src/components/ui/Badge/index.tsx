@@ -13,12 +13,14 @@ import {
 // ----------------------------------------------------------------------
 
 type Variant = "filled" | "outlined" | "soft";
+type BadgeSize = "xs" | "sm" | "md" | "lg";
 
 type BadgeOwnProps<T extends ElementType = "div"> = {
   component?: T;
   className?: string;
   children?: React.ReactNode;
   variant?: Variant;
+  size?: BadgeSize;
   color?: ColorType;
   unstyled?: boolean;
   isGlow?: boolean;
@@ -51,6 +53,7 @@ const BadgeInner = forwardRef(
       className,
       unstyled,
       variant = "filled",
+      size,
       color = "neutral",
       isGlow,
       children,
@@ -59,11 +62,18 @@ const BadgeInner = forwardRef(
     const Component = component || "div";
 
     const isNeutral = color === "neutral" || (color as string) === "gray" || (color as string) === "slate";
+    const sizeClass =
+      size === "xs"
+        ? "px-1.5 py-0.5 text-[10px]"
+        : size === "sm"
+          ? "px-2 py-0.5 text-[11px]"
+          : undefined;
 
     return (
       <Component
         className={clsx(
           "badge-base",
+          sizeClass,
           !unstyled && [
             "badge",
             isNeutral

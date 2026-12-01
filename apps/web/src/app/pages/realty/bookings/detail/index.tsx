@@ -44,7 +44,6 @@ import {
   generateAllotmentLetterHtml,
   generateCostSheetHtml,
   generateBookingDossierHtml,
-  formatINR,
 } from "./printUtils";
 
 export default function RealtyBookingDetailPage() {

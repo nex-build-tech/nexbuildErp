@@ -14,12 +14,6 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 
-interface SiteItem {
-  id: number;
-  code: string;
-  name: string;
-}
-
 interface PayStageItem {
   id: number;
   code: string;

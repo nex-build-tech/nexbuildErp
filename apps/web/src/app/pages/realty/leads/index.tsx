@@ -66,8 +66,6 @@ export default function RealtyLeadsPage() {
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
@@ -77,7 +75,7 @@ export default function RealtyLeadsPage() {
 
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [sources, setSources] = useState<LeadSource[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [, setCampaigns] = useState<Campaign[]>([]);
   const [salesMasters, setSalesMasters] = useState<{ category: string; code: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -192,23 +190,6 @@ export default function RealtyLeadsPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  // Live Score Calculator for Modal
-  const calculateLiveScore = () => {
-    let score = 20;
-    const maxB = Number(formData.budgetMax) || 0;
-    if (maxB >= 8000000) score += 30;
-    else if (maxB >= 5000000) score += 20;
-    else if (maxB > 0) score += 10;
-
-    if (formData.purpose === "end_use") score += 20;
-    else if (formData.purpose === "investment") score += 15;
-
-    if (formData.configPref) score += 10;
-
-    const temp = score >= 60 ? "HOT" : score >= 40 ? "WARM" : "COLD";
-    return { score, temp };
   };
 
   const handleCreateLead = async (e: React.FormEvent) => {

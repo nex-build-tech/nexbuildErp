@@ -16,7 +16,6 @@ import {
   UserIcon,
   CalendarDaysIcon,
   XMarkIcon,
-  MapPinIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal, FormSection, FormActions, InfoRow, FormInput, FormSelect, FormTextarea } from "../_shared/FormModal";
 import {
@@ -52,12 +51,6 @@ interface LeadSearchResult {
   siteId?: number;
 }
 
-interface SiteItem {
-  id: number;
-  name: string;
-  code?: string;
-}
-
 export default function RealtySiteVisitsPage() {
   const navigate = useNavigate();
   const [visits, setSiteVisits] = useState<SiteVisitItem[]>([]);
@@ -83,8 +76,6 @@ export default function RealtySiteVisitsPage() {
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
