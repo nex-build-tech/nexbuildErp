@@ -67,6 +67,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!success || !mounted) return;
 
     final authState = ref.read(authProvider);
+    if (authState.hasPendingErpOtp) {
+      context.go('/otp');
+      return;
+    }
     if (!authState.profileCompleted) {
       context.go('/profile-setup');
     } else if (authState.hasCompletedPermissions) {
@@ -315,7 +319,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: _serverUrlController,
                     decoration: const InputDecoration(
                       labelText: 'API Base URL',
-                      hintText: 'https://dazclothess.com/api/v1',
+                      hintText: 'https://nexbuilderp.com/api/v1',
                       border: OutlineInputBorder(
                         borderRadius: AppSpacing.borderRadiusInput,
                       ),

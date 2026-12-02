@@ -217,7 +217,7 @@ class AppLocalizationsMr extends AppLocalizations {
   String get primaryLocation => 'प्राथमिक';
 
   @override
-  String get boundDevice => 'या डिव्हाइसशी जोडलेले (Samsung Galaxy M34)';
+  String get boundDevice => 'या प्रमाणित डिव्हाइसशी जोडलेले';
 
   @override
   String get offlineMode => 'ऑफलाइन मोड';
@@ -258,4 +258,16 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get understood => 'समजले';
+
+  @override
+  String get leavesTitle => 'रजा, सुट्ट्या आणि विनंत्या';
+
+  @override
+  String get applyLeave => 'रजेसाठी अर्ज करा';
+
+  @override
+  String get gpsAccuracyWeak => 'कमकुवत जीपीएस सिग्नल अचूकता';
+
+  @override
+  String get cameraLiveReady => 'थेट कॅमेरा · जीपीएस वॉटरमार्क';
 }

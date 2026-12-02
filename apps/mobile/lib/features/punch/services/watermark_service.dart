@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:intl/intl.dart';
 
 class WatermarkPayload {
@@ -12,7 +13,9 @@ class WatermarkPayload {
     required this.latitude,
     required this.longitude,
     this.distanceMeters,
+    this.accuracyMeters,
     this.staffName,
+    this.tenantName,
     this.capturedAt,
   });
 
@@ -21,7 +24,9 @@ class WatermarkPayload {
   final double latitude;
   final double longitude;
   final double? distanceMeters;
+  final double? accuracyMeters;
   final String? staffName;
+  final String? tenantName;
   final DateTime? capturedAt;
 }
 
@@ -38,8 +43,8 @@ class WatermarkedPhotoResult {
 }
 
 abstract final class WatermarkService {
-  /// Stamps GPS coordinates, site details, timestamp, and the Kings Builders
-  /// crown emblem onto the captured camera image bytes.
+  /// Stamps GPS coordinates, accuracy, site details, timestamp, and tenant branding
+  /// onto the captured camera image bytes, then compresses cleanly to JPEG (~100 KB).
   static Future<WatermarkedPhotoResult> applyWatermark(
     Uint8List sourceBytes,
     WatermarkPayload payload,
@@ -56,153 +61,190 @@ abstract final class WatermarkService {
     final scaleH = srcHeight > maxHeight ? maxHeight / srcHeight : 1.0;
     final scale = math.min(scaleW, scaleH);
 
-    final width = math.max(480.0, (srcWidth * scale).roundToDouble());
-    final height = math.max(360.0, (srcHeight * scale).roundToDouble());
+    final outWidth = math.max(480, (srcWidth * scale).round());
+    final outHeight = math.max(360, (srcHeight * scale).round());
 
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(
+    final canvas = ui.Canvas(
       recorder,
-      Rect.fromLTWH(0, 0, width, height),
+      ui.Rect.fromLTWH(0, 0, outWidth.toDouble(), outHeight.toDouble()),
     );
 
-    // 1. Draw captured photo
     canvas.drawImageRect(
       sourceImage,
-      Rect.fromLTWH(0, 0, srcWidth, srcHeight),
-      Rect.fromLTWH(0, 0, width, height),
-      Paint()..filterQuality = FilterQuality.high,
+      ui.Rect.fromLTWH(0, 0, srcWidth, srcHeight),
+      ui.Rect.fromLTWH(0, 0, outWidth.toDouble(), outHeight.toDouble()),
+      Paint()..filterQuality = FilterQuality.medium,
     );
 
-    // 2. Draw bottom translucent watermark strip
-    final barHeight = math.max(112.0, height * 0.21);
-    final barTop = height - barHeight;
+    final barHeight = math.max(102.0, outHeight * 0.16);
+    final barTop = outHeight - barHeight;
+
     canvas.drawRect(
-      Rect.fromLTWH(0, barTop, width, barHeight),
+      ui.Rect.fromLTWH(0, barTop, outWidth.toDouble(), barHeight),
       Paint()..color = const Color(0xCC0F172A),
     );
 
-    // Gold top border (#C5A04E)
     canvas.drawRect(
-      Rect.fromLTWH(0, barTop, width, 4.0),
+      ui.Rect.fromLTWH(0, barTop, outWidth.toDouble(), 3.0),
       Paint()..color = const Color(0xFFC5A04E),
     );
 
-    // 3. Draw Kings Crown emblem (mirrors apps/web/src/assets/kingsLogo.svg)
-    final padding = math.max(16.0, width * 0.025);
-    final logoSize = math.min(64.0, barHeight - 28.0);
-    final logoTop = barTop + (barHeight - logoSize) / 2.0;
-    _drawKingsCrownLogo(
-      canvas,
-      Offset(padding, logoTop),
-      logoSize,
+    final badgeSize = math.min(barHeight - 24.0, 56.0);
+    const badgeX = 16.0;
+    final badgeY = barTop + (barHeight - badgeSize) / 2;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        ui.Rect.fromLTWH(badgeX, badgeY, badgeSize, badgeSize),
+        const Radius.circular(10.0),
+      ),
+      Paint()..color = const Color(0xFF1E293B),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        ui.Rect.fromLTWH(badgeX, badgeY, badgeSize, badgeSize),
+        const Radius.circular(10.0),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = const Color(0xFFC5A04E),
     );
 
-    // 4. Draw Site, GPS, Staff, and Date/Time text
-    final textStartX = padding + logoSize + 16.0;
-    final textMaxWidth = math.max(120.0, width - textStartX - padding);
+    _drawCrownMark(
+      canvas,
+      ui.Rect.fromLTWH(
+        badgeX + 8.0,
+        badgeY + 8.0,
+        badgeSize - 16.0,
+        badgeSize - 16.0,
+      ),
+    );
 
-    final now = payload.capturedAt ?? DateTime.now();
-    final timestampLabel = DateFormat('dd MMM yyyy, hh:mm:ss a').format(now);
-    final siteLabel = (payload.siteCode != null && payload.siteCode!.isNotEmpty)
+    final textX = badgeX + badgeSize + 14.0;
+    final textMaxWidth = outWidth - textX - 14.0;
+    final capturedAt = payload.capturedAt ?? DateTime.now();
+    final timestampLabel =
+        DateFormat('dd MMM yyyy, hh:mm:ss a').format(capturedAt);
+
+    final brandPrefix = (payload.tenantName != null &&
+            payload.tenantName!.trim().isNotEmpty)
+        ? payload.tenantName!.trim().toUpperCase()
+        : 'NEXBUILD ERP';
+
+    final siteLabel = payload.siteCode != null && payload.siteCode!.isNotEmpty
         ? '${payload.siteName} (${payload.siteCode})'
         : payload.siteName;
 
-    final titleSize = math.max(15.0, width * 0.021);
-    final metaSize = math.max(13.0, width * 0.017);
-
-    var currentY = barTop + 14.0;
-
-    currentY += _paintTextLine(
+    _paintLine(
       canvas,
-      'KINGS BUILDERS  •  $siteLabel',
-      Offset(textStartX, currentY),
-      textMaxWidth,
-      TextStyle(
+      text: '$brandPrefix  •  $siteLabel',
+      offset: Offset(textX, barTop + 14.0),
+      maxWidth: textMaxWidth,
+      style: TextStyle(
         color: const Color(0xFFFBBF24),
-        fontSize: titleSize,
+        fontSize: math.max(13.0, outWidth * 0.022),
         fontWeight: FontWeight.w800,
       ),
     );
 
-    currentY += 4.0;
-    final distText = payload.distanceMeters != null
-        ? '  •  Dist: ${payload.distanceMeters!.round()}m'
+    final distPart = payload.distanceMeters != null
+        ? ' • Dist: ${payload.distanceMeters!.round()}m'
         : '';
-    currentY += _paintTextLine(
+    final accPart = payload.accuracyMeters != null
+        ? ' • ±${payload.accuracyMeters!.round()}m'
+        : '';
+
+    _paintLine(
       canvas,
-      'GPS: ${payload.latitude.toStringAsFixed(6)}, ${payload.longitude.toStringAsFixed(6)}$distText',
-      Offset(textStartX, currentY),
-      textMaxWidth,
-      TextStyle(
-        color: const Color(0xFFF8FAFC),
-        fontSize: metaSize,
+      text:
+          'GPS: ${payload.latitude.toStringAsFixed(6)}, ${payload.longitude.toStringAsFixed(6)}$distPart$accPart',
+      offset: Offset(textX, barTop + barHeight * 0.42),
+      maxWidth: textMaxWidth,
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: math.max(11.0, outWidth * 0.0175),
         fontWeight: FontWeight.w600,
       ),
     );
 
-    currentY += 4.0;
-    final staffPrefix =
-        (payload.staffName != null && payload.staffName!.trim().isNotEmpty)
-            ? '${payload.staffName!.trim()}  •  '
-            : '';
-    _paintTextLine(
+    final staffPrefix = payload.staffName != null && payload.staffName!.isNotEmpty
+        ? '${payload.staffName}  •  '
+        : '';
+
+    _paintLine(
       canvas,
-      '$staffPrefix$timestampLabel',
-      Offset(textStartX, currentY),
-      textMaxWidth,
-      TextStyle(
+      text: '$staffPrefix$timestampLabel',
+      offset: Offset(textX, barTop + barHeight * 0.68),
+      maxWidth: textMaxWidth,
+      style: TextStyle(
         color: const Color(0xFFCBD5E1),
-        fontSize: metaSize,
+        fontSize: math.max(10.5, outWidth * 0.0165),
         fontWeight: FontWeight.w500,
       ),
     );
 
     final picture = recorder.endRecording();
-    final finalImage = await picture.toImage(width.round(), height.round());
+    final renderedImage = await picture.toImage(outWidth, outHeight);
     final byteData =
-        await finalImage.toByteData(format: ui.ImageByteFormat.png);
-
+        await renderedImage.toByteData(format: ui.ImageByteFormat.png);
     sourceImage.dispose();
-    finalImage.dispose();
+    renderedImage.dispose();
 
-    if (byteData == null) {
-      throw StateError('Failed to encode watermarked attendance image.');
+    final rawPngBytes = byteData!.buffer.asUint8List();
+
+    // Compress to ~90–180 KB JPEG on device before network upload to Cloudinary
+    Uint8List finalBytes = rawPngBytes;
+    var mimeType = 'image/png';
+    try {
+      final compressed = await FlutterImageCompress.compressWithList(
+        rawPngBytes,
+        minWidth: outWidth,
+        minHeight: outHeight,
+        quality: 82,
+        format: CompressFormat.jpeg,
+      );
+      if (compressed.isNotEmpty && compressed.length >= 32) {
+        finalBytes = compressed;
+        mimeType = 'image/jpeg';
+      }
+    } on MissingPluginException {
+      // Headless `flutter test` keeps rawPngBytes
+    } catch (_) {
+      // Keep rawPngBytes on fallback
     }
 
-    final pngBytes = byteData.buffer.asUint8List();
-    final dataUrl = 'data:image/png;base64,${base64Encode(pngBytes)}';
+    final dataUrl = 'data:$mimeType;base64,${base64Encode(finalBytes)}';
 
     return WatermarkedPhotoResult(
-      pngBytes: pngBytes,
+      pngBytes: finalBytes,
       dataUrl: dataUrl,
       timestampLabel: timestampLabel,
     );
   }
 
-  static double _paintTextLine(
-    Canvas canvas,
-    String text,
-    Offset offset,
-    double maxWidth,
-    TextStyle style,
-  ) {
-    final tp = TextPainter(
+  static void _paintLine(
+    Canvas canvas, {
+    required String text,
+    required Offset offset,
+    required double maxWidth,
+    required TextStyle style,
+  }) {
+    final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: ui.TextDirection.ltr,
       maxLines: 1,
-      ellipsis: '…',
+      ellipsis: '...',
     )..layout(maxWidth: maxWidth);
-    tp.paint(canvas, offset);
-    return tp.height;
+    painter.paint(canvas, offset);
   }
 
-  static void _drawKingsCrownLogo(Canvas canvas, Offset origin, double size) {
+  static void _drawCrownMark(Canvas canvas, Rect rect) {
     canvas.save();
-    canvas.translate(origin.dx, origin.dy);
-    final s = size / 32.0;
-    canvas.scale(s, s);
+    canvas.translate(rect.left, rect.top);
+    canvas.scale(rect.width / 32.0, rect.height / 32.0);
 
-    // Outer crown silhouette (from kingsLogo.svg viewBox 0..32)
     final outerPath = Path()
       ..moveTo(16, 4.5)
       ..lineTo(21.5, 12.5)
@@ -231,7 +273,6 @@ abstract final class WatermarkService {
         ..color = const Color(0xFFB45309),
     );
 
-    // Inner facet
     final innerPath = Path()
       ..moveTo(16, 7.5)
       ..lineTo(19.5, 13)
@@ -247,7 +288,6 @@ abstract final class WatermarkService {
       Paint()..color = const Color(0xD9FBBF24),
     );
 
-    // Plinth foundation beam
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(7, 24, 18, 3.5),
@@ -256,7 +296,6 @@ abstract final class WatermarkService {
       Paint()..color = const Color(0xFF78350F),
     );
 
-    // Crown keystone jewels
     final jewelFill = Paint()..color = const Color(0xFFFEF3C7);
     canvas.drawCircle(const Offset(16, 4.5), 1.5, jewelFill);
     canvas.drawCircle(const Offset(3.5, 7.5), 1.2, jewelFill);

@@ -1,0 +1,296 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:trueshift/core/services/api_client.dart';
+import 'package:trueshift/core/services/location_service.dart';
+import 'package:trueshift/data/models/employee.dart';
+import 'package:trueshift/data/models/work_location.dart';
+import 'package:trueshift/data/repositories/api_attendance_repository.dart';
+import 'package:trueshift/features/home/providers/home_dashboard_provider.dart';
+import 'package:trueshift/features/profile/providers/profile_provider.dart';
+import 'package:trueshift/features/punch/providers/punch_provider.dart';
+import 'package:trueshift/features/punch/services/camera_service.dart';
+import 'package:trueshift/features/punch/services/face_liveness_service.dart';
+
+Future<Uint8List> _solidPng(Color color) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder, const ui.Rect.fromLTWH(0, 0, 64, 64));
+  canvas.drawRect(
+    const ui.Rect.fromLTWH(0, 0, 64, 64),
+    Paint()..color = color,
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(64, 64);
+  final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return byteData!.buffer.asUint8List();
+}
+
+class _StubLocationService implements LocationService {
+  _StubLocationService(this.result);
+  final LocationResult result;
+
+  @override
+  Future<LocationResult> getCurrentLocation() async => result;
+}
+
+class _StubCameraService implements CameraService {
+  _StubCameraService(this.bytes);
+  final Uint8List bytes;
+  bool _init = true;
+
+  @override
+  bool get isInitialized => _init;
+
+  @override
+  Future<void> initialize() async => _init = true;
+
+  @override
+  Future<String> takePicture() async => 'stub://selfie.png';
+
+  @override
+  Future<Uint8List?> takePictureBytes() async => bytes;
+
+  @override
+  Future<void> dispose() async => _init = false;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('FaceLivenessService quality checks', () {
+    test('rejects covered/pitch-black photo bytes', () async {
+      final blackBytes = await _solidPng(const Color(0xFF020202));
+      final svc = FaceLivenessService();
+      final res = await svc.validateCapturedBytes(blackBytes);
+      expect(res.valid, isFalse);
+      expect(res.failureReason, contains('too dark'));
+      await svc.dispose();
+    });
+
+    test('rejects overexposed/pure-white photo bytes', () async {
+      final whiteBytes = await _solidPng(const Color(0xFFFFFFFF));
+      final svc = FaceLivenessService();
+      final res = await svc.validateCapturedBytes(whiteBytes);
+      expect(res.valid, isFalse);
+      expect(res.failureReason, contains('overexposed'));
+      await svc.dispose();
+    });
+
+    test('accepts well-lit mid-tone frame gracefully when ML Kit is absent',
+        () async {
+      final midBytes = await _solidPng(const Color(0xFF64748B));
+      final svc = FaceLivenessService();
+      final res = await svc.validateCapturedBytes(midBytes);
+      expect(res.valid, isTrue);
+      await svc.dispose();
+    });
+  });
+
+  group('ErpApiClient 2-step OTP & single-flight token refresh', () {
+    test('login returns requireOtp challenge and verifyOtp stores tokens',
+        () async {
+      final mockHttp = MockClient((req) async {
+        if (req.url.path.endsWith('/auth/login')) {
+          return http.Response(
+            jsonEncode({
+              'requireOtp': true,
+              'userId': 42,
+              'username': 'sitemgr',
+              'phone': '+91 98200 11111',
+              'message': 'OTP sent',
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/auth/otp/verify')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body['userId'], 42);
+          expect(body['otp'], '123456');
+          return http.Response(
+            jsonEncode({
+              'accessToken': 'jwt-access-1',
+              'refreshToken': 'jwt-refresh-1',
+              'user': {'id': 42, 'username': 'sitemgr', 'profileCompleted': true},
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final client = ErpApiClient(
+        httpClient: mockHttp,
+        baseUrl: 'https://nexbuilderp.com/api/v1',
+        tenantSlug: 'kings',
+      );
+      final loginRes = await client.login(username: 'sitemgr', password: 'pw');
+      expect(loginRes['requireOtp'], isTrue);
+      expect(client.hasAccessToken, isFalse);
+
+      final otpRes = await client.verifyOtp(userId: 42, otp: '123456');
+      expect(otpRes['accessToken'], 'jwt-access-1');
+      expect(client.accessToken, 'jwt-access-1');
+      expect(client.refreshToken, 'jwt-refresh-1');
+    });
+
+    test('retries 401 once after refreshing accessToken', () async {
+      var meCalls = 0;
+      var refreshCalls = 0;
+      final mockHttp = MockClient((req) async {
+        if (req.url.path.endsWith('/auth/me')) {
+          meCalls++;
+          if (meCalls == 1) {
+            return http.Response(
+              jsonEncode({'message': 'Expired'}),
+              401,
+            );
+          }
+          expect(req.headers['Authorization'], 'Bearer fresh-jwt');
+          return http.Response(jsonEncode({'id': 42}), 200);
+        }
+        if (req.url.path.endsWith('/auth/refresh')) {
+          refreshCalls++;
+          return http.Response(
+            jsonEncode({
+              'accessToken': 'fresh-jwt',
+              'refreshToken': 'fresh-refresh',
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final client = ErpApiClient(
+        httpClient: mockHttp,
+        baseUrl: 'https://nexbuilderp.com/api/v1',
+        tenantSlug: 'kings',
+      )..configure(accessToken: 'stale-jwt', refreshToken: 'old-refresh');
+
+      final me = await client.getMe();
+      expect(me['id'], 42);
+      expect(refreshCalls, 1);
+      expect(client.accessToken, 'fresh-jwt');
+    });
+  });
+
+  group('PunchNotifier accuracy and geofence enforcement', () {
+    const site = WorkLocation(
+      id: '1',
+      code: 'SITE-KH',
+      name: 'Kings Heights',
+      locationType: LocationType.site,
+      latitude: 19.0624,
+      longitude: 72.8841,
+      radiusMeters: 200,
+      isPrimary: true,
+      maxAccuracyMeters: 30,
+    );
+
+    const emp = Employee(
+      id: '6',
+      name: 'Site Engineer',
+      code: 'SITEMGR',
+      role: 'Site Manager',
+      employeeType: EmployeeType.site,
+      assignedLocationIds: ['1'],
+      shiftStart: '09:00',
+      shiftEnd: '18:00',
+      phone: '9820000006',
+    );
+
+    test('rejects live capture when GPS accuracy exceeds 30m site limit',
+        () async {
+      final png = await _solidPng(const Color(0xFF64748B));
+      final repo = ApiAttendanceRepository(
+        apiClient: ErpApiClient(),
+        locationService: _StubLocationService(
+          LocationResult(
+            latitude: 19.0624,
+            longitude: 72.8841,
+            accuracyMeters: 52.0,
+            capturedAt: DateTime.now().toUtc(),
+          ),
+        ),
+        employee: emp,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          attendanceRepositoryProvider.overrideWithValue(repo),
+          cameraServiceProvider.overrideWithValue(_StubCameraService(png)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ok = await container.read(punchProvider.notifier).captureAndWatermarkLive(
+            location: site,
+            staffName: emp.name,
+          );
+
+      final state = container.read(punchProvider);
+      expect(ok, isFalse);
+      expect(state.failureReason, contains('30 m limit'));
+    });
+
+    test('rejects live capture when GPS timestamp is older than 60 seconds',
+        () async {
+      final png = await _solidPng(const Color(0xFF64748B));
+      final repo = ApiAttendanceRepository(
+        apiClient: ErpApiClient(),
+        locationService: _StubLocationService(
+          LocationResult(
+            latitude: 19.0624,
+            longitude: 72.8841,
+            accuracyMeters: 10.0,
+            capturedAt:
+                DateTime.now().toUtc().subtract(const Duration(seconds: 75)),
+          ),
+        ),
+        employee: emp,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          attendanceRepositoryProvider.overrideWithValue(repo),
+          cameraServiceProvider.overrideWithValue(_StubCameraService(png)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ok = await container.read(punchProvider.notifier).captureAndWatermarkLive(
+            location: site,
+            staffName: emp.name,
+          );
+
+      final state = container.read(punchProvider);
+      expect(ok, isFalse);
+      expect(state.failureReason, contains('older than 60s'));
+    });
+
+    test('SettingsNotifier persists language and punch-out reminder', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(settingsProvider.notifier).setLocale(const Locale('hi'));
+      container
+          .read(settingsProvider.notifier)
+          .setPunchOutReminder(const TimeOfDay(hour: 18, minute: 30));
+
+      final state = container.read(settingsProvider);
+      expect(state.locale.languageCode, 'hi');
+      expect(state.punchOutReminder.hour, 18);
+      expect(state.punchOutReminder.minute, 30);
+    });
+  });
+}

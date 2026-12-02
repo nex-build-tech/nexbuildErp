@@ -879,7 +879,7 @@ export function GoogleMapLocationPicker({
               <input
                 type="range"
                 min="50"
-                max="1500"
+                max="2500"
                 step="25"
                 value={radius}
                 onChange={(e) => setRadius(Number(e.target.value))}

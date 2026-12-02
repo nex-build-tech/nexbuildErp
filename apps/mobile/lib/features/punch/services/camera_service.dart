@@ -1,5 +1,6 @@
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 class CameraCaptureException implements Exception {
   const CameraCaptureException(
@@ -52,117 +53,149 @@ class MockCameraService implements CameraService {
   }
 }
 
+/// Production live camera controller using Flutter's `camera` plugin
+/// (front camera locked, eliminating gallery/file injection spoofing).
 class DeviceCameraService implements CameraService {
-  DeviceCameraService({ImagePicker? picker})
-      : _picker = picker ?? ImagePicker();
-
-  final ImagePicker _picker;
-  bool _initialized = false;
+  CameraController? _controller;
+  CameraDescription? _frontCamera;
   bool _isCapturing = false;
+  bool _isDisposed = false;
 
   @override
-  bool get isInitialized => _initialized;
+  bool get isInitialized =>
+      !_isDisposed && (_controller?.value.isInitialized ?? false);
+
+  CameraController? get controller => _isDisposed ? null : _controller;
+
+  CameraDescription? get description => _frontCamera;
 
   @override
   Future<void> initialize() async {
-    _initialized = true;
+    if (isInitialized) return;
+    _isDisposed = false;
+
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        throw const CameraCaptureException(
+          'No camera hardware available on this device.',
+          isNoCameraAvailable: true,
+        );
+      }
+
+      _frontCamera = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
+
+      final ctrl = CameraController(
+        _frontCamera!,
+        ResolutionPreset.medium,
+        enableAudio: false,
+        imageFormatGroup: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? ImageFormatGroup.nv21
+            : ImageFormatGroup.bgra8888,
+      );
+      await ctrl.initialize();
+      _controller = ctrl;
+    } on CameraException catch (e) {
+      throw _mapCameraException(e);
+    } on PlatformException catch (e) {
+      throw CameraCaptureException(
+        'Camera initialization failed: ${e.message ?? e.code}',
+        isPermissionDenied: e.code.toLowerCase().contains('access'),
+      );
+    }
   }
 
   @override
   Future<String> takePicture() async {
-    final file = await _pickCameraFile();
-    if (file == null) {
-      throw const CameraCaptureException('Camera capture was cancelled.');
+    await initialize();
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) {
+      throw const CameraCaptureException('Live camera is not ready yet.');
     }
-    return file.path;
-  }
-
-  @override
-  Future<Uint8List?> takePictureBytes() async {
-    final file = await _pickCameraFile();
-    if (file == null) {
-      return null;
-    }
-    final bytes = await file.readAsBytes();
-    if (bytes.isEmpty) {
-      throw const CameraCaptureException(
-        'Captured photo was empty. Please retake your attendance selfie.',
-      );
-    }
-    return bytes;
-  }
-
-  Future<XFile?> _pickCameraFile() async {
     if (_isCapturing) {
-      throw const CameraCaptureException(
-        'Camera is already open. Please finish or cancel the current capture.',
-      );
+      throw const CameraCaptureException('Camera capture is already in progress.');
     }
     _isCapturing = true;
     try {
-      final file = await _picker.pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: CameraDevice.front,
-        maxWidth: 1080,
-        maxHeight: 1440,
-        imageQuality: 85,
-      );
-      if (file != null) {
-        return file;
+      if (ctrl.value.isStreamingImages) {
+        await ctrl.stopImageStream();
       }
-
-      // Recover photo if Android killed and recreated the Flutter activity
-      // while the system camera app was active on low-memory devices.
-      try {
-        final lost = await _picker.retrieveLostData();
-        if (!lost.isEmpty) {
-          if (lost.file != null) {
-            return lost.file;
-          }
-          if (lost.exception != null) {
-            throw _mapPlatformException(lost.exception!);
-          }
-        }
-      } on CameraCaptureException {
-        rethrow;
-      } catch (_) {
-        // No pending lost data
-      }
-
-      return null;
-    } on PlatformException catch (e) {
-      throw _mapPlatformException(e);
+      final file = await ctrl.takePicture();
+      return file.path;
+    } on CameraException catch (e) {
+      throw _mapCameraException(e);
     } finally {
       _isCapturing = false;
     }
   }
 
-  CameraCaptureException _mapPlatformException(PlatformException e) {
-    switch (e.code) {
-      case 'camera_access_denied':
-        return const CameraCaptureException(
-          'Camera permission denied. Allow Camera access in Android App Settings to capture your attendance photo.',
-          isPermissionDenied: true,
-        );
-      case 'no_available_camera':
-        return const CameraCaptureException(
-          'No camera app or camera hardware is available on this device.',
-          isNoCameraAvailable: true,
-        );
-      case 'already_active':
-        return const CameraCaptureException(
-          'Camera request is already active. Please try again.',
-        );
-      default:
-        return CameraCaptureException(
-          'Camera capture failed: ${e.message ?? e.code}',
-        );
+  @override
+  Future<Uint8List?> takePictureBytes() async {
+    await initialize();
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) {
+      throw const CameraCaptureException('Live camera is not ready yet.');
     }
+    if (_isCapturing) {
+      throw const CameraCaptureException('Camera capture is already in progress.');
+    }
+    _isCapturing = true;
+    try {
+      if (ctrl.value.isStreamingImages) {
+        await ctrl.stopImageStream();
+      }
+      final file = await ctrl.takePicture();
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) {
+        throw const CameraCaptureException(
+          'Captured photo was empty. Please retake your attendance selfie.',
+        );
+      }
+      return bytes;
+    } on CameraException catch (e) {
+      throw _mapCameraException(e);
+    } finally {
+      _isCapturing = false;
+    }
+  }
+
+  CameraCaptureException _mapCameraException(CameraException e) {
+    final code = e.code.toLowerCase();
+    if (code.contains('access') || code.contains('permission')) {
+      return const CameraCaptureException(
+        'Camera permission denied. Allow Camera access in App Settings to take your attendance selfie.',
+        isPermissionDenied: true,
+      );
+    }
+    if (code.contains('no_camera')) {
+      return const CameraCaptureException(
+        'No front camera available on this device.',
+        isNoCameraAvailable: true,
+      );
+    }
+    return CameraCaptureException(
+      e.description ?? 'Camera capture failed (${e.code}).',
+    );
   }
 
   @override
   Future<void> dispose() async {
+    _isDisposed = true;
     _isCapturing = false;
-    _initialized = false;
+    final ctrl = _controller;
+    _controller = null;
+    if (ctrl != null) {
+      try {
+        if (ctrl.value.isStreamingImages) {
+          await ctrl.stopImageStream();
+        }
+      } catch (_) {}
+      try {
+        await ctrl.dispose();
+      } catch (_) {}
+    }
   }
 }

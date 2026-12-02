@@ -1,129 +1,189 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import axios from "@/utils/axios";
 import {
   MapPinIcon,
-  ClockIcon,
+  MagnifyingGlassIcon,
   CheckCircleIcon,
   XCircleIcon,
-  MagnifyingGlassIcon,
-  BuildingOffice2Icon,
-  DevicePhoneMobileIcon,
   ArrowDownTrayIcon,
+  ClockIcon,
+  BuildingOffice2Icon,
+  CameraIcon,
+  ArrowPathIcon,
+  ExclamationTriangleIcon,
+  ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
+import { FormModal } from "../../realty/_shared/FormModal";
+
+interface PunchLogRow {
+  id: number;
+  uuid: string;
+  userId: number;
+  staffName: string;
+  username: string;
+  roleName?: string | null;
+  siteId: number;
+  siteCode: string;
+  siteName: string;
+  companyName?: string | null;
+  punchType: "check_in" | "check_out";
+  latitude: string | number;
+  longitude: string | number;
+  distanceMeters: string | number;
+  geofenceRadiusMeters: number;
+  geofenceVerified: boolean;
+  photoUrl: string;
+  gpsAccuracyMeters?: string | number | null;
+  gpsCapturedAt?: string | null;
+  isMockLocation?: boolean;
+  livenessVerified?: boolean;
+  syncSource?: string | null;
+  integrityStatus?: string | null;
+  remarks?: string | null;
+  punchedAt: string;
+}
+
+interface SiteOption {
+  id: number;
+  code: string;
+  name: string;
+}
 
 export default function TrushiftLogsPage() {
+  const [searchParams] = useSearchParams();
+  const initialSiteId = searchParams.get("siteId") || "all";
+
+  const [logs, setLogs] = useState<PunchLogRow[]>([]);
+  const [summary, setSummary] = useState({
+    total: 0,
+    verified: 0,
+    checkIns: 0,
+    checkOuts: 0,
+  });
+  const [sites, setSites] = useState<SiteOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Filters
   const [search, setSearch] = useState("");
-  const [selectedSite, setSelectedSite] = useState("all");
-  const [selectedStatus, setSelectedStatus] = useState("all");
+  const [selectedSiteId, setSelectedSiteId] = useState(initialSiteId);
+  const [punchType, setPunchType] = useState("all");
+  const [geofenceFilter, setGeofenceFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
-  const punchLogs = [
-    {
-      id: "P-101",
-      empId: "EMP-001",
-      name: "Ramesh Sharma",
-      role: "Site Supervisor",
-      site: "Kings Nehru Nagar",
-      siteCode: "SITE-KNN",
-      date: "2026-11-27",
-      time: "09:02 AM",
-      type: "Check-in",
-      method: "Mobile GPS + Selfie",
-      latLng: "19.0625, 72.8842",
-      distanceMeters: 14,
-      geofenceLimit: 200,
-      selfieVerified: true,
-      valid: true,
-    },
-    {
-      id: "P-102",
-      empId: "EMP-002",
-      name: "Pooja Mehta",
-      role: "Safety Officer",
-      site: "Samarth Vikhroli",
-      siteCode: "SITE-SVK",
-      date: "2026-11-27",
-      time: "09:08 AM",
-      type: "Check-in",
-      method: "Mobile GPS + Selfie",
-      latLng: "19.1097, 72.9252",
-      distanceMeters: 32,
-      geofenceLimit: 180,
-      selfieVerified: true,
-      valid: true,
-    },
-    {
-      id: "P-103",
-      empId: "EMP-003",
-      name: "Vikram Jadhav",
-      role: "QC Engineer",
-      site: "Kings Vikhroli",
-      siteCode: "SITE-KVK",
-      date: "2026-11-27",
-      time: "09:14 AM",
-      type: "Check-in",
-      method: "Mobile GPS + Selfie",
-      latLng: "19.1113, 72.9286",
-      distanceMeters: 45,
-      geofenceLimit: 250,
-      selfieVerified: true,
-      valid: true,
-    },
-    {
-      id: "P-104",
-      empId: "EMP-004",
-      name: "Suresh Patil",
-      role: "Billing Engineer",
-      site: "Samarth Ghatkopar",
-      siteCode: "SITE-SGK",
-      date: "2026-11-27",
-      time: "09:28 AM",
-      type: "Check-in",
-      method: "Mobile GPS + Selfie",
-      latLng: "19.0896, 72.9112",
-      distanceMeters: 350,
-      geofenceLimit: 200,
-      selfieVerified: true,
-      valid: false,
-    },
-    {
-      id: "P-105",
-      empId: "EMP-005",
-      name: "Anita Deshmukh",
-      role: "Store Keeper",
-      site: "Kings Andheri",
-      siteCode: "SITE-KAND",
-      date: "2026-11-27",
-      time: "09:31 AM",
-      type: "Check-in",
-      method: "Face Biometric",
-      latLng: "19.1197, 72.8464",
-      distanceMeters: 8,
-      geofenceLimit: 300,
-      selfieVerified: true,
-      valid: true,
-    },
-  ];
+  // Selfie Preview Modal
+  const [previewLog, setPreviewLog] = useState<PunchLogRow | null>(null);
+  const [previewImageSrc, setPreviewImageSrc] = useState<string | null>(null);
+  const [loadingPhoto, setLoadingPhoto] = useState(false);
 
-  const filteredLogs = punchLogs.filter((log) => {
-    const q = search.toLowerCase();
-    const matchesSearch =
-      log.name.toLowerCase().includes(q) ||
-      log.empId.toLowerCase().includes(q) ||
-      log.id.toLowerCase().includes(q) ||
-      log.role.toLowerCase().includes(q);
-    const matchesSite =
-      selectedSite === "all" ||
-      log.site.toLowerCase().includes(selectedSite.toLowerCase());
-    const matchesStatus =
-      selectedStatus === "all" ||
-      (selectedStatus === "valid" && log.valid) ||
-      (selectedStatus === "breach" && !log.valid);
-    return matchesSearch && matchesSite && matchesStatus;
+  const buildFilterParams = useCallback(() => {
+    const params: Record<string, string | number> = { limit: 200 };
+    if (selectedSiteId !== "all") params.siteId = Number(selectedSiteId);
+    if (punchType !== "all") params.punchType = punchType;
+    if (search.trim()) params.search = search.trim();
+    if (fromDate) params.from = fromDate;
+    if (toDate) params.to = toDate;
+    return params;
+  }, [selectedSiteId, punchType, search, fromDate, toDate]);
+
+  const fetchSitesAndLogs = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [sitesRes, logsRes] = await Promise.all([
+        axios.get("/masters/sites").catch(() => ({ data: [] })),
+        axios.get("/trushift/logs", { params: buildFilterParams() }),
+      ]);
+      const siteData = sitesRes.data?.data ?? sitesRes.data;
+      setSites(Array.isArray(siteData) ? siteData : []);
+
+      const logsPayload = logsRes.data?.data ?? logsRes.data;
+      setLogs(Array.isArray(logsPayload?.logs) ? logsPayload.logs : []);
+      if (logsPayload?.summary) {
+        setSummary(logsPayload.summary);
+      }
+    } catch (err: any) {
+      setError(err?.message || err?.response?.data?.error?.message || err?.response?.data?.message || "Failed to load GPS punch logs.");
+      setLogs([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [buildFilterParams]);
+
+  useEffect(() => {
+    void fetchSitesAndLogs();
+  }, [fetchSitesAndLogs]);
+
+  // Resolve selfie preview image (Cloudinary HTTPS vs authenticated local endpoint)
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let active = true;
+
+    const loadPhoto = async () => {
+      if (!previewLog || !previewLog.photoUrl || previewLog.photoUrl === "/regularized") {
+        setPreviewImageSrc(null);
+        return;
+      }
+      if (/^https?:\/\//i.test(previewLog.photoUrl) || previewLog.photoUrl.startsWith("data:")) {
+        setPreviewImageSrc(previewLog.photoUrl);
+        return;
+      }
+
+      setLoadingPhoto(true);
+      try {
+        const res = await axios.get(previewLog.photoUrl, { responseType: "blob" });
+        if (!active) return;
+        objectUrl = URL.createObjectURL(res.data);
+        setPreviewImageSrc(objectUrl);
+      } catch {
+        if (active) setPreviewImageSrc(null);
+      } finally {
+        if (active) setLoadingPhoto(false);
+      }
+    };
+
+    void loadPhoto();
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [previewLog]);
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const res = await axios.get("/trushift/logs/export", {
+        params: buildFilterParams(),
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `trushift-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(err?.message || err?.response?.data?.error?.message || err?.response?.data?.message || "Failed to export attendance logs CSV.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const displayedLogs = logs.filter((log) => {
+    if (geofenceFilter === "valid") return Boolean(log.geofenceVerified);
+    if (geofenceFilter === "breach") return !log.geofenceVerified;
+    return true;
   });
 
-  const verifiedCount = punchLogs.filter((l) => l.valid).length;
-  const breachCount = punchLogs.filter((l) => !l.valid).length;
+  const breachCount = Math.max(0, summary.total - summary.verified);
 
   return (
     <Page title="Trushift - Geotagged Check-in Logs">
@@ -134,20 +194,45 @@ export default function TrushiftLogsPage() {
             <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 flex items-center gap-2">
               Geotagged Check-in Logs
               <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400">
-                Live GPS & Selfie Audit
+                Live GPS &amp; Selfie Audit
               </Badge>
             </h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Audit employee GPS coordinates, site radius distance checks, and selfie verification logs
+              Audit employee GPS coordinates, site radius distance checks, GPS accuracy, and selfie verification photos
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outlined" className="flex items-center gap-1.5 text-xs">
+            <Button
+              variant="outlined"
+              onClick={() => void fetchSitesAndLogs()}
+              className="flex items-center gap-1.5 text-xs"
+            >
+              <ArrowPathIcon className="w-4 h-4" />
+              Refresh
+            </Button>
+            <Button
+              variant="outlined"
+              disabled={exporting || logs.length === 0}
+              onClick={() => void handleExportCsv()}
+              className="flex items-center gap-1.5 text-xs"
+            >
               <ArrowDownTrayIcon className="w-4 h-4" />
-              Export Audit CSV
+              {exporting ? "Exporting..." : "Export Audit CSV"}
             </Button>
           </div>
         </div>
+
+        {error && (
+          <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
+            <div className="flex items-center gap-2 font-medium">
+              <ExclamationTriangleIcon className="w-4 h-4" />
+              <span>{error}</span>
+            </div>
+            <Button variant="outlined" onClick={() => void fetchSitesAndLogs()} className="text-xs">
+              Retry
+            </Button>
+          </div>
+        )}
 
         {/* Summary KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -161,9 +246,11 @@ export default function TrushiftLogsPage() {
               </div>
             </div>
             <div className="mt-2 text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {punchLogs.length}
+              {loading ? "—" : summary.total}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Today&apos;s shift check-ins</div>
+            <div className="text-xs text-gray-500 mt-1">
+              {summary.checkIns} check-ins • {summary.checkOuts} check-outs
+            </div>
           </Card>
 
           <Card className="p-4 border border-gray-200 dark:border-gray-800 shadow-sm">
@@ -176,7 +263,7 @@ export default function TrushiftLogsPage() {
               </div>
             </div>
             <div className="mt-2 text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {verifiedCount}
+              {loading ? "—" : summary.verified}
             </div>
             <div className="text-xs text-gray-500 mt-1">GPS + selfie verified</div>
           </Card>
@@ -184,60 +271,85 @@ export default function TrushiftLogsPage() {
           <Card className="p-4 border border-gray-200 dark:border-gray-800 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                Geofence Exceptions
+                Exceptions / Overrides
               </span>
               <div className="p-2 rounded-lg text-rose-600 bg-rose-50 dark:bg-rose-900/30">
                 <XCircleIcon className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-2 text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {breachCount}
+              {loading ? "—" : breachCount}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Outside site boundary radius</div>
+            <div className="text-xs text-gray-500 mt-1">Outside boundary or flagged</div>
           </Card>
         </div>
 
         {/* Search & Filters */}
-        <Card className="p-4 border border-gray-200 dark:border-gray-800 shadow-sm flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 flex-1 min-w-[240px] max-w-md">
+        <Card className="p-4 border border-gray-200 dark:border-gray-800 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-[220px] max-w-sm">
             <div className="relative w-full">
               <MagnifyingGlassIcon className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by staff name, punch ID, EMP ID..."
+                placeholder="Search by staff name, username, site..."
                 className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5">
               <BuildingOffice2Icon className="w-4 h-4 text-gray-400" />
               <select
-                value={selectedSite}
-                onChange={(e) => setSelectedSite(e.target.value)}
-                className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-3 text-xs text-gray-700 dark:text-gray-300"
+                value={selectedSiteId}
+                onChange={(e) => setSelectedSiteId(e.target.value)}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-2.5 text-xs text-gray-700 dark:text-gray-300"
               >
                 <option value="all">All Sites</option>
-                <option value="Nehru Nagar">Kings Nehru Nagar</option>
-                <option value="Kings Vikhroli">Kings Vikhroli</option>
-                <option value="Samarth Vikhroli">Samarth Vikhroli</option>
-                <option value="Ghatkopar">Samarth Ghatkopar</option>
-                <option value="Andheri">Kings Andheri</option>
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
               </select>
             </div>
 
             <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-3 text-xs text-gray-700 dark:text-gray-300"
+              value={punchType}
+              onChange={(e) => setPunchType(e.target.value)}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-2.5 text-xs text-gray-700 dark:text-gray-300"
+            >
+              <option value="all">All Punch Types</option>
+              <option value="check_in">Check-in</option>
+              <option value="check_out">Check-out</option>
+            </select>
+
+            <select
+              value={geofenceFilter}
+              onChange={(e) => setGeofenceFilter(e.target.value)}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-2.5 text-xs text-gray-700 dark:text-gray-300"
             >
               <option value="all">All Statuses</option>
               <option value="valid">Verified Only</option>
-              <option value="breach">Geofence Breach</option>
+              <option value="breach">Outside / Override</option>
             </select>
+
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              title="From Date"
+              className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-2.5 text-xs text-gray-700 dark:text-gray-300"
+            />
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              title="To Date"
+              className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-2.5 text-xs text-gray-700 dark:text-gray-300"
+            />
           </div>
         </Card>
 
@@ -247,82 +359,226 @@ export default function TrushiftLogsPage() {
             <table className="w-full text-left text-xs text-gray-600 dark:text-gray-400">
               <thead className="bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold uppercase tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">Punch ID</th>
                   <th className="py-3 px-4">Staff Member</th>
                   <th className="py-3 px-4">Site</th>
                   <th className="py-3 px-4">Timestamp</th>
-                  <th className="py-3 px-4">Method</th>
-                  <th className="py-3 px-4">GPS Coordinates</th>
+                  <th className="py-3 px-4">GPS &amp; Accuracy</th>
                   <th className="py-3 px-4">Distance Check</th>
+                  <th className="py-3 px-4">Telemetry &amp; Selfie</th>
                   <th className="py-3 px-4">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {filteredLogs.length === 0 ? (
+                {loading ? (
                   <tr>
-                    <td colSpan={8} className="py-8 text-center text-gray-500">
+                    <td colSpan={7} className="py-10 text-center text-gray-400">
+                      Loading GPS &amp; selfie logs...
+                    </td>
+                  </tr>
+                ) : displayedLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-gray-500">
                       No check-in logs match the current filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                      <td className="py-3 px-4 font-mono text-gray-500">{log.id}</td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-gray-900 dark:text-gray-100">
-                          {log.name}
-                        </div>
-                        <div className="text-[11px] text-gray-500">
-                          {log.empId} • {log.role}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-gray-800 dark:text-gray-200">
-                          {log.site}
-                        </div>
-                        <div className="text-[11px] font-mono text-gray-500">{log.siteCode}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-mono text-indigo-600 font-medium">{log.time}</div>
-                        <div className="text-[11px] text-gray-500">
-                          {log.date} • {log.type}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="inline-flex items-center gap-1.5">
-                          <DevicePhoneMobileIcon className="w-4 h-4 text-gray-400" />
-                          {log.method}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px]">
-                        <span className="inline-flex items-center gap-1">
-                          <MapPinIcon className="w-3.5 h-3.5 text-gray-400" />
-                          {log.latLng}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs">
-                        {log.valid
-                          ? `Inside (${log.distanceMeters}m / ${log.geofenceLimit}m)`
-                          : `Outside (+${log.distanceMeters}m / ${log.geofenceLimit}m)`}
-                      </td>
-                      <td className="py-3 px-4">
-                        {log.valid ? (
-                          <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400">
-                            Verified Check-in
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-400">
-                            Geofence Breach
-                          </Badge>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  displayedLogs.map((log) => {
+                    const punchedDate = new Date(log.punchedAt);
+                    const dist = Math.round(Number(log.distanceMeters || 0));
+                    const radius = Number(log.geofenceRadiusMeters || 200);
+                    return (
+                      <tr key={log.uuid} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-gray-900 dark:text-gray-100">
+                            {log.staffName}
+                          </div>
+                          <div className="text-[11px] text-gray-500">
+                            @{log.username} • {log.roleName || "Staff"}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-gray-800 dark:text-gray-200">
+                            {log.siteName}
+                          </div>
+                          <div className="text-[11px] font-mono text-gray-500">{log.siteCode}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-mono text-indigo-600 font-medium">
+                            {punchedDate.toLocaleTimeString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </div>
+                          <div className="text-[11px] text-gray-500">
+                            {punchedDate.toLocaleDateString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            })}{" "}
+                            • {log.punchType === "check_out" ? "Check-out" : "Check-in"}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[11px]">
+                          <div className="inline-flex items-center gap-1">
+                            <MapPinIcon className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                            <span>
+                              {Number(log.latitude).toFixed(5)}, {Number(log.longitude).toFixed(5)}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-gray-400 mt-0.5">
+                            {log.gpsAccuracyMeters !== null && log.gpsAccuracyMeters !== undefined
+                              ? `Accuracy ±${Math.round(Number(log.gpsAccuracyMeters))}m`
+                              : "Web / Legacy Fix"}
+                            {log.syncSource === "offline_delayed" ? " • Offline Synced" : ""}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs">
+                          {log.geofenceVerified
+                            ? `Inside (${dist}m / ${radius}m)`
+                            : `Outside (${dist}m / ${radius}m)`}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewLog(log)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100 transition"
+                            >
+                              <CameraIcon className="w-3.5 h-3.5" />
+                              {log.photoUrl === "/regularized" ? "Details" : "Selfie"}
+                            </button>
+                            {log.livenessVerified && (
+                              <span
+                                title="ML Kit Liveness Verified"
+                                className="inline-flex items-center gap-0.5 text-[10px] text-emerald-600 font-semibold"
+                              >
+                                <ShieldCheckIcon className="w-3.5 h-3.5" />
+                                Liveness
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {log.syncSource === "regularization" ? (
+                            <Badge className="bg-blue-100 text-blue-800">Regularized</Badge>
+                          ) : log.geofenceVerified ? (
+                            <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400">
+                              Verified
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                              Override / Breach
+                            </Badge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         </Card>
+
+        {previewLog && (
+          <FormModal
+            title={`Attendance Selfie & Telemetry: ${previewLog.staffName}`}
+            subtitle={`${previewLog.siteName} (${previewLog.siteCode}) • ${new Date(
+              previewLog.punchedAt,
+            ).toLocaleString("en-IN")}`}
+            icon={<CameraIcon className="w-5 h-5" />}
+            onClose={() => setPreviewLog(null)}
+            maxWidth="lg"
+          >
+            <div className="space-y-4">
+              {previewLog.photoUrl === "/regularized" ? (
+                <div className="p-6 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-center space-y-1">
+                  <div className="text-sm font-bold text-blue-900 dark:text-blue-200">
+                    Regularized Attendance Record
+                  </div>
+                  <p className="text-xs text-blue-700 dark:text-blue-300">
+                    Approved by manager without live camera selfie capture.
+                  </p>
+                </div>
+              ) : loadingPhoto ? (
+                <div className="py-12 text-center text-xs text-gray-400">
+                  Loading authenticated attendance selfie...
+                </div>
+              ) : previewImageSrc ? (
+                <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 bg-black/5 flex justify-center max-h-[380px]">
+                  <img
+                    src={previewImageSrc}
+                    alt={`${previewLog.staffName} check-in selfie`}
+                    className="max-h-[380px] object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="p-6 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-center text-xs text-amber-800 dark:text-amber-200">
+                  Selfie preview unavailable or photo expired.
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-800">
+                  <div className="text-[10px] uppercase text-gray-400 font-bold">Punch Type</div>
+                  <div className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">
+                    {previewLog.punchType === "check_out" ? "Check-out" : "Check-in"}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-800">
+                  <div className="text-[10px] uppercase text-gray-400 font-bold">Distance / Radius</div>
+                  <div className="font-mono font-semibold text-gray-900 dark:text-gray-100 mt-0.5">
+                    {Math.round(Number(previewLog.distanceMeters))}m / {previewLog.geofenceRadiusMeters}m
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-800">
+                  <div className="text-[10px] uppercase text-gray-400 font-bold">GPS Accuracy</div>
+                  <div className="font-mono font-semibold text-gray-900 dark:text-gray-100 mt-0.5">
+                    {previewLog.gpsAccuracyMeters !== null && previewLog.gpsAccuracyMeters !== undefined
+                      ? `±${Math.round(Number(previewLog.gpsAccuracyMeters))}m`
+                      : "N/A"}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-800">
+                  <div className="text-[10px] uppercase text-gray-400 font-bold">Liveness Check</div>
+                  <div className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">
+                    {previewLog.livenessVerified ? "ML Kit Passed" : "Not Reported"}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-800">
+                  <div className="text-[10px] uppercase text-gray-400 font-bold">Integrity / Sync</div>
+                  <div className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">
+                    {previewLog.integrityStatus || "clean"} ({previewLog.syncSource || "online"})
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-800">
+                  <div className="text-[10px] uppercase text-gray-400 font-bold">Coordinates</div>
+                  <a
+                    href={`https://maps.google.com/?q=${previewLog.latitude},${previewLog.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-indigo-600 hover:underline mt-0.5 block truncate"
+                  >
+                    {Number(previewLog.latitude).toFixed(5)}, {Number(previewLog.longitude).toFixed(5)}
+                  </a>
+                </div>
+              </div>
+
+              {previewLog.remarks && (
+                <div className="p-3 rounded-lg bg-gray-50 dark:bg-dark-800 text-xs text-gray-700 dark:text-gray-300">
+                  <span className="font-semibold">Remarks: </span>
+                  {previewLog.remarks}
+                </div>
+              )}
+
+              <div className="flex justify-end pt-2">
+                <Button variant="outlined" onClick={() => setPreviewLog(null)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </FormModal>
+        )}
       </div>
     </Page>
   );

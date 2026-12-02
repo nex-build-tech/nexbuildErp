@@ -275,6 +275,10 @@ class _SelfieScreenState extends ConsumerState<SelfieScreen> {
                         : SelfieCameraView(
                             cameraService: cameraService,
                             isLiveMode: isLiveMode,
+                            livenessService: isLiveMode
+                                ? ref.read(faceLivenessServiceProvider)
+                                : null,
+                            tenantName: authState.tenantName,
                           ),
                   ),
                 ),
@@ -290,7 +294,7 @@ class _SelfieScreenState extends ConsumerState<SelfieScreen> {
                       ? Column(
                           children: [
                             Text(
-                              'Stamped with Kings logo, GPS (${punchState.capturedLatitude?.toStringAsFixed(5)}, ${punchState.capturedLongitude?.toStringAsFixed(5)}) & ${punchState.watermarkTimestamp ?? ''}',
+                              'Stamped with ${authState.tenantName.trim().isNotEmpty ? authState.tenantName.trim() : 'Company'} seal, GPS (${punchState.capturedLatitude?.toStringAsFixed(5)}, ${punchState.capturedLongitude?.toStringAsFixed(5)}${punchState.capturedAccuracyMeters != null ? ' ±${punchState.capturedAccuracyMeters!.round()}m' : ''}) & ${punchState.watermarkTimestamp ?? ''}',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 color: Colors.white70,
@@ -307,9 +311,11 @@ class _SelfieScreenState extends ConsumerState<SelfieScreen> {
                                         ? null
                                         : () {
                                             ref
+                                                .read(faceLivenessServiceProvider)
+                                                .resetSession();
+                                            ref
                                                 .read(punchProvider.notifier)
                                                 .clearPreview();
-                                            _handleCapture();
                                           },
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: Colors.white,
@@ -408,7 +414,7 @@ class _SelfieScreenState extends ConsumerState<SelfieScreen> {
                             const SizedBox(height: AppSpacing.md),
                             Text(
                               isLiveMode
-                                  ? 'Tap shutter to capture photo with GPS & Kings watermark'
+                                  ? 'Tap shutter to capture photo with GPS & company watermark'
                                   : 'Front camera · Live photo only · No gallery upload',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: Colors.white.withValues(alpha: 0.6),
@@ -551,7 +557,7 @@ class _SelfieScreenState extends ConsumerState<SelfieScreen> {
                       const SizedBox(height: 2.0),
                       Text(
                         punchState.isCapturing
-                            ? 'Applying GPS, timestamp & Kings logo'
+                            ? 'Applying GPS, timestamp & company watermark'
                             : 'Checking face alignment and location',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: Colors.white70,

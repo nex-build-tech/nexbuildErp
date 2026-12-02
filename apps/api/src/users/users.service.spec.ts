@@ -1,5 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { UsersService, CurrentUserPayload, isLowerRole, isSalesRole } from './users.service';
+import {
+  UsersService,
+  CurrentUserPayload,
+  isLowerRole,
+  isAdminAssignableRole,
+} from './users.service';
 import { DatabaseService } from '../database/database.service';
 import { ForbiddenException, BadRequestException, NotFoundException } from '@nestjs/common';
 
@@ -189,23 +194,23 @@ describe('UsersService & RBAC Logic', () => {
     });
   });
 
-  describe('isSalesRole helper', () => {
-    it('should identify sales and CRM roles as sales roles', () => {
-      expect(isSalesRole('sales_head')).toBe(true);
-      expect(isSalesRole('presales')).toBe(true);
-      expect(isSalesRole('sales_exec')).toBe(true);
-      expect(isSalesRole('crm_exec')).toBe(true);
-      expect(isSalesRole('crm_accounts')).toBe(true);
-      expect(isSalesRole('channel_partner')).toBe(true);
+  describe('isAdminAssignableRole helper', () => {
+    it('allows Admin to assign all operational staff and engineering roles', () => {
+      expect(isAdminAssignableRole('sales_head')).toBe(true);
+      expect(isAdminAssignableRole('sales_exec')).toBe(true);
+      expect(isAdminAssignableRole('presales')).toBe(true);
+      expect(isAdminAssignableRole('store')).toBe(true);
+      expect(isAdminAssignableRole('purchase')).toBe(true);
+      expect(isAdminAssignableRole('sitemgr')).toBe(true);
+      expect(isAdminAssignableRole('site_engineer')).toBe(true);
+      expect(isAdminAssignableRole('employee')).toBe(true);
     });
 
-    it('should identify non-sales roles as false', () => {
-      expect(isSalesRole('super_admin')).toBe(false);
-      expect(isSalesRole('boss')).toBe(false);
-      expect(isSalesRole('admin')).toBe(false);
-      expect(isSalesRole('store')).toBe(false);
-      expect(isSalesRole('purchase')).toBe(false);
-      expect(isSalesRole('sitemgr')).toBe(false);
+    it('blocks privileged administrator roles from tenant admin assignment', () => {
+      expect(isAdminAssignableRole('super_admin')).toBe(false);
+      expect(isAdminAssignableRole('boss')).toBe(false);
+      expect(isAdminAssignableRole('admin')).toBe(false);
+      expect(isAdminAssignableRole('')).toBe(false);
     });
   });
 
@@ -254,15 +259,19 @@ describe('UsersService & RBAC Logic', () => {
           email: 'newadmin@kings.in',
           roleId: 3,
         }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ForbiddenException);
     });
 
-    it('prevents Admin from creating non-sales role users (e.g. store keeper)', async () => {
+    it('allows Admin to create operational staff roles (e.g. sitemgr) and blocks boss escalation', async () => {
+      mockDbService.db.delete = jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue([]),
+      });
+
       mockDbService.db.select = jest.fn().mockReturnValue({
         from: jest.fn().mockReturnValue({
           where: jest.fn().mockReturnValue({
             limit: jest.fn().mockResolvedValue([
-              { id: 5, code: 'store', name: 'Store Keeper' },
+              { id: 2, code: 'boss', name: 'Boss / Owner' },
             ]),
           }),
         }),
@@ -270,12 +279,37 @@ describe('UsersService & RBAC Logic', () => {
 
       await expect(
         service.create(adminCaller, {
-          username: 'newstore',
-          fullName: 'New Store Keeper',
-          email: 'newstore@kings.in',
-          roleId: 5,
+          username: 'newboss',
+          fullName: 'New Boss',
+          email: 'newboss@kings.in',
+          roleId: 2,
         }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ForbiddenException);
+
+      let callCount = 0;
+      mockDbService.db.select = jest.fn().mockImplementation(() => ({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockImplementation(() => {
+              callCount++;
+              if (callCount === 1) {
+                return Promise.resolve([{ id: 6, code: 'sitemgr', name: 'Site Manager' }]);
+              }
+              return Promise.resolve([]);
+            }),
+          }),
+        }),
+      }));
+
+      const created = await service.create(adminCaller, {
+        username: 'site_ramesh',
+        fullName: 'Ramesh Patil',
+        email: 'ramesh@kings.in',
+        roleId: 6,
+      });
+
+      expect(created.username).toBe('site_ramesh');
+      expect(created.role.code).toBe('sitemgr');
     });
 
     it('allows Admin to create a sales role user', async () => {

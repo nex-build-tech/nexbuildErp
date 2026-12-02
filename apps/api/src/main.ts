@@ -1,14 +1,13 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import express from 'express';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
-import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -16,7 +15,7 @@ import { AllExceptionFilter } from './common/filters/all-exception.filter';
 import { APP_NAME, API_PREFIX } from '@builderp/shared';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     // Pino logger replaces NestJS default logger
     bufferLogs: true,
   });
@@ -24,16 +23,12 @@ async function bootstrap(): Promise<void> {
   // ── Pino logger ────────────────────────────────────────────────────────
   app.useLogger(app.get(Logger));
 
-  // ── Body size limit (base64 images in company/project media payloads) ──
-  app.use(express.json({ limit: '15mb' }));
-  app.use(express.urlencoded({ limit: '15mb', extended: true }));
-
-  // ── Security middleware ────────────────────────────────────────────────
+  // ── Security middleware & body limits ──────────────────────────────────
   app.use(helmet());
   app.use(compression());
   app.use(cookieParser());
-  app.use(json({ limit: '8mb' }));
-  app.use(urlencoded({ extended: true, limit: '8mb' }));
+  app.useBodyParser('json', { limit: '15mb' });
+  app.useBodyParser('urlencoded', { limit: '15mb', extended: true });
 
   // ── CORS ───────────────────────────────────────────────────────────────
   const config = app.get(ConfigService);

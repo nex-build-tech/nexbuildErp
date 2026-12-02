@@ -35,12 +35,9 @@ export default function RealtyReportsPage() {
   // Company and Site Filter Hook
   const {
     companies,
-    sites,
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
     loading: filterLoading,
@@ -191,11 +188,10 @@ export default function RealtyReportsPage() {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key as ReportTab)}
-              className={`whitespace-nowrap px-3 py-2 rounded-lg transition-colors ${
-                activeTab === tab.key
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              }`}
+              className={`whitespace-nowrap px-3 py-2 rounded-lg transition-colors ${activeTab === tab.key
+                ? "bg-blue-600 text-white shadow-sm"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
             >
               {tab.label}
             </button>
@@ -415,38 +411,37 @@ export default function RealtyReportsPage() {
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {reportsPagination.pagedItems.map((row: any, idx: number) => (
                     <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        {Object.keys(row).map((col) => {
-                          const val = row[col];
-                          const isCurrency =
-                            typeof val === "number" &&
-                            (col.toLowerCase().includes("amount") ||
-                              col.toLowerCase().includes("total") ||
-                              col.toLowerCase().includes("rate") ||
-                              col.toLowerCase().includes("due") ||
-                              col.toLowerCase().includes("received") ||
-                              col.toLowerCase().includes("collected") ||
-                              col.toLowerCase().includes("demanded") ||
-                              col.toLowerCase().includes("cgst") ||
-                              col.toLowerCase().includes("sgst") ||
-                              col.toLowerCase().includes("gst") ||
-                              col.toLowerCase().includes("cost") ||
-                              col.toLowerCase().includes("forfeiture") ||
-                              col.toLowerCase().includes("refund") ||
-                              col.toLowerCase().includes("tds"));
+                      {Object.keys(row).map((col) => {
+                        const val = row[col];
+                        const isCurrency =
+                          typeof val === "number" &&
+                          (col.toLowerCase().includes("amount") ||
+                            col.toLowerCase().includes("total") ||
+                            col.toLowerCase().includes("rate") ||
+                            col.toLowerCase().includes("due") ||
+                            col.toLowerCase().includes("received") ||
+                            col.toLowerCase().includes("collected") ||
+                            col.toLowerCase().includes("demanded") ||
+                            col.toLowerCase().includes("cgst") ||
+                            col.toLowerCase().includes("sgst") ||
+                            col.toLowerCase().includes("gst") ||
+                            col.toLowerCase().includes("cost") ||
+                            col.toLowerCase().includes("forfeiture") ||
+                            col.toLowerCase().includes("refund") ||
+                            col.toLowerCase().includes("tds"));
 
-                          return (
-                            <td
-                              key={col}
-                              className={`px-4 py-2.5 whitespace-nowrap ${
-                                isCurrency ? "text-right font-mono font-medium" : ""
+                        return (
+                          <td
+                            key={col}
+                            className={`px-4 py-2.5 whitespace-nowrap ${isCurrency ? "text-right font-mono font-medium" : ""
                               }`}
-                            >
-                              {isCurrency ? formatCurrency(val) : String(val ?? "-")}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
+                          >
+                            {isCurrency ? formatCurrency(val) : String(val ?? "-")}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             )}

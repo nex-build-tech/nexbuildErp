@@ -249,6 +249,62 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: AppSpacing.md),
                     ],
 
+                    // GPS Weak Accuracy Warning Banner (> site maxAccuracyMeters)
+                    if (state.hasAssignedSites &&
+                        !state.siteMissingCoordinates &&
+                        state.locationError == null &&
+                        !state.isMockLocationDetected &&
+                        state.isAccuracyTooLow) ...[
+                      _AttendanceBlockCard(
+                        icon: Icons.network_check_rounded,
+                        title: 'Weak GPS signal accuracy',
+                        message:
+                            'Current accuracy is ±${state.gpsAccuracyMeters?.round() ?? 0} m (required ≤ ${state.selectedLocation.maxAccuracyMeters.round()} m). Step outdoors for a stronger GPS lock.',
+                        actionLabel: 'Retry GPS',
+                        onAction: () => notifier.refreshLocation(),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
+                    // Active Approved Override Banner
+                    if (notifier.activeOverrideUuid != null &&
+                        state.isInsideGeofence) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.successContainer,
+                          borderRadius: AppSpacing.borderRadiusInput,
+                          border: Border.all(
+                            color: AppColors.success.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.verified_user_rounded,
+                              size: 18.0,
+                              color: AppColors.success,
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                'Supervisor geofence override active for ${state.selectedLocation.name}.',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: AppColors.success,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+
                     // 2. Outside-Site Alert (when outside geofence boundary)
                     if (state.hasAssignedSites &&
                         !state.siteMissingCoordinates &&
@@ -299,6 +355,51 @@ class HomeScreen extends ConsumerWidget {
                           context.go('/today');
                         }
                       },
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Leaves, Holidays & Requests Shortcut
+                    Card(
+                      elevation: 0,
+                      margin: EdgeInsets.zero,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: AppSpacing.borderRadiusCard,
+                        side: BorderSide(color: AppColors.cardBorder),
+                      ),
+                      child: ListTile(
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(
+                            color: AppColors.primaryContainer,
+                            borderRadius: AppSpacing.borderRadiusInput,
+                          ),
+                          child: const Icon(
+                            Icons.event_note_rounded,
+                            color: AppColors.primary,
+                            size: 20,
+                          ),
+                        ),
+                        title: Text(
+                          'Leaves, Holidays & Requests',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Apply leave, check balances & track approvals',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () {
+                          final router = GoRouter.maybeOf(context);
+                          if (router != null) {
+                            context.push('/leaves');
+                          }
+                        },
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
 

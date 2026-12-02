@@ -59,7 +59,7 @@ export default function ProfileSetupPage() {
       await refreshUser();
       const target = searchParams.get("redirect");
       const safeTarget =
-        target && target.startsWith("/") && target !== "/profile-setup" ? target : "/";
+        target && target.startsWith("/") && target !== "/profile-setup" ? target : "/dashboard";
       navigate(safeTarget, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to complete profile setup.");

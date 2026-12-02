@@ -113,12 +113,9 @@ export default function RealtyChannelPartnersPage() {
   // Company and Site Filter Hook
   const {
     companies,
-    sites,
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });

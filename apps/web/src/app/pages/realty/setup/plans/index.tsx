@@ -14,12 +14,6 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 
-interface SiteItem {
-  id: number;
-  code: string;
-  name: string;
-}
-
 interface PayStageItem {
   id: number;
   code: string;
@@ -306,22 +300,20 @@ export default function PaymentPlansPage() {
         <div className="flex items-center gap-2 border-b border-slate-200 dark:border-dark-700">
           <button
             onClick={() => setActiveTab("schemes")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-all ${
-              activeTab === "schemes"
-                ? "border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400"
-                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-dark-400 dark:hover:text-dark-200"
-            }`}
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-all ${activeTab === "schemes"
+              ? "border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:text-dark-400 dark:hover:text-dark-200"
+              }`}
           >
             <TableCellsIcon className="size-4" />
             Payment Schemes ({schemes.length})
           </button>
           <button
             onClick={() => setActiveTab("stages")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-all ${
-              activeTab === "stages"
-                ? "border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400"
-                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-dark-400 dark:hover:text-dark-200"
-            }`}
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-all ${activeTab === "stages"
+              ? "border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:text-dark-400 dark:hover:text-dark-200"
+              }`}
           >
             <CheckCircleIcon className="size-4" />
             Milestone Pay Stages A–U ({payStages.length})
@@ -483,54 +475,53 @@ export default function PaymentPlansPage() {
                 </div>
               </div>
             ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
-                  <tr>
-                    <th className="py-2.5 px-3">Stage Code</th>
-                    <th className="py-2.5 px-3">Milestone Name</th>
-                    <th className="py-2.5 px-3">Default %</th>
-                    <th className="py-2.5 px-3">Linked to Construction?</th>
-                    <th className="py-2.5 px-3">Site Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
-                  {stagesPagination.pagedItems.map((st) => (
-                    <tr key={st.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
-                      <td className="py-2.5 px-3 font-mono font-bold text-primary-600 text-sm">
-                        {st.code}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-dark-100">
-                        {st.name}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-slate-800 dark:text-dark-200">
-                        {parseFloat(st.defaultPct).toFixed(2)}%
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {st.isConstructionLinked ? (
-                          <span className="text-primary-600 font-semibold flex items-center gap-1">
-                            <CheckBadgeIcon className="size-4" /> DPR Linked
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">Time / Agreement</span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            st.status === "completed"
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
+                    <tr>
+                      <th className="py-2.5 px-3">Stage Code</th>
+                      <th className="py-2.5 px-3">Milestone Name</th>
+                      <th className="py-2.5 px-3">Default %</th>
+                      <th className="py-2.5 px-3">Linked to Construction?</th>
+                      <th className="py-2.5 px-3">Site Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
+                    {stagesPagination.pagedItems.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
+                        <td className="py-2.5 px-3 font-mono font-bold text-primary-600 text-sm">
+                          {st.code}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-dark-100">
+                          {st.name}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-slate-800 dark:text-dark-200">
+                          {parseFloat(st.defaultPct).toFixed(2)}%
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {st.isConstructionLinked ? (
+                            <span className="text-primary-600 font-semibold flex items-center gap-1">
+                              <CheckBadgeIcon className="size-4" /> DPR Linked
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Time / Agreement</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${st.status === "completed"
                               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
                               : "bg-slate-100 text-slate-600 dark:bg-dark-700 dark:text-slate-400"
-                          }`}
-                        >
-                          {st.status === "completed" ? "Completed (Eligible)" : "Pending"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                              }`}
+                          >
+                            {st.status === "completed" ? "Completed (Eligible)" : "Pending"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             <TablePagination pagination={stagesPagination} />
           </Card>
@@ -602,11 +593,10 @@ export default function PaymentPlansPage() {
 
                 {/* 100% Rule Live Validation Box */}
                 <div
-                  className={`p-4 rounded-2xl border flex items-center justify-between ${
-                    isTotal100
-                      ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
-                      : "bg-rose-50 border-rose-200 dark:bg-rose-950/20 dark:border-rose-800 text-rose-800 dark:text-rose-300"
-                  }`}
+                  className={`p-4 rounded-2xl border flex items-center justify-between ${isTotal100
+                    ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
+                    : "bg-rose-50 border-rose-200 dark:bg-rose-950/20 dark:border-rose-800 text-rose-800 dark:text-rose-300"
+                    }`}
                 >
                   <div className="flex items-center gap-3">
                     {isTotal100 ? (
@@ -619,8 +609,8 @@ export default function PaymentPlansPage() {
                         {isTotal100
                           ? "100.00% Valid Payment Schedule"
                           : `Total: ${currentTotalPct.toFixed(2)}% (Difference: ${(
-                              currentTotalPct - 100
-                            ).toFixed(2)}%)`}
+                            currentTotalPct - 100
+                          ).toFixed(2)}%)`}
                       </span>
                       <span className="text-xs opacity-80">
                         {isTotal100
@@ -651,33 +641,33 @@ export default function PaymentPlansPage() {
                     </Button>
                   </div>
                 ) : (
-                <div className="max-h-60 overflow-y-auto space-y-2 border rounded-2xl p-3 dark:border-dark-700 divide-y dark:divide-dark-700">
-                  {payStages.map((st) => (
-                    <div key={st.id} className="flex items-center justify-between py-1.5 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-primary-600 w-6">{st.code}</span>
-                        <span className="text-slate-800 dark:text-dark-200 truncate max-w-xs">{st.name}</span>
+                  <div className="max-h-60 overflow-y-auto space-y-2 border rounded-2xl p-3 dark:border-dark-700 divide-y dark:divide-dark-700">
+                    {payStages.map((st) => (
+                      <div key={st.id} className="flex items-center justify-between py-1.5 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-primary-600 w-6">{st.code}</span>
+                          <span className="text-slate-800 dark:text-dark-200 truncate max-w-xs">{st.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            step="0.0001"
+                            min={0}
+                            max={100}
+                            value={schemeStageInputs[st.id] ?? 0}
+                            onChange={(e) =>
+                              setSchemeStageInputs({
+                                ...schemeStageInputs,
+                                [st.id]: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="w-20 rounded-lg border text-right px-2 py-1 font-mono text-xs"
+                          />
+                          <span className="text-slate-400">%</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          step="0.0001"
-                          min={0}
-                          max={100}
-                          value={schemeStageInputs[st.id] ?? 0}
-                          onChange={(e) =>
-                            setSchemeStageInputs({
-                              ...schemeStageInputs,
-                              [st.id]: parseFloat(e.target.value) || 0,
-                            })
-                          }
-                          className="w-20 rounded-lg border text-right px-2 py-1 font-mono text-xs"
-                        />
-                        <span className="text-slate-400">%</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
                 )}
 
                 <div className="flex items-center justify-end gap-3 pt-3 border-t dark:border-dark-700">

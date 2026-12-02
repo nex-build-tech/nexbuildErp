@@ -53,10 +53,18 @@ abstract final class AttendanceLogic {
       }
     }
 
-    // Handle trailing open session
+    // Handle trailing open session: only accrue live elapsed time up to `now`
+    // when inspecting TODAY's punches; past days with a missed Punch Out do not
+    // artificially inflate hours up to today's clock.
     if (currentIn != null) {
       final currentTime = now ?? DateTime.now();
-      final duration = currentTime.difference(currentIn.timestamp);
+      final isSameCalendarDay =
+          currentIn.timestamp.year == currentTime.year &&
+          currentIn.timestamp.month == currentTime.month &&
+          currentIn.timestamp.day == currentTime.day;
+      final duration = isSameCalendarDay
+          ? currentTime.difference(currentIn.timestamp)
+          : Duration.zero;
       sessions.add(
         WorkSession(
           inTime: currentIn.timestamp,

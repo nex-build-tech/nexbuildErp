@@ -11,6 +11,7 @@ import '../features/auth/providers/auth_provider.dart';
 import '../features/gallery/presentation/widget_gallery_screen.dart';
 import '../features/history/presentation/history_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/leaves/presentation/leaves_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/punch/presentation/punch_success_screen.dart';
 import '../features/punch/presentation/selfie_screen.dart';
@@ -29,6 +30,18 @@ String? _redirectRoute(
         ? ref.read(authProvider)
         : ProviderScope.containerOf(context, listen: false).read(authProvider);
     final loc = state.matchedLocation;
+
+    const publicRoutes = <String>{
+      '/splash',
+      '/login',
+      '/otp',
+      '/permissions',
+      '/gallery',
+    };
+
+    if (!authState.isAuthenticated && !publicRoutes.contains(loc)) {
+      return authState.hasPendingErpOtp ? '/otp' : '/login';
+    }
 
     if (authState.isAuthenticated &&
         authState.isLiveErpSession &&
@@ -50,10 +63,26 @@ String? _redirectRoute(
   }
 }
 
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.listen<AuthState>(authProvider, (prev, next) {
+    if (prev?.isAuthenticated != next.isAuthenticated ||
+        prev?.profileCompleted != next.profileCompleted ||
+        prev?.hasPendingErpOtp != next.hasPendingErpOtp ||
+        prev?.hasCompletedPermissions != next.hasCompletedPermissions) {
+      refreshNotifier.ping();
+    }
+  });
+  ref.onDispose(refreshNotifier.dispose);
+
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/splash',
+    refreshListenable: refreshNotifier,
     redirect: (context, state) => _redirectRoute(ref, context, state),
     routes: appRouter.configuration.routes,
   );
@@ -83,6 +112,11 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/permissions',
       builder: (context, state) => const PermissionsScreen(),
+    ),
+    GoRoute(
+      path: '/leaves',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => const LeavesScreen(),
     ),
     GoRoute(
       path: '/gallery',

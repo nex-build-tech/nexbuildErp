@@ -41,9 +41,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 5. Lands on OtpScreen
-    expect(find.text('Enter OTP sent by SMS'), findsOneWidget);
+    expect(find.text('TrueShift Verification'), findsOneWidget);
     expect(find.textContaining('Mobile: +91 98765 43210'), findsOneWidget);
-    expect(find.text('Verify OTP'), findsOneWidget);
+    expect(find.text('Verify & Sign In'), findsOneWidget);
 
     // Find all 6 digit TextFields
     final textFields = find.byType(TextField);
@@ -55,7 +55,7 @@ void main() {
     }
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Verify OTP'));
+    await tester.tap(find.text('Verify & Sign In'));
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
 
@@ -77,10 +77,10 @@ void main() {
     expect(find.text('Permissions required'), findsOneWidget);
     expect(find.text('Camera access'), findsOneWidget);
     expect(find.text('Location access'), findsOneWidget);
-    expect(find.text('Continue to Home'), findsOneWidget);
+    expect(find.text('Allow Permissions & Continue'), findsOneWidget);
 
-    // 9. Tap Continue to Home -> Lands on HomeScreen
-    await tester.tap(find.text('Continue to Home'));
+    // 9. Tap Allow Permissions & Continue -> Lands on HomeScreen
+    await tester.tap(find.text('Allow Permissions & Continue'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Ramesh'), findsOneWidget);

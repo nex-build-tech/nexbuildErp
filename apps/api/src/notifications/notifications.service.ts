@@ -1,10 +1,11 @@
-import { Injectable, Inject } from '@nestjs/common';
-import { v4 as uuidv4 } from 'uuid';
+import { Injectable, Inject, Optional } from '@nestjs/common';
+import { randomUUID as uuidv4 } from 'crypto';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { notifications } from '../database/schema';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import { QueueService, NotificationJobData } from './queue.service';
+import { FcmService } from './fcm.service';
 import {
   WhatsAppProvider,
   WHATSAPP_PROVIDER,
@@ -13,7 +14,18 @@ import {
 export interface CreateNotificationDto {
   userId?: number;
   roleCode?: string;
-  type: 'PO_APPROVAL' | 'PO_SENT' | 'GRN_DONE' | 'LOW_STOCK' | 'RA_BILL_CERTIFIED' | 'SYSTEM';
+  type:
+    | 'PO_APPROVAL'
+    | 'PO_SENT'
+    | 'GRN_DONE'
+    | 'LOW_STOCK'
+    | 'RA_BILL_CERTIFIED'
+    | 'TRUSHIFT_PUNCH'
+    | 'TRUSHIFT_LATE'
+    | 'TRUSHIFT_LEAVE'
+    | 'TRUSHIFT_REGULARIZATION'
+    | 'TRUSHIFT_OVERRIDE'
+    | 'SYSTEM';
   title: string;
   message: string;
   data?: Record<string, any>;
@@ -28,7 +40,8 @@ export class NotificationsService {
     private readonly databaseService: DatabaseService,
     private readonly queueService: QueueService,
     @Inject(WHATSAPP_PROVIDER)
-    private readonly whatsAppProvider: WhatsAppProvider
+    private readonly whatsAppProvider: WhatsAppProvider,
+    @Optional() private readonly fcmService?: FcmService,
   ) {}
 
   /**
@@ -72,6 +85,32 @@ export class NotificationsService {
     // If channel is WHATSAPP or ALL and phone is present, trigger WhatsApp provider
     if ((dto.channel === 'WHATSAPP' || dto.channel === 'ALL') && dto.recipientPhone) {
       await this.whatsAppProvider.sendTextMessage(dto.recipientPhone, `*${dto.title}*\n${dto.message}`);
+    }
+
+    // Dispatch FCM push notification when Firebase credentials are configured
+    if (this.fcmService?.isConfigured) {
+      const pushData: Record<string, string> = {
+        notificationUuid: notifUuid,
+        type: dto.type,
+        ...(dto.data
+          ? Object.fromEntries(
+              Object.entries(dto.data).map(([k, v]) => [k, String(v)]),
+            )
+          : {}),
+      };
+      if (dto.userId) {
+        void this.fcmService.sendToUser(tenantId, dto.userId, {
+          title: dto.title,
+          body: dto.message,
+          data: pushData,
+        });
+      } else if (dto.roleCode) {
+        void this.fcmService.sendToRoles(tenantId, [dto.roleCode], {
+          title: dto.title,
+          body: dto.message,
+          data: pushData,
+        });
+      }
     }
 
     return {
@@ -140,9 +179,10 @@ export class NotificationsService {
     const limit = options.limit || 20;
     const offset = (page - 1) * limit;
 
+    const userRoleCode = user.roleCode || user.role || 'user';
     const conditions = [
       eq(notifications.tenantId, tenant.id),
-      sql`(${notifications.userId} = ${user.id} OR ${notifications.userId} IS NULL OR ${notifications.roleCode} = ${user.role || 'user'})`,
+      sql`(${notifications.userId} = ${user.id} OR (${notifications.userId} IS NULL AND (${notifications.roleCode} = ${userRoleCode} OR ${notifications.roleCode} IS NULL)))`,
     ];
 
     if (options.unreadOnly) {
@@ -193,10 +233,11 @@ export class NotificationsService {
    * Get unread notifications count for header badge
    */
   async getUnreadCount(tenant: TenantContext, user: any): Promise<number> {
+    const userRoleCode = user.roleCode || user.role || 'user';
     const conditions = [
       eq(notifications.tenantId, tenant.id),
       eq(notifications.isRead, false),
-      sql`(${notifications.userId} = ${user.id} OR ${notifications.userId} IS NULL OR ${notifications.roleCode} = ${user.role || 'user'})`,
+      sql`(${notifications.userId} = ${user.id} OR (${notifications.userId} IS NULL AND (${notifications.roleCode} = ${userRoleCode} OR ${notifications.roleCode} IS NULL)))`,
     ];
 
     const [result] = await this.databaseService.db
@@ -223,6 +264,7 @@ export class NotificationsService {
    * Mark all unread notifications as read for current user
    */
   async markAllAsRead(tenant: TenantContext, user: any) {
+    const userRoleCode = user.roleCode || user.role || 'user';
     await this.databaseService.db
       .update(notifications)
       .set({ isRead: true, readAt: new Date() })
@@ -230,7 +272,7 @@ export class NotificationsService {
         and(
           eq(notifications.tenantId, tenant.id),
           eq(notifications.isRead, false),
-          sql`(${notifications.userId} = ${user.id} OR ${notifications.userId} IS NULL OR ${notifications.roleCode} = ${user.role || 'user'})`
+          sql`(${notifications.userId} = ${user.id} OR (${notifications.userId} IS NULL AND (${notifications.roleCode} = ${userRoleCode} OR ${notifications.roleCode} IS NULL)))`
         )
       );
 

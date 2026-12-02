@@ -66,7 +66,7 @@
   "logoutConfirmMessage": "तुम्हाला खरंच लॉग आउट करायचे आहे का? पुन्हा लॉगिन करण्यासाठी तुमचा नोंदणीकृत मोबाइल नंबर लागेल.",
   "cancel": "रद्द करा",
   "primaryLocation": "प्राथमिक",
-  "boundDevice": "या डिव्हाइसशी जोडलेले (Samsung Galaxy M34)",
+  "boundDevice": "या प्रमाणित डिव्हाइसशी जोडलेले",
   "offlineMode": "ऑफलाइन मोड",
   "offlineModeDesc": "पंच स्थानिक पातळीवर जतन केले जातील आणि नेटवर्क आल्यावर सिंक होतील.",
   "pendingSync": "सिंक प्रलंबित",
@@ -78,5 +78,9 @@
   "batteryGuideTitle": "बॅटरी ऑप्टिमायझेशन मार्गदर्शन",
   "batteryGuideSubtitle": "जीपीएस स्लीप आणि बॅकग्राउंड किल थांबवण्यासाठी",
   "batteryGuideHeading": "TrueShift अनियंत्रित ठेवा",
-  "understood": "समजले"
+  "understood": "समजले",
+  "leavesTitle": "रजा, सुट्ट्या आणि विनंत्या",
+  "applyLeave": "रजेसाठी अर्ज करा",
+  "gpsAccuracyWeak": "कमकुवत जीपीएस सिग्नल अचूकता",
+  "cameraLiveReady": "थेट कॅमेरा · जीपीएस वॉटरमार्क"
 }

@@ -13,7 +13,6 @@ import {
   MapPinIcon,
   ChartBarIcon,
   DevicePhoneMobileIcon,
-  KeyIcon,
 } from "@heroicons/react/24/outline";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { useForm } from "react-hook-form";

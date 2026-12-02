@@ -1,9 +1,22 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/api_client.dart';
+import '../../../core/services/device_metadata_service.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/services/push_notification_service.dart';
+import '../../../core/services/secure_storage_service.dart';
 import '../../../data/models/employee.dart';
+
+final secureStorageProvider = Provider<SecureStorageService>((ref) {
+  return SecureStorageService();
+});
+
+final deviceMetadataProvider = Provider<DeviceMetadataService>((ref) {
+  return DeviceMetadataService();
+});
 
 final apiClientProvider = Provider<ErpApiClient>((ref) {
   return ErpApiClient();
@@ -23,8 +36,10 @@ class AuthState {
     this.isAuthenticated = false,
     this.hasCompletedPermissions = false,
     this.accessToken,
+    this.refreshToken,
     this.tenantSlug = 'kings',
-    this.apiBaseUrl = 'https://dazclothess.com/api/v1',
+    this.tenantName = 'NexBuild ERP',
+    this.apiBaseUrl = 'https://nexbuilderp.com/api/v1',
     this.userId,
     this.username,
     this.fullName,
@@ -32,6 +47,10 @@ class AuthState {
     this.roleName,
     this.profileCompleted = true,
     this.assignedSiteIds = const [],
+    this.pendingOtpUserId,
+    this.pendingOtpUsername,
+    this.pendingOtpPhone,
+    this.pendingOtpMessage,
   });
 
   final String? phoneNumber;
@@ -44,7 +63,9 @@ class AuthState {
 
   // Live NexBuildERP session fields
   final String? accessToken;
+  final String? refreshToken;
   final String tenantSlug;
+  final String tenantName;
   final String apiBaseUrl;
   final int? userId;
   final String? username;
@@ -54,8 +75,16 @@ class AuthState {
   final bool profileCompleted;
   final List<String> assignedSiteIds;
 
+  // Pending 2-step ERP OTP challenge fields
+  final int? pendingOtpUserId;
+  final String? pendingOtpUsername;
+  final String? pendingOtpPhone;
+  final String? pendingOtpMessage;
+
   bool get isLiveErpSession =>
       accessToken != null && accessToken!.trim().isNotEmpty;
+
+  bool get hasPendingErpOtp => pendingOtpUserId != null;
 
   Employee toEmployee() {
     return Employee(
@@ -70,6 +99,7 @@ class AuthState {
       shiftStart: '09:00 AM',
       shiftEnd: '06:00 PM',
       phone: phoneNumber ?? '',
+      tenantName: tenantName,
     );
   }
 
@@ -83,8 +113,10 @@ class AuthState {
     bool? isAuthenticated,
     bool? hasCompletedPermissions,
     String? accessToken,
+    String? refreshToken,
     bool clearAccessToken = false,
     String? tenantSlug,
+    String? tenantName,
     String? apiBaseUrl,
     int? userId,
     String? username,
@@ -93,6 +125,11 @@ class AuthState {
     String? roleName,
     bool? profileCompleted,
     List<String>? assignedSiteIds,
+    int? pendingOtpUserId,
+    String? pendingOtpUsername,
+    String? pendingOtpPhone,
+    String? pendingOtpMessage,
+    bool clearPendingOtp = false,
   }) {
     return AuthState(
       phoneNumber: phoneNumber ?? this.phoneNumber,
@@ -104,7 +141,10 @@ class AuthState {
       hasCompletedPermissions:
           hasCompletedPermissions ?? this.hasCompletedPermissions,
       accessToken: clearAccessToken ? null : (accessToken ?? this.accessToken),
+      refreshToken:
+          clearAccessToken ? null : (refreshToken ?? this.refreshToken),
       tenantSlug: tenantSlug ?? this.tenantSlug,
+      tenantName: tenantName ?? this.tenantName,
       apiBaseUrl: apiBaseUrl ?? this.apiBaseUrl,
       userId: userId ?? this.userId,
       username: username ?? this.username,
@@ -113,6 +153,16 @@ class AuthState {
       roleName: roleName ?? this.roleName,
       profileCompleted: profileCompleted ?? this.profileCompleted,
       assignedSiteIds: assignedSiteIds ?? this.assignedSiteIds,
+      pendingOtpUserId:
+          clearPendingOtp ? null : (pendingOtpUserId ?? this.pendingOtpUserId),
+      pendingOtpUsername: clearPendingOtp
+          ? null
+          : (pendingOtpUsername ?? this.pendingOtpUsername),
+      pendingOtpPhone:
+          clearPendingOtp ? null : (pendingOtpPhone ?? this.pendingOtpPhone),
+      pendingOtpMessage: clearPendingOtp
+          ? null
+          : (pendingOtpMessage ?? this.pendingOtpMessage),
     );
   }
 }
@@ -122,15 +172,27 @@ class AuthNotifier extends Notifier<AuthState> {
 
   static const String validDemoOtp = '123456';
   static const String _prefTokenKey = 'erp_access_token';
+  static const String _prefRefreshKey = 'erp_refresh_token';
   static const String _prefTenantKey = 'erp_tenant_slug';
   static const String _prefBaseUrlKey = 'erp_api_base_url';
+  static const String _prefPermissionsKey = 'trushift_permissions_done';
   static const String _prefUrlVersionKey = 'erp_api_url_version';
   static const int _currentUrlVersion = 2;
 
   ErpApiClient get _api => ref.read(apiClientProvider);
+  SecureStorageService get _secureStorage => ref.read(secureStorageProvider);
 
   @override
   AuthState build() {
+    _api.onTokensRefreshed = (access, refresh) async {
+      await _persistSession(access, refresh, _api.tenantSlug, _api.baseUrl);
+      state = state.copyWith(accessToken: access, refreshToken: refresh);
+    };
+    _api.onSessionExpired = () async {
+      await _clearPersistedSession();
+      _api.configure(clearToken: true);
+      state = AuthState(apiBaseUrl: _api.baseUrl);
+    };
     ref.onDispose(() {
       _countdownTimer?.cancel();
     });
@@ -142,33 +204,71 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(apiBaseUrl: _api.baseUrl);
   }
 
-  /// Restores a previously saved live ERP session if valid
+  /// Restores a previously saved live ERP session if valid (with automatic token refresh).
   Future<bool> restoreSession() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final isFlutterTest =
+          !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+      final prefs = await SharedPreferences.getInstance().timeout(
+        Duration(milliseconds: isFlutterTest ? 100 : 3000),
+      );
       final urlVersion = prefs.getInt(_prefUrlVersionKey) ?? 1;
       if (urlVersion < _currentUrlVersion) {
         await prefs.remove(_prefBaseUrlKey);
         await prefs.remove(_prefTokenKey);
+        await _secureStorage.delete(_prefTokenKey);
+        await _secureStorage.delete(_prefRefreshKey);
         await prefs.setInt(_prefUrlVersionKey, _currentUrlVersion);
       }
 
-      final token = prefs.getString(_prefTokenKey);
-      final tenant = prefs.getString(_prefTenantKey) ?? 'kings';
+      // Migrate any legacy SharedPreferences token into encrypted storage
+      final legacyToken = prefs.getString(_prefTokenKey);
+      if (legacyToken != null && legacyToken.isNotEmpty) {
+        await _secureStorage.write(_prefTokenKey, legacyToken);
+        await prefs.remove(_prefTokenKey);
+      }
+
+      final token = await _secureStorage.read(_prefTokenKey);
+      final refresh = await _secureStorage.read(_prefRefreshKey);
+      final tenant =
+          (await _secureStorage.read(_prefTenantKey)) ??
+              prefs.getString(_prefTenantKey) ??
+              'kings';
       final savedUrl = prefs.getString(_prefBaseUrlKey);
+      final permsDone = prefs.getBool(_prefPermissionsKey) ?? false;
 
       if (savedUrl != null && savedUrl.isNotEmpty) {
         _api.configure(baseUrl: savedUrl);
       }
 
       if (token == null || token.isEmpty) {
-        state = state.copyWith(apiBaseUrl: _api.baseUrl, tenantSlug: tenant);
+        state = state.copyWith(
+          apiBaseUrl: _api.baseUrl,
+          tenantSlug: tenant,
+          hasCompletedPermissions: permsDone,
+        );
         return false;
       }
 
-      _api.configure(accessToken: token, tenantSlug: tenant);
+      _api.configure(
+        accessToken: token,
+        refreshToken: refresh,
+        tenantSlug: tenant,
+      );
       final meData = await _api.getMe();
-      _applyUserPayload(meData, token: token, tenantSlug: tenant);
+      _applyUserPayload(
+        meData,
+        token: _api.accessToken ?? token,
+        refreshToken: _api.refreshToken ?? refresh,
+        tenantSlug: tenant,
+        permsDone: permsDone,
+      );
+      unawaited(
+        PushNotificationService.instance.syncTokenWithBackend(
+          _api,
+          ref.read(deviceMetadataProvider),
+        ),
+      );
       return true;
     } catch (_) {
       await _clearPersistedSession();
@@ -177,7 +277,8 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  /// Authenticates against NexBuildERP backend (POST /api/v1/auth/login)
+  /// Authenticates against NexBuildERP backend (POST /api/v1/auth/login).
+  /// Returns true when login is complete OR triggers 2-step OTP (`hasPendingErpOtp == true`).
   Future<bool> loginWithErp({
     required String username,
     required String password,
@@ -191,40 +292,174 @@ class AuthNotifier extends Notifier<AuthState> {
       return false;
     }
 
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(isLoading: true, clearError: true, clearPendingOtp: true);
 
     try {
       if (serverUrl != null && serverUrl.trim().isNotEmpty) {
         _api.configure(baseUrl: serverUrl);
       }
+      final cleanTenant = tenantSlug.trim().isEmpty ? 'kings' : tenantSlug.trim();
       final result = await _api.login(
         username: username.trim(),
         password: password,
-        tenantSlug: tenantSlug.trim().isEmpty ? 'kings' : tenantSlug.trim(),
+        tenantSlug: cleanTenant,
       );
 
       final token = result['accessToken']?.toString();
+      final refresh = result['refreshToken']?.toString();
+
+      // Backend 2-step OTP/MFA challenge
+      if ((token == null || token.isEmpty) &&
+          (result['requireOtp'] == true || result['require2fa'] == true)) {
+        final rawUid = result['userId'];
+        final uid =
+            rawUid is int ? rawUid : int.tryParse(rawUid?.toString() ?? '');
+        if (uid == null) {
+          state = state.copyWith(
+            isLoading: false,
+            errorMessage: 'Invalid verification challenge returned by server.',
+          );
+          return false;
+        }
+        state = state.copyWith(
+          isLoading: false,
+          tenantSlug: cleanTenant,
+          apiBaseUrl: _api.baseUrl,
+          pendingOtpUserId: uid,
+          pendingOtpUsername: result['username']?.toString() ?? username.trim(),
+          pendingOtpPhone: result['phone']?.toString() ?? '',
+          pendingOtpMessage: result['message']?.toString() ??
+              '6-digit verification code sent to your registered mobile number.',
+          otpCountdown: 30,
+          clearError: true,
+        );
+        _startCountdown();
+        return true;
+      }
+
       if (token == null || token.isEmpty) {
         state = state.copyWith(
           isLoading: false,
           errorMessage: result['message']?.toString() ??
-              'Two-factor or incomplete authentication is not supported here.',
+              'Authentication failed. Please try again.',
         );
         return false;
       }
 
+      final prefs = await SharedPreferences.getInstance();
+      final permsDone = prefs.getBool(_prefPermissionsKey) ?? false;
+
       _applyUserPayload(
         result,
         token: token,
+        refreshToken: refresh,
         tenantSlug: _api.tenantSlug,
+        permsDone: permsDone,
       );
-      await _persistSession(token, _api.tenantSlug, _api.baseUrl);
+      await _persistSession(token, refresh, _api.tenantSlug, _api.baseUrl);
+      unawaited(
+        PushNotificationService.instance.syncTokenWithBackend(
+          _api,
+          ref.read(deviceMetadataProvider),
+        ),
+      );
       return true;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: e.toString(),
       );
+      return false;
+    }
+  }
+
+  /// Completes live 2-step ERP OTP / Authenticator verification
+  Future<bool> verifyErpOtp(String enteredOtp) async {
+    final uid = state.pendingOtpUserId;
+    if (uid == null) return verifyOtp(enteredOtp);
+
+    if (enteredOtp.trim().length < 6) {
+      state = state.copyWith(
+        errorMessage: 'Please enter the 6-digit verification code.',
+      );
+      return false;
+    }
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      Map<String, dynamic> result;
+      try {
+        result = await _api.verifyOtp(userId: uid, otp: enteredOtp.trim());
+      } on ApiException catch (e) {
+        if (e.statusCode == 404) {
+          result = await _api.verify2fa(userId: uid, code: enteredOtp.trim());
+        } else {
+          rethrow;
+        }
+      }
+
+      final token = result['accessToken']?.toString();
+      final refresh = result['refreshToken']?.toString();
+      if (token == null || token.isEmpty) {
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'Verification succeeded without a session token.',
+        );
+        return false;
+      }
+
+      // Always hydrate full user profile + assignedSites via GET /auth/me if missing
+      Map<String, dynamic> fullPayload = result;
+      try {
+        fullPayload = await _api.getMe();
+      } catch (_) {}
+
+      final prefs = await SharedPreferences.getInstance();
+      final permsDone = prefs.getBool(_prefPermissionsKey) ?? false;
+
+      _countdownTimer?.cancel();
+      _applyUserPayload(
+        fullPayload,
+        token: token,
+        refreshToken: refresh,
+        tenantSlug: _api.tenantSlug,
+        permsDone: permsDone,
+      );
+      await _persistSession(token, refresh, _api.tenantSlug, _api.baseUrl);
+      unawaited(
+        PushNotificationService.instance.syncTokenWithBackend(
+          _api,
+          ref.read(deviceMetadataProvider),
+        ),
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString(),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> resendErpOtp() async {
+    final uid = state.pendingOtpUserId;
+    if (uid == null) return resendOtp();
+    if (state.isLoading || state.otpCountdown > 0) return false;
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final res = await _api.resendOtp(uid);
+      state = state.copyWith(
+        isLoading: false,
+        otpCountdown: 30,
+        pendingOtpMessage: res['message']?.toString(),
+        clearError: true,
+      );
+      _startCountdown();
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
       return false;
     }
   }
@@ -264,6 +499,7 @@ class AuthNotifier extends Notifier<AuthState> {
       _applyUserPayload(
         updated,
         token: state.accessToken,
+        refreshToken: state.refreshToken,
         tenantSlug: state.tenantSlug,
       );
       return true;
@@ -279,7 +515,9 @@ class AuthNotifier extends Notifier<AuthState> {
   void _applyUserPayload(
     Map<String, dynamic> payload, {
     String? token,
+    String? refreshToken,
     required String tenantSlug,
+    bool? permsDone,
   }) {
     final userMap = payload['user'];
     if (userMap is! Map<String, dynamic>) {
@@ -289,6 +527,11 @@ class AuthNotifier extends Notifier<AuthState> {
     final roleMap = userMap['role'];
     final roleName =
         roleMap is Map<String, dynamic> ? roleMap['name']?.toString() : null;
+
+    final tenantMap = payload['tenant'];
+    final tenantName = tenantMap is Map<String, dynamic>
+        ? (tenantMap['name']?.toString() ?? state.tenantName)
+        : state.tenantName;
 
     final rawAssigned = userMap['assignedSites'];
     final siteIds = <String>[];
@@ -310,7 +553,9 @@ class AuthNotifier extends Notifier<AuthState> {
       isLoading: false,
       isAuthenticated: true,
       accessToken: token ?? state.accessToken,
+      refreshToken: refreshToken ?? state.refreshToken,
       tenantSlug: tenantSlug,
+      tenantName: tenantName,
       apiBaseUrl: _api.baseUrl,
       userId: parsedUserId ?? state.userId,
       username: userMap['username']?.toString(),
@@ -320,18 +565,26 @@ class AuthNotifier extends Notifier<AuthState> {
       roleName: roleName,
       profileCompleted: isComplete,
       assignedSiteIds: siteIds,
+      hasCompletedPermissions: permsDone ?? state.hasCompletedPermissions,
+      clearPendingOtp: true,
       clearError: true,
     );
   }
 
   Future<void> _persistSession(
     String token,
+    String? refreshToken,
     String tenantSlug,
     String baseUrl,
   ) async {
     try {
+      await _secureStorage.write(_prefTokenKey, token);
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _secureStorage.write(_prefRefreshKey, refreshToken);
+      }
+      await _secureStorage.write(_prefTenantKey, tenantSlug);
+
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefTokenKey, token);
       await prefs.setString(_prefTenantKey, tenantSlug);
       await prefs.setString(_prefBaseUrlKey, baseUrl);
       await prefs.setInt(_prefUrlVersionKey, _currentUrlVersion);
@@ -342,15 +595,21 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> _clearPersistedSession() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      await _secureStorage.delete(_prefTokenKey);
+      await _secureStorage.delete(_prefRefreshKey);
+      await _secureStorage.delete(_prefTenantKey);
+
+      final isFlutterTest =
+          !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+      final prefs = await SharedPreferences.getInstance().timeout(
+        Duration(milliseconds: isFlutterTest ? 100 : 2000),
+      );
       await prefs.remove(_prefTokenKey);
       await prefs.remove(_prefTenantKey);
-    } catch (_) {
-      // Ignore persistence errors in test bindings
-    }
+    } catch (_) {}
   }
 
-  // ── Existing Demo OTP Flow (Preserved for tests & demo mode) ──────────────
+  // ── Existing Demo OTP Flow (Preserved for debug & widget tests) ──────────
 
   Future<bool> sendOtp(String rawPhone) async {
     final cleanPhone = rawPhone.replaceAll(RegExp(r'\s+'), '');
@@ -364,9 +623,9 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(
       isLoading: true,
       clearError: true,
+      clearPendingOtp: true,
     );
 
-    // Mock network latency
     await Future<void>.delayed(const Duration(milliseconds: 600));
 
     state = state.copyWith(
@@ -439,6 +698,12 @@ class AuthNotifier extends Notifier<AuthState> {
 
   void completePermissions() {
     state = state.copyWith(hasCompletedPermissions: true);
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(_prefPermissionsKey, true);
+      } catch (_) {}
+    }());
   }
 
   void resetError() {
@@ -459,7 +724,9 @@ class AuthNotifier extends Notifier<AuthState> {
 
   void logout() {
     _countdownTimer?.cancel();
-    _api.configure(clearToken: true);
+    unawaited(PushNotificationService.instance.removeTokenFromBackend(_api));
+    unawaited(_api.logoutServer());
+    _api.configure(clearToken: true, tenantSlug: 'kings');
     unawaited(_clearPersistedSession());
     state = AuthState(apiBaseUrl: _api.baseUrl);
   }

@@ -164,6 +164,19 @@ export const PERMISSIONS = {
 
   // ── Realty — Settings ─────────────────────────────────────────────────
   REALTY_SETTINGS_MANAGE: 'realty.settings.manage',
+
+  // ── Sites & Geolocation ───────────────────────────────────────────────
+  SITE_VIEW: 'site.view',
+  SITE_MANAGE: 'site.manage',
+
+  // ── TruShift Staff Attendance ─────────────────────────────────────────
+  TRUSHIFT_DASHBOARD_VIEW: 'trushift.dashboard.view',
+  TRUSHIFT_LOGS_VIEW: 'trushift.logs.view',
+  TRUSHIFT_LOGS_EXPORT: 'trushift.logs.export',
+  TRUSHIFT_STAFF_MANAGE: 'trushift.staff.manage',
+  TRUSHIFT_MASTERS_MANAGE: 'trushift.masters.manage',
+  TRUSHIFT_APPROVALS_MANAGE: 'trushift.approvals.manage',
+  TRUSHIFT_MUSTER_LOCK: 'trushift.muster.lock',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -346,4 +359,6 @@ export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   CHANNEL_PARTNER: [
     PERMISSIONS.REALTY_CP_VIEW,
   ],
+
+  EMPLOYEE: [],
 };

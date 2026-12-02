@@ -14,6 +14,8 @@ class WorkLocation {
     this.isPrimary = false,
     this.code,
     this.hasCoordinates = true,
+    this.maxAccuracyMeters = 30.0,
+    this.allowOfflinePunch = false,
   });
 
   final String id;
@@ -25,6 +27,8 @@ class WorkLocation {
   final bool isPrimary;
   final String? code;
   final bool hasCoordinates;
+  final double maxAccuracyMeters;
+  final bool allowOfflinePunch;
 
   String get typeLabel => locationType == LocationType.site
       ? 'Construction site'
@@ -40,6 +44,8 @@ class WorkLocation {
     bool? isPrimary,
     String? code,
     bool? hasCoordinates,
+    double? maxAccuracyMeters,
+    bool? allowOfflinePunch,
   }) {
     return WorkLocation(
       id: id ?? this.id,
@@ -51,6 +57,8 @@ class WorkLocation {
       isPrimary: isPrimary ?? this.isPrimary,
       code: code ?? this.code,
       hasCoordinates: hasCoordinates ?? this.hasCoordinates,
+      maxAccuracyMeters: maxAccuracyMeters ?? this.maxAccuracyMeters,
+      allowOfflinePunch: allowOfflinePunch ?? this.allowOfflinePunch,
     );
   }
 }

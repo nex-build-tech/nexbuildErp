@@ -76,12 +76,9 @@ export default function RealtyInventoryPage() {
   // Company and Site Filter Hook
   const {
     companies,
-    sites,
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
     loading: filterLoading,

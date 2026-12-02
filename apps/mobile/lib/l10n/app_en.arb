@@ -66,7 +66,7 @@
   "logoutConfirmMessage": "Are you sure you want to log out? You will need your registered mobile number to log back in.",
   "cancel": "Cancel",
   "primaryLocation": "Primary",
-  "boundDevice": "Bound to this device (Samsung Galaxy M34)",
+  "boundDevice": "Bound to this verified device",
   "offlineMode": "Offline Mode",
   "offlineModeDesc": "Punches are stored locally and will sync when network connects.",
   "pendingSync": "Pending Sync",
@@ -78,5 +78,9 @@
   "batteryGuideTitle": "Battery Optimization Guide",
   "batteryGuideSubtitle": "Prevent GPS sleep and background kill on construction devices",
   "batteryGuideHeading": "Keep TrueShift Unrestricted",
-  "understood": "Understood"
+  "understood": "Understood",
+  "leavesTitle": "Leaves, Holidays & Requests",
+  "applyLeave": "Apply Leave",
+  "gpsAccuracyWeak": "Weak GPS signal accuracy",
+  "cameraLiveReady": "Live Camera · GPS Watermark"
 }

@@ -324,6 +324,8 @@ export class AuthService {
       .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
       .where(eq(rolePermissions.roleId, user.roleId));
 
+    const assignedSites = await this.getUserAssignedSites(tenant.id, user.id);
+
     return {
       accessToken,
       refreshToken: rawRefreshToken,
@@ -336,6 +338,9 @@ export class AuthService {
         phone: user.phone,
         avatarUrl: user.avatarUrl,
         totpEnabled: user.totpEnabled,
+        profileCompleted: this.isProfileComplete(user),
+        profileCompletedAt: user.profileCompletedAt,
+        assignedSites,
         role: {
           id: role.id,
           code: role.code,
@@ -350,6 +355,7 @@ export class AuthService {
         plan: tenant.plan,
         logoUrl: tenant.logoUrl,
         primaryColor: tenant.primaryColor,
+        mfaEnabled: tenant.mfaEnabled,
         modules: await this.getTenantModulesList(tenant.id),
       },
     };
@@ -464,10 +470,13 @@ export class AuthService {
       userAgent: userAgent || 'unknown',
     });
 
+    const assignedSites = await this.getUserAssignedSites(tenant.id, user.id);
+
     return {
       accessToken,
       refreshToken: rawRefreshToken,
       user: {
+        id: user.id,
         uuid: user.uuid,
         username: user.username,
         fullName: user.fullName,
@@ -475,6 +484,9 @@ export class AuthService {
         phone: user.phone,
         avatarUrl: user.avatarUrl,
         totpEnabled: user.totpEnabled,
+        profileCompleted: this.isProfileComplete(user),
+        profileCompletedAt: user.profileCompletedAt,
+        assignedSites,
         role: {
           id: role.id,
           code: role.code,

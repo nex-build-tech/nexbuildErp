@@ -76,8 +76,8 @@ interface ParkingOption {
 
 export default function RealtyCostSheetsPage() {
   const { user } = useAuthContext();
-  const roleCode = typeof user?.role === "string" 
-    ? user.role.toLowerCase() 
+  const roleCode = typeof user?.role === "string"
+    ? user.role.toLowerCase()
     : (user?.role?.code || "").toLowerCase();
   const isSalesHead = ["sales_head", "super_admin", "boss", "admin"].includes(roleCode);
 
@@ -114,12 +114,9 @@ export default function RealtyCostSheetsPage() {
   // Company and Site Filter Hook
   const {
     companies,
-    sites,
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
     loading: filterLoading,
@@ -373,11 +370,10 @@ export default function RealtyCostSheetsPage() {
                 Sales Head Remark
               </span>
               <span
-                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                  cs.status === "approved"
-                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                    : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
-                }`}
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${cs.status === "approved"
+                  ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                  : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
+                  }`}
               >
                 {cs.status.toUpperCase()}
               </span>
@@ -1278,11 +1274,10 @@ export default function RealtyCostSheetsPage() {
                     if (approvalError && e.target.value.trim()) setApprovalError("");
                   }}
                   placeholder="e.g. Approved special festive discount exception as per Director approval."
-                  className={`w-full text-xs p-3 rounded-xl border transition-all duration-150 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 ${
-                    approvalError
-                      ? "border-rose-400 focus:ring-rose-500/20"
-                      : "border-slate-300 dark:border-dark-600 focus:border-emerald-500 focus:ring-emerald-500/20"
-                  }`}
+                  className={`w-full text-xs p-3 rounded-xl border transition-all duration-150 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 ${approvalError
+                    ? "border-rose-400 focus:ring-rose-500/20"
+                    : "border-slate-300 dark:border-dark-600 focus:border-emerald-500 focus:ring-emerald-500/20"
+                    }`}
                 />
                 {approvalError && (
                   <p className="text-[11px] text-rose-500 font-medium">{approvalError}</p>
@@ -1306,11 +1301,10 @@ export default function RealtyCostSheetsPage() {
                   color="primary"
                   disabled={approving || !approvalRemarks.trim()}
                   onClick={handleConfirmApprove}
-                  className={`text-xs py-2 px-5 font-semibold ${
-                    !approvalRemarks.trim()
-                      ? "opacity-50 cursor-not-allowed bg-slate-300 dark:bg-dark-600 text-slate-500"
-                      : "bg-emerald-600 hover:bg-emerald-700 text-white"
-                  }`}
+                  className={`text-xs py-2 px-5 font-semibold ${!approvalRemarks.trim()
+                    ? "opacity-50 cursor-not-allowed bg-slate-300 dark:bg-dark-600 text-slate-500"
+                    : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    }`}
                 >
                   {approving ? "Approving..." : "Confirm Approval"}
                 </Button>
@@ -1368,11 +1362,10 @@ export default function RealtyCostSheetsPage() {
                     if (rejectError && e.target.value.trim()) setRejectError("");
                   }}
                   placeholder="e.g. Discount exceeds allowed ceiling for this unit configuration."
-                  className={`w-full text-xs p-3 rounded-xl border transition-all duration-150 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 ${
-                    rejectError
-                      ? "border-rose-400 focus:ring-rose-500/20"
-                      : "border-slate-300 dark:border-dark-600 focus:border-rose-500 focus:ring-rose-500/20"
-                  }`}
+                  className={`w-full text-xs p-3 rounded-xl border transition-all duration-150 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 ${rejectError
+                    ? "border-rose-400 focus:ring-rose-500/20"
+                    : "border-slate-300 dark:border-dark-600 focus:border-rose-500 focus:ring-rose-500/20"
+                    }`}
                 />
                 {rejectError && (
                   <p className="text-[11px] text-rose-500 font-medium">{rejectError}</p>
@@ -1396,11 +1389,10 @@ export default function RealtyCostSheetsPage() {
                   color="error"
                   disabled={rejecting || !rejectRemarks.trim()}
                   onClick={handleConfirmReject}
-                  className={`text-xs py-2 px-5 font-semibold ${
-                    !rejectRemarks.trim()
-                      ? "opacity-50 cursor-not-allowed bg-slate-300 dark:bg-dark-600 text-slate-500"
-                      : "bg-rose-600 hover:bg-rose-700 text-white"
-                  }`}
+                  className={`text-xs py-2 px-5 font-semibold ${!rejectRemarks.trim()
+                    ? "opacity-50 cursor-not-allowed bg-slate-300 dark:bg-dark-600 text-slate-500"
+                    : "bg-rose-600 hover:bg-rose-700 text-white"
+                    }`}
                 >
                   {rejecting ? "Rejecting..." : "Confirm Rejection"}
                 </Button>

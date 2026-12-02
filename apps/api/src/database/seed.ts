@@ -99,6 +99,12 @@ async function seed() {
         description: 'Site indents, material receipt at site, site-level consumption',
         isSystem: true,
       },
+      {
+        code: 'employee',
+        name: 'Employee',
+        description: 'General field & office employee with TruShift attendance and self-service access',
+        isSystem: true,
+      },
     ];
 
     const seededRoles: Record<string, typeof schema.roles.$inferSelect> = {};

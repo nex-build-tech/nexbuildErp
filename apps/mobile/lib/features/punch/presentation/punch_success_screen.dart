@@ -199,8 +199,8 @@ class _PunchSuccessScreenState extends ConsumerState<PunchSuccessScreen> {
                       KeyValueRow(
                         label: 'GPS',
                         value: isLivePunch && punch != null
-                            ? '${punch.latitude.toStringAsFixed(6)}, ${punch.longitude.toStringAsFixed(6)}'
-                            : '18.5204° N, 73.8567° E (accuracy ±8m)',
+                            ? '${punch.latitude.toStringAsFixed(6)}, ${punch.longitude.toStringAsFixed(6)}${(punchState.lastAccuracyMeters ?? homeState.gpsAccuracyMeters) != null ? ' (±${(punchState.lastAccuracyMeters ?? homeState.gpsAccuracyMeters)!.round()} m)' : ''}'
+                            : '18.5204° N, 73.8567° E (Demo mode)',
                       ),
                       KeyValueRow(
                         label: 'Geofence',
@@ -210,14 +210,18 @@ class _PunchSuccessScreenState extends ConsumerState<PunchSuccessScreen> {
                       KeyValueRow(
                         label: 'Verification',
                         value: isLivePunch
-                            ? 'Watermarked photo & GPS verified'
-                            : 'Face verified (confidence 98.4%)',
+                            ? (punchState.lastLivenessVerified
+                                ? 'ML Kit Face Liveness & GPS Verified'
+                                : 'Watermarked Selfie & GPS Verified')
+                            : 'Demo Verification',
                       ),
                       KeyValueRow(
                         label: 'Device',
-                        value: isLivePunch
-                            ? 'Android Camera & GPS'
-                            : 'Samsung Galaxy M34 · Android 14',
+                        value: punchState.lastDeviceLabel ??
+                            homeState.employee.deviceLabel ??
+                            (isLivePunch
+                                ? 'Live Front Camera & GPS'
+                                : 'Demo Device'),
                         showDivider: false,
                       ),
                     ],

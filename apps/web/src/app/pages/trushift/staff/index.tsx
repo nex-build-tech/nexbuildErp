@@ -1,124 +1,287 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
+import axios from "@/utils/axios";
 import {
-  UserPlusIcon,
   MagnifyingGlassIcon,
+  UserPlusIcon,
   BuildingOffice2Icon,
-  PencilSquareIcon,
   CheckCircleIcon,
+  PencilSquareIcon,
+  ArrowPathIcon,
+  ExclamationTriangleIcon,
+  ShieldExclamationIcon,
+  Cog6ToothIcon,
 } from "@heroicons/react/24/outline";
+import {
+  FormModal,
+  FormSection,
+  FormActions,
+  FormInput,
+  FormSelect,
+} from "../../realty/_shared/FormModal";
+
+interface AssignedSiteItem {
+  userId: number;
+  siteId: number;
+  siteCode: string;
+  siteName: string;
+  companyName?: string | null;
+}
+
+interface StaffRecord {
+  id: number;
+  uuid: string;
+  username: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  status: string;
+  profileCompleted: boolean;
+  roleCode: string;
+  roleName: string;
+  assignedSites: AssignedSiteItem[];
+  shiftId: number;
+  shiftLabel: string;
+  geofenceEnforced: boolean;
+  dailyWageRate: number;
+  overtimeHourlyRate: number;
+}
+
+interface SiteOption {
+  id: number;
+  code: string;
+  name: string;
+  companyName?: string | null;
+}
+
+interface ShiftOption {
+  id: number;
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+}
+
+interface RoleOption {
+  id: number;
+  code: string;
+  name: string;
+}
 
 export default function TrushiftStaffPage() {
+  const [staffList, setStaffList] = useState<StaffRecord[]>([]);
+  const [sites, setSites] = useState<SiteOption[]>([]);
+  const [shifts, setShifts] = useState<ShiftOption[]>([]);
+  const [roles, setRoles] = useState<RoleOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   const [search, setSearch] = useState("");
-  const [selectedSite, setSelectedSite] = useState("all");
+  const [selectedSiteId, setSelectedSiteId] = useState("all");
 
-  const staffList = [
-    {
-      id: "EMP-001",
-      name: "Ramesh Sharma",
-      email: "ramesh.sharma@kingsgroup.com",
-      phone: "+91 98201 12345",
-      dept: "Site Operations",
-      role: "Site Supervisor",
-      site: "Kings Nehru Nagar",
-      company: "Kings Crown",
-      shift: "General Shift (09:00 - 18:00)",
-      geofenceEnforced: true,
-      appActive: true,
-      status: "Active",
-    },
-    {
-      id: "EMP-002",
-      name: "Pooja Mehta",
-      email: "pooja.mehta@kingsgroup.com",
-      phone: "+91 98202 23456",
-      dept: "EHS & Safety",
-      role: "Safety Officer",
-      site: "Samarth Vikhroli",
-      company: "Samarth Group",
-      shift: "General Shift (09:00 - 18:00)",
-      geofenceEnforced: true,
-      appActive: true,
-      status: "Active",
-    },
-    {
-      id: "EMP-003",
-      name: "Vikram Jadhav",
-      email: "vikram.jadhav@kingsgroup.com",
-      phone: "+91 98203 34567",
-      dept: "Quality Assurance",
-      role: "QC Engineer",
-      site: "Kings Vikhroli",
-      company: "Kings Crown",
-      shift: "General Shift (09:00 - 18:00)",
-      geofenceEnforced: true,
-      appActive: true,
-      status: "Active",
-    },
-    {
-      id: "EMP-004",
-      name: "Suresh Patil",
-      email: "suresh.patil@kingsgroup.com",
-      phone: "+91 98204 45678",
-      dept: "Billing & Contracts",
-      role: "Billing Engineer",
-      site: "Samarth Ghatkopar",
-      company: "Samarth Group",
-      shift: "General Shift (09:00 - 18:00)",
-      geofenceEnforced: true,
-      appActive: true,
-      status: "Active",
-    },
-    {
-      id: "EMP-005",
-      name: "Anita Deshmukh",
-      email: "anita.deshmukh@kingsgroup.com",
-      phone: "+91 98205 56789",
-      dept: "Stores & Inventory",
-      role: "Store Keeper",
-      site: "Kings Andheri",
-      company: "Kings Builders",
-      shift: "Morning Shift (08:00 - 17:00)",
-      geofenceEnforced: true,
-      appActive: true,
-      status: "Active",
-    },
-  ];
-
-  const filteredStaff = staffList.filter((s) => {
-    const matchesSearch =
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.id.toLowerCase().includes(search.toLowerCase()) ||
-      s.role.toLowerCase().includes(search.toLowerCase());
-    const matchesSite =
-      selectedSite === "all" || s.site.toLowerCase().includes(selectedSite.toLowerCase());
-    return matchesSearch && matchesSite;
+  // Policy Modal State
+  const [editingStaff, setEditingStaff] = useState<StaffRecord | null>(null);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [policyForm, setPolicyForm] = useState({
+    siteIds: [] as number[],
+    shiftId: "",
+    geofenceEnforced: true,
+    dailyWageRate: 0,
+    overtimeHourlyRate: 0,
   });
 
+  // Onboard Staff Modal State
+  const [onboardOpen, setOnboardOpen] = useState(false);
+  const [savingOnboard, setSavingOnboard] = useState(false);
+  const [onboardError, setOnboardError] = useState<string | null>(null);
+  const [onboardForm, setOnboardForm] = useState({
+    username: "",
+    fullName: "",
+    email: "",
+    phone: "",
+    roleId: "",
+    password: "",
+    siteIds: [] as number[],
+    shiftId: "",
+    dailyWageRate: 0,
+    overtimeHourlyRate: 0,
+  });
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params: Record<string, string | number> = {};
+      if (selectedSiteId !== "all") params.siteId = Number(selectedSiteId);
+      if (search.trim()) params.search = search.trim();
+
+      const [staffRes, sitesRes, shiftsRes, rolesRes] = await Promise.all([
+        axios.get("/trushift/staff", { params }),
+        axios.get("/masters/sites").catch(() => ({ data: [] })),
+        axios.get("/trushift/shifts").catch(() => ({ data: [] })),
+        axios.get("/users/roles").catch(() => ({ data: [] })),
+      ]);
+
+      const stData = staffRes.data?.data ?? staffRes.data;
+      setStaffList(Array.isArray(stData) ? stData : []);
+
+      const siData = sitesRes.data?.data ?? sitesRes.data;
+      setSites(Array.isArray(siData) ? siData : []);
+
+      const shData = shiftsRes.data?.data ?? shiftsRes.data;
+      setShifts(Array.isArray(shData) ? shData : []);
+
+      const roData = rolesRes.data?.data ?? rolesRes.data;
+      setRoles(Array.isArray(roData) ? roData : []);
+    } catch (err: any) {
+      setError(err?.message || err?.response?.data?.error?.message || err?.response?.data?.message || "Failed to load staff directory.");
+      setStaffList([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedSiteId, search]);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  const handleOpenPolicyModal = (staff: StaffRecord) => {
+    setEditingStaff(staff);
+    setPolicyForm({
+      siteIds: staff.assignedSites.map((s) => s.siteId),
+      shiftId: staff.shiftId ? String(staff.shiftId) : "",
+      geofenceEnforced: Boolean(staff.geofenceEnforced),
+      dailyWageRate: Number(staff.dailyWageRate || 0),
+      overtimeHourlyRate: Number(staff.overtimeHourlyRate || 0),
+    });
+  };
+
+  const handleSavePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStaff) return;
+    setSavingPolicy(true);
+    try {
+      await axios.put(`/trushift/staff/${editingStaff.id}/policy`, {
+        siteIds: policyForm.siteIds,
+        ...(policyForm.shiftId ? { shiftId: Number(policyForm.shiftId) } : {}),
+        geofenceEnforced: Boolean(policyForm.geofenceEnforced),
+        dailyWageRate: Number(policyForm.dailyWageRate) || 0,
+        overtimeHourlyRate: Number(policyForm.overtimeHourlyRate) || 0,
+      });
+      setEditingStaff(null);
+      await fetchData();
+    } catch (err: any) {
+      alert(err?.message || err?.response?.data?.error?.message || err?.response?.data?.message || "Failed to update staff attendance policy.");
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handleOpenOnboard = () => {
+    setOnboardError(null);
+    const defaultRole = roles.find((r) => r.code.toLowerCase() === "employee") || roles[0];
+    setOnboardForm({
+      username: "",
+      fullName: "",
+      email: "",
+      phone: "",
+      roleId: defaultRole?.id ? String(defaultRole.id) : "",
+      password: "",
+      siteIds: [],
+      shiftId: shifts[0]?.id ? String(shifts[0].id) : "",
+      dailyWageRate: 0,
+      overtimeHourlyRate: 0,
+    });
+    setOnboardOpen(true);
+  };
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOnboardError(null);
+    if (!onboardForm.username.trim() || !onboardForm.fullName.trim() || !onboardForm.email.trim() || !onboardForm.roleId) {
+      setOnboardError("Username, full name, email, and role are required.");
+      return;
+    }
+
+    setSavingOnboard(true);
+    try {
+      const userRes = await axios.post("/users", {
+        username: onboardForm.username.trim(),
+        fullName: onboardForm.fullName.trim(),
+        email: onboardForm.email.trim(),
+        ...(onboardForm.phone.trim() ? { phone: onboardForm.phone.trim() } : {}),
+        roleId: Number(onboardForm.roleId),
+        ...(onboardForm.password.trim() ? { password: onboardForm.password.trim() } : {}),
+        status: "active",
+        siteIds: onboardForm.siteIds,
+      });
+      const created = userRes.data?.data ?? userRes.data;
+      if (created?.id && (onboardForm.shiftId || onboardForm.dailyWageRate > 0 || onboardForm.overtimeHourlyRate > 0)) {
+        await axios.put(`/trushift/staff/${created.id}/policy`, {
+          siteIds: onboardForm.siteIds,
+          ...(onboardForm.shiftId ? { shiftId: Number(onboardForm.shiftId) } : {}),
+          geofenceEnforced: true,
+          dailyWageRate: Number(onboardForm.dailyWageRate) || 0,
+          overtimeHourlyRate: Number(onboardForm.overtimeHourlyRate) || 0,
+        });
+      }
+      setOnboardOpen(false);
+      await fetchData();
+    } catch (err: any) {
+      const msg = err?.message || err?.response?.data?.error?.message || err?.response?.data?.message || "Failed to onboard staff member.";
+      setOnboardError(Array.isArray(msg) ? msg.join(", ") : msg);
+    } finally {
+      setSavingOnboard(false);
+    }
+  };
+
   return (
-    <Page title="Trushift - Staff & User Directory">
+    <Page title="Trushift - Staff & Policy Directory">
       <div className="space-y-6 p-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-gray-200 dark:border-gray-800 pb-5">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 flex items-center gap-2">
-              Staff & User Directory
+              Staff &amp; Policy Directory
               <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-400">
-                148 Enrolled
+                {loading ? "Loading..." : `${staffList.length} Staff Members`}
               </Badge>
             </h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Manage employees, base site assignment, shift allocation, and GPS mobile app access
+              Assign project sites, work shifts, geofence enforcement, and wage/overtime rates per employee
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button className="bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 text-xs">
+            <Button
+              variant="outlined"
+              onClick={() => void fetchData()}
+              className="flex items-center gap-1.5 text-xs"
+            >
+              <ArrowPathIcon className="w-4 h-4" />
+              Refresh
+            </Button>
+            <Button
+              onClick={handleOpenOnboard}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 text-xs"
+            >
               <UserPlusIcon className="w-4 h-4" />
               Onboard New Staff
             </Button>
           </div>
         </div>
+
+        {error && (
+          <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
+            <div className="flex items-center gap-2 font-medium">
+              <ExclamationTriangleIcon className="w-4 h-4" />
+              <span>{error}</span>
+            </div>
+            <Button variant="outlined" onClick={() => void fetchData()} className="text-xs">
+              Retry
+            </Button>
+          </div>
+        )}
 
         {/* Search & Filter Bar */}
         <Card className="p-4 border border-gray-200 dark:border-gray-800 shadow-sm flex flex-wrap items-center justify-between gap-4">
@@ -129,7 +292,7 @@ export default function TrushiftStaffPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, EMP ID, or designation..."
+                placeholder="Search by name, username, or email..."
                 className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -138,16 +301,16 @@ export default function TrushiftStaffPage() {
           <div className="flex items-center gap-2">
             <BuildingOffice2Icon className="w-5 h-5 text-gray-400" />
             <select
-              value={selectedSite}
-              onChange={(e) => setSelectedSite(e.target.value)}
+              value={selectedSiteId}
+              onChange={(e) => setSelectedSiteId(e.target.value)}
               className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-3 text-xs text-gray-700 dark:text-gray-300"
             >
-              <option value="all">All Sites</option>
-              <option value="Nehru Nagar">Kings Nehru Nagar</option>
-              <option value="Kings Vikhroli">Kings Vikhroli</option>
-              <option value="Samarth Vikhroli">Samarth Vikhroli</option>
-              <option value="Ghatkopar">Samarth Ghatkopar</option>
-              <option value="Andheri">Kings Andheri</option>
+              <option value="all">All Assigned Sites</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.code})
+                </option>
+              ))}
             </select>
           </div>
         </Card>
@@ -159,59 +322,390 @@ export default function TrushiftStaffPage() {
               <thead className="bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Staff Member</th>
-                  <th className="py-3 px-4">Contact Info</th>
-                  <th className="py-3 px-4">Department & Role</th>
-                  <th className="py-3 px-4">Base Site & Company</th>
-                  <th className="py-3 px-4">Assigned Shift</th>
-                  <th className="py-3 px-4">GPS Geofence</th>
+                  <th className="py-3 px-4">Contact</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Assigned Sites</th>
+                  <th className="py-3 px-4">Shift &amp; Wages</th>
+                  <th className="py-3 px-4">GPS Policy</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th className="py-3 px-4 text-right">Policy</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {filteredStaff.map((staff) => (
-                  <tr key={staff.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-gray-900 dark:text-gray-100">{staff.name}</div>
-                      <div className="text-[11px] text-gray-500 font-mono">{staff.id}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div>{staff.email}</div>
-                      <div className="text-[11px] text-gray-500">{staff.phone}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-gray-800 dark:text-gray-200">{staff.role}</div>
-                      <div className="text-[11px] text-gray-500">{staff.dept}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-gray-800 dark:text-gray-200">{staff.site}</div>
-                      <div className="text-[11px] text-indigo-600 font-medium">{staff.company}</div>
-                    </td>
-                    <td className="py-3 px-4 font-medium text-gray-700 dark:text-gray-300">
-                      {staff.shift}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center gap-1 text-emerald-600 font-medium text-xs">
-                        <CheckCircleIcon className="w-4 h-4" />
-                        Strict Geofence
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400">
-                        {staff.status}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <Button variant="flat" className="text-gray-600 hover:text-indigo-600">
-                        <PencilSquareIcon className="w-4 h-4" />
-                      </Button>
+                {loading ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-gray-400">
+                      Loading staff directory...
                     </td>
                   </tr>
-                ))}
+                ) : staffList.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-gray-400">
+                      No staff members match the current filter.
+                    </td>
+                  </tr>
+                ) : (
+                  staffList.map((staff) => (
+                    <tr key={staff.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-gray-900 dark:text-gray-100">
+                          {staff.fullName}
+                        </div>
+                        <div className="text-[11px] text-gray-500 font-mono">
+                          @{staff.username}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div>{staff.email}</div>
+                        <div className="text-[11px] text-gray-500">{staff.phone || "—"}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-gray-800 dark:text-gray-200">
+                          {staff.roleName}
+                        </div>
+                        <div className="text-[10px] font-mono text-gray-400">{staff.roleCode}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        {staff.assignedSites.length === 0 ? (
+                          <span className="text-[11px] text-amber-600 italic">No sites assigned</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1 max-w-[220px]">
+                            {staff.assignedSites.map((s) => (
+                              <span
+                                key={s.siteId}
+                                className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-mono text-[10px] font-semibold"
+                                title={s.companyName ? `${s.siteName} (${s.companyName})` : s.siteName}
+                              >
+                                {s.siteName}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-gray-800 dark:text-gray-200">
+                          {staff.shiftLabel}
+                        </div>
+                        <div className="text-[11px] text-gray-500 font-mono">
+                          Wage ₹{Number(staff.dailyWageRate || 0)}/day • OT ₹{Number(staff.overtimeHourlyRate || 0)}/hr
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        {staff.geofenceEnforced ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-600 font-medium text-xs">
+                            <CheckCircleIcon className="w-4 h-4" />
+                            Strict Geofence
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-amber-600 font-medium text-xs">
+                            <ShieldExclamationIcon className="w-4 h-4" />
+                            Flexible GPS
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge
+                          className={
+                            staff.status === "active"
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400"
+                              : "bg-gray-200 text-gray-700"
+                          }
+                        >
+                          {staff.status}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <Button
+                          variant="flat"
+                          onClick={() => handleOpenPolicyModal(staff)}
+                          className="text-indigo-600 hover:text-indigo-800 text-xs inline-flex items-center gap-1"
+                        >
+                          <PencilSquareIcon className="w-4 h-4" /> Edit
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         </Card>
+
+        {/* Edit Staff Site & Policy Modal */}
+        {editingStaff && (
+          <FormModal
+            title={`Attendance Policy & Sites: ${editingStaff.fullName}`}
+            subtitle={`@${editingStaff.username} • ${editingStaff.roleName}`}
+            icon={<Cog6ToothIcon className="w-5 h-5" />}
+            onClose={() => setEditingStaff(null)}
+            maxWidth="lg"
+          >
+            <form onSubmit={handleSavePolicy} className="space-y-4">
+              <FormSection label="Assigned Project Sites">
+                <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {sites.map((site) => {
+                    const checked = policyForm.siteIds.includes(site.id);
+                    return (
+                      <label
+                        key={site.id}
+                        className={`flex items-start gap-2 p-2.5 rounded-lg border text-xs cursor-pointer ${
+                          checked
+                            ? "bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800 text-indigo-950 dark:text-indigo-100"
+                            : "bg-white dark:bg-dark-800 border-gray-200 dark:border-dark-600"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setPolicyForm((prev) => ({
+                              ...prev,
+                              siteIds: checked
+                                ? prev.siteIds.filter((id) => id !== site.id)
+                                : [...prev.siteIds, site.id],
+                            }))
+                          }
+                          className="mt-0.5 rounded border-gray-300 text-indigo-600"
+                        />
+                        <div>
+                          <div className="font-semibold">{site.name}</div>
+                          <div className="text-[10px] font-mono text-gray-400">{site.code}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </FormSection>
+
+              <FormSection label="Shift, Geofence & Wage Rates">
+                <FormSelect
+                  label="Assigned Work Shift"
+                  value={policyForm.shiftId}
+                  onChange={(e) => setPolicyForm((prev) => ({ ...prev, shiftId: e.target.value }))}
+                >
+                  <option value="">Default Organization Shift</option>
+                  {shifts.map((sh) => (
+                    <option key={sh.id} value={sh.id}>
+                      {sh.name} ({sh.startTime} - {sh.endTime})
+                    </option>
+                  ))}
+                </FormSelect>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormInput
+                    label="Daily Wage Rate (₹)"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={policyForm.dailyWageRate}
+                    onChange={(e) =>
+                      setPolicyForm((prev) => ({ ...prev, dailyWageRate: Number(e.target.value) }))
+                    }
+                  />
+                  <FormInput
+                    label="Overtime Hourly Rate (₹)"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={policyForm.overtimeHourlyRate}
+                    onChange={(e) =>
+                      setPolicyForm((prev) => ({
+                        ...prev,
+                        overtimeHourlyRate: Number(e.target.value),
+                      }))
+                    }
+                  />
+                </div>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-gray-200 dark:border-dark-600 bg-gray-50/70 dark:bg-dark-800/60 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={policyForm.geofenceEnforced}
+                    onChange={(e) =>
+                      setPolicyForm((prev) => ({ ...prev, geofenceEnforced: e.target.checked }))
+                    }
+                    className="mt-0.5 rounded border-gray-300 text-indigo-600"
+                  />
+                  <div className="text-xs">
+                    <div className="font-semibold text-gray-800 dark:text-gray-100">
+                      Enforce Strict Site Geofence
+                    </div>
+                    <div className="text-[11px] text-gray-500">
+                      Require staff to be physically inside site radius (or hold an approved override)
+                    </div>
+                  </div>
+                </label>
+              </FormSection>
+
+              <FormActions>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  color="neutral"
+                  onClick={() => setEditingStaff(null)}
+                  disabled={savingPolicy}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="filled" color="primary" disabled={savingPolicy}>
+                  {savingPolicy ? "Saving..." : "Save Staff Policy"}
+                </Button>
+              </FormActions>
+            </form>
+          </FormModal>
+        )}
+
+        {/* Onboard New Staff Modal */}
+        {onboardOpen && (
+          <FormModal
+            title="Onboard New Staff Member"
+            subtitle="Create employee login credentials and map assigned project sites & shift"
+            icon={<UserPlusIcon className="w-5 h-5" />}
+            onClose={() => setOnboardOpen(false)}
+            maxWidth="lg"
+          >
+            <form onSubmit={handleCreateStaff} className="space-y-4">
+              {onboardError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 text-xs text-rose-700 dark:text-rose-300">
+                  {onboardError}
+                </div>
+              )}
+
+              <FormSection label="Account & Identity">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormInput
+                    label="Full Name"
+                    required
+                    placeholder="e.g. Suresh Patil"
+                    value={onboardForm.fullName}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, fullName: e.target.value }))}
+                  />
+                  <FormInput
+                    label="Username"
+                    required
+                    placeholder="e.g. suresh_site"
+                    value={onboardForm.username}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, username: e.target.value }))}
+                  />
+                  <FormInput
+                    label="Email"
+                    type="email"
+                    required
+                    placeholder="suresh@company.com"
+                    value={onboardForm.email}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, email: e.target.value }))}
+                  />
+                  <FormInput
+                    label="Phone"
+                    type="tel"
+                    placeholder="+91 98200 12345"
+                    value={onboardForm.phone}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, phone: e.target.value }))}
+                  />
+                  <FormSelect
+                    label="Operational Role"
+                    required
+                    value={onboardForm.roleId}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, roleId: e.target.value }))}
+                  >
+                    <option value="">Select Role</option>
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.code})
+                      </option>
+                    ))}
+                  </FormSelect>
+                  <FormInput
+                    label="Initial Password (optional)"
+                    type="password"
+                    placeholder="Default: username123"
+                    value={onboardForm.password}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, password: e.target.value }))}
+                  />
+                </div>
+              </FormSection>
+
+              <FormSection label="Sites, Shift & Wages">
+                <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {sites.map((site) => {
+                    const checked = onboardForm.siteIds.includes(site.id);
+                    return (
+                      <label
+                        key={site.id}
+                        className="flex items-center gap-2 p-2 rounded-lg border border-gray-200 dark:border-dark-600 text-xs cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setOnboardForm((prev) => ({
+                              ...prev,
+                              siteIds: checked
+                                ? prev.siteIds.filter((id) => id !== site.id)
+                                : [...prev.siteIds, site.id],
+                            }))
+                          }
+                          className="rounded border-gray-300 text-indigo-600"
+                        />
+                        <span className="truncate font-medium">
+                          {site.name} ({site.code})
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <FormSelect
+                    label="Shift"
+                    value={onboardForm.shiftId}
+                    onChange={(e) => setOnboardForm((p) => ({ ...p, shiftId: e.target.value }))}
+                  >
+                    <option value="">Default Shift</option>
+                    {shifts.map((sh) => (
+                      <option key={sh.id} value={sh.id}>
+                        {sh.name}
+                      </option>
+                    ))}
+                  </FormSelect>
+                  <FormInput
+                    label="Daily Wage (₹)"
+                    type="number"
+                    min={0}
+                    value={onboardForm.dailyWageRate}
+                    onChange={(e) =>
+                      setOnboardForm((p) => ({ ...p, dailyWageRate: Number(e.target.value) }))
+                    }
+                  />
+                  <FormInput
+                    label="OT Rate (₹/hr)"
+                    type="number"
+                    min={0}
+                    value={onboardForm.overtimeHourlyRate}
+                    onChange={(e) =>
+                      setOnboardForm((p) => ({ ...p, overtimeHourlyRate: Number(e.target.value) }))
+                    }
+                  />
+                </div>
+              </FormSection>
+
+              <FormActions>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  color="neutral"
+                  onClick={() => setOnboardOpen(false)}
+                  disabled={savingOnboard}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="filled" color="primary" disabled={savingOnboard}>
+                  {savingOnboard ? "Onboarding..." : "Create Staff Account"}
+                </Button>
+              </FormActions>
+            </form>
+          </FormModal>
+        )}
       </div>
     </Page>
   );

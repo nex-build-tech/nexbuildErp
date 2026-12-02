@@ -11,6 +11,7 @@ export type SpinnerProps = {
   isElastic?: boolean;
   disabled?: boolean;
   variant?: 'default' | 'soft' | 'innerDot';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   color?: ColorType;
   unstyled?: boolean;
   className?: string;
@@ -24,16 +25,25 @@ const Spinner = forwardRef(({
   isElastic,
   disabled,
   variant = "default",
+  size,
   color = "neutral",
   unstyled,
   ...rest
 }: SpinnerProps, ref: ForwardedRef<HTMLDivElement>) => {
+  const sizeClass =
+    size === "xs"
+      ? "size-3 border-2"
+      : size === "sm"
+        ? "size-4 border-2"
+        : undefined;
+
   if (variant === "default" || variant === "soft") {
     return (
       <div
         ref={ref}
         className={clsx(
           "spinner spinner-base rounded-full",
+          sizeClass,
           isElastic && "is-elastic",
           animate && !disabled && "animate-spin",
           disabled && "opacity-50",
@@ -67,6 +77,7 @@ const Spinner = forwardRef(({
       ref={ref}
       className={clsx(
         "spinner-base",
+        sizeClass,
         isElastic && "is-elastic",
         animate && !disabled && "animate-spin",
         disabled && "opacity-50",

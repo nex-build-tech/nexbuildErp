@@ -29,7 +29,7 @@ export function useDisablePasswordAutofill() {
 
         input.setAttribute("data-lpignore", "true");
         input.setAttribute("data-1p-ignore", "true");
-        if (input.type === "password") {
+        if (input instanceof HTMLInputElement && input.type === "password") {
           input.setAttribute("autocomplete", "new-password");
         }
       });

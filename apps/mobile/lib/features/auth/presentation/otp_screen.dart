@@ -54,12 +54,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     ref.read(authProvider.notifier).resetError();
 
     if (value.length > 1) {
-      // User pasted or typed multiple chars
       final digits = value.replaceAll(RegExp(r'\D'), '');
       for (int i = 0; i < _otpLength && i < digits.length; i++) {
         _controllers[i].text = digits[i];
       }
-      final nextIndex = digits.length < _otpLength ? digits.length : _otpLength - 1;
+      final nextIndex =
+          digits.length < _otpLength ? digits.length : _otpLength - 1;
       _focusNodes[nextIndex].requestFocus();
       if (_currentOtp.length == _otpLength) {
         _handleVerify();
@@ -89,8 +89,21 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
   Future<void> _handleVerify() async {
     final otp = _currentOtp;
-    final success = await ref.read(authProvider.notifier).verifyOtp(otp);
-    if (success && mounted) {
+    final notifier = ref.read(authProvider.notifier);
+    final authBefore = ref.read(authProvider);
+
+    final success = authBefore.hasPendingErpOtp
+        ? await notifier.verifyErpOtp(otp)
+        : await notifier.verifyOtp(otp);
+
+    if (!success || !mounted) return;
+
+    final authState = ref.read(authProvider);
+    if (authState.isLiveErpSession && !authState.profileCompleted) {
+      context.go('/profile-setup');
+    } else if (authState.hasCompletedPermissions) {
+      context.go('/home');
+    } else {
       context.go('/permissions');
     }
   }
@@ -99,10 +112,13 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final authState = ref.watch(authProvider);
-    final phone = authState.phoneNumber ?? '98765 43210';
-    final formattedPhone = phone.length == 10
-        ? '${phone.substring(0, 5)} ${phone.substring(5)}'
-        : phone;
+    final rawPhone = authState.hasPendingErpOtp
+        ? (authState.pendingOtpPhone ?? '')
+        : (authState.phoneNumber ?? '98765 43210');
+
+    final displayPhone = rawPhone.length == 10 && !rawPhone.startsWith('+')
+        ? '+91 ${rawPhone.substring(0, 5)} ${rawPhone.substring(5)}'
+        : (rawPhone.isNotEmpty ? rawPhone : 'registered mobile');
 
     final secondsStr = authState.otpCountdown.toString().padLeft(2, '0');
 
@@ -126,7 +142,6 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Logo
               Container(
                 width: 56.0,
                 height: 56.0,
@@ -143,7 +158,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
               const SizedBox(height: AppSpacing.lg),
 
               Text(
-                'NexBuild Attendance',
+                'TrueShift Verification',
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
                   color: AppColors.text,
@@ -151,22 +166,27 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Selfie + site-location attendance for site and office teams.',
+                authState.pendingOtpMessage ??
+                    'Enter the 6-digit verification code sent to your registered mobile or authenticator.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: AppColors.textMuted,
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
 
-              // Sent to mobile indicator
               Row(
                 children: [
-                  Text(
-                    'Mobile: +91 $formattedPhone',
-                    style: AppTypography.tabular(
-                      fontSize: 14.0,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textMuted,
+                  Flexible(
+                    child: Text(
+                      authState.hasPendingErpOtp
+                          ? 'Account: ${authState.pendingOtpUsername ?? ''} ($displayPhone)'
+                          : 'Mobile: $displayPhone',
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.tabular(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
@@ -190,9 +210,8 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
 
-              // Enter OTP label
               Text(
-                'Enter OTP sent by SMS',
+                'Enter 6-digit verification code',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: AppColors.text,
                   fontWeight: FontWeight.w600,
@@ -200,60 +219,59 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
               ),
               const SizedBox(height: AppSpacing.sm),
 
-              // 6 OTP Boxes
               LayoutBuilder(
                 builder: (context, constraints) {
                   const totalSpacing = AppSpacing.sm * (_otpLength - 1);
-                  final boxWidth = ((constraints.maxWidth - totalSpacing) / _otpLength)
-                      .clamp(40.0, 52.0);
+                  final boxWidth =
+                      ((constraints.maxWidth - totalSpacing) / _otpLength)
+                          .clamp(40.0, 52.0);
 
                   return Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: List.generate(_otpLength, (index) {
-                      final hasError = authState.errorMessage != null;
-                      final isFocused = _focusNodes[index].hasFocus;
-
                       return SizedBox(
                         width: boxWidth,
-                        height: 58.0,
+                        height: 54.0,
                         child: KeyboardListener(
                           focusNode: FocusNode(),
                           onKeyEvent: (event) => _onKeyEvent(index, event),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.card,
-                              borderRadius: AppSpacing.borderRadiusInput,
-                              border: Border.all(
-                                color: hasError
-                                    ? AppColors.error
-                                    : (isFocused
-                                        ? AppColors.primary
-                                        : AppColors.cardBorder),
-                                width: isFocused ? 1.8 : 1.2,
+                          child: TextField(
+                            controller: _controllers[index],
+                            focusNode: _focusNodes[index],
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            maxLength: 6,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            style: AppTypography.tabular(
+                              fontSize: 20.0,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                            decoration: InputDecoration(
+                              counterText: '',
+                              filled: true,
+                              fillColor: AppColors.card,
+                              contentPadding: EdgeInsets.zero,
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: AppSpacing.borderRadiusInput,
+                                borderSide: BorderSide(
+                                  color: authState.errorMessage != null
+                                      ? AppColors.error
+                                      : AppColors.cardBorder,
+                                  width: 1.2,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: AppSpacing.borderRadiusInput,
+                                borderSide: const BorderSide(
+                                  color: AppColors.primary,
+                                  width: 2.0,
+                                ),
                               ),
                             ),
-                            alignment: Alignment.center,
-                            child: TextField(
-                              controller: _controllers[index],
-                              focusNode: _focusNodes[index],
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              maxLength: 1,
-                              style: AppTypography.tabular(
-                                fontSize: 22.0,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.text,
-                              ),
-                              decoration: const InputDecoration(
-                                counterText: '',
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              onChanged: (val) => _onDigitChanged(index, val),
-                            ),
+                            onChanged: (v) => _onDigitChanged(index, v),
                           ),
                         ),
                       );
@@ -264,42 +282,38 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
               const SizedBox(height: AppSpacing.md),
 
-              // Resend countdown or button
-              if (authState.otpCountdown > 0)
-                Text(
-                  'Resend OTP in 00:$secondsStr',
-                  style: AppTypography.tabular(
-                    fontSize: 13.0,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textMuted,
-                  ),
-                )
-              else
-                InkWell(
-                  onTap: () {
-                    ref.read(authProvider.notifier).resendOtp();
-                  },
-                  borderRadius: AppSpacing.borderRadiusChip,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4.0),
-                    child: Text(
-                      'Resend OTP',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w700,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (authState.otpCountdown > 0)
+                    Text(
+                      'Resend code in 00:$secondsStr',
+                      style: AppTypography.tabular(
+                        fontSize: 13.0,
+                        color: AppColors.textMuted,
+                        fontWeight: FontWeight.w500,
                       ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => authState.hasPendingErpOtp
+                          ? ref.read(authProvider.notifier).resendErpOtp()
+                          : ref.read(authProvider.notifier).resendOtp(),
+                      child: const Text('Resend OTP'),
                     ),
-                  ),
-                ),
+                ],
+              ),
 
-              // Error display
               if (authState.errorMessage != null) ...[
                 const SizedBox(height: AppSpacing.md),
                 Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
                   decoration: const BoxDecoration(
                     color: AppColors.errorContainer,
-                    borderRadius: AppSpacing.borderRadiusChip,
+                    borderRadius: AppSpacing.borderRadiusInput,
                   ),
                   child: Row(
                     children: [
@@ -325,16 +339,14 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
               const SizedBox(height: AppSpacing.xl),
 
-              // Verify Button
               PrimaryButton(
-                text: 'Verify OTP',
+                text: 'Verify & Sign In',
                 isLoading: authState.isLoading,
                 onPressed: _handleVerify,
               ),
 
               const SizedBox(height: AppSpacing.xxl),
 
-              // Phone registration info card (matching screenshot 01)
               InfoCard(
                 backgroundColor: AppColors.surface,
                 padding: const EdgeInsets.all(AppSpacing.md),
@@ -342,14 +354,14 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(
-                      Icons.phone_android_rounded,
+                      Icons.verified_user_outlined,
                       size: 24.0,
                       color: AppColors.primary,
                     ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Text(
-                        'This phone will be registered to your account. To switch phones later, ask your admin.',
+                        'Your account and device session are protected with encrypted tokens and site geofence checks.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: AppColors.textMuted,
                           fontSize: 13.0,

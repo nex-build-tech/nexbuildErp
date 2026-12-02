@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
+import { FcmService } from './fcm.service';
 import { QueueService } from './queue.service';
 import { StubWhatsAppProvider } from './providers/stub-whatsapp.provider';
 import { MetaWhatsAppProvider } from './providers/meta-whatsapp.provider';
@@ -12,6 +13,7 @@ import { DatabaseModule } from '../database/database.module';
   controllers: [NotificationsController],
   providers: [
     NotificationsService,
+    FcmService,
     QueueService,
     StubWhatsAppProvider,
     MetaWhatsAppProvider,
@@ -20,6 +22,12 @@ import { DatabaseModule } from '../database/database.module';
       useClass: MetaWhatsAppProvider,
     },
   ],
-  exports: [NotificationsService, QueueService, MetaWhatsAppProvider, StubWhatsAppProvider],
+  exports: [
+    NotificationsService,
+    FcmService,
+    QueueService,
+    MetaWhatsAppProvider,
+    StubWhatsAppProvider,
+  ],
 })
 export class NotificationsModule {}

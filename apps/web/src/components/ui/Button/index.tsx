@@ -13,10 +13,12 @@ import {
 // ----------------------------------------------------------------------
 
 type Variant = "filled" | "outlined" | "soft" | "flat";
+type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 type ButtonOwnProps<E extends ElementType = "button"> = {
   children?: ReactNode;
   color?: ColorType;
+  size?: ButtonSize;
   isIcon?: boolean;
   variant?: Variant;
   unstyled?: boolean;
@@ -55,6 +57,7 @@ const ButtonInner = forwardRef(
       className,
       children,
       color = "neutral",
+      size,
       isIcon = false,
       variant = "filled",
       unstyled = false,
@@ -69,6 +72,12 @@ const ButtonInner = forwardRef(
 
     const hasCustomBg = typeof className === "string" && /(?:^|\s)bg-/.test(className);
     const hasCustomText = typeof className === "string" && /(?:^|\s)text-/.test(className);
+    const sizeClass =
+      !isIcon && size === "xs"
+        ? "px-2 py-1 text-xs"
+        : !isIcon && size === "sm"
+          ? "px-3 py-1.5 text-xs"
+          : undefined;
 
     return (
       <Component
@@ -76,6 +85,7 @@ const ButtonInner = forwardRef(
         type={type}
         className={clsx(
           "btn-base",
+          sizeClass,
           !unstyled
             ? [
               "btn",

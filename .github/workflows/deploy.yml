@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    name: Build Artifacts & Deploy to dazclothess.com
+    name: Build Artifacts & Deploy to nexbuilderp.com
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
 
       - name: Typecheck & build @builderp/web
         env:
-          VITE_API_URL: https://dazclothess.com
+          VITE_API_URL: https://nexbuilderp.com
           VITE_SHOW_DEMO_LOGINS: "false"
         run: |
           cd apps/web
@@ -58,6 +58,8 @@ jobs:
             packages/shared/dist \
             apps/api/package.json \
             apps/api/dist \
+            apps/api/drizzle/0007_trushift_production.sql \
+            apps/api/scripts/sync-trushift-schema.cjs \
             apps/web/package.json \
             apps/web/dist
 
@@ -84,10 +86,17 @@ jobs:
             rm -f /tmp/builderp-bundle.tar.gz
 
             pnpm --filter-prod "@builderp/api..." install --prod --frozen-lockfile
+            node /var/www/builderp/apps/api/scripts/sync-trushift-schema.cjs
             chmod -R a+rX /var/www/builderp/apps/web/dist
 
             pm2 startOrReload /var/www/builderp/ecosystem.config.cjs --update-env
             pm2 save
-            sleep 3
-            curl -fsS -H "X-Tenant: kings" http://127.0.0.1:3010/api/v1/health
+            for i in 1 2 3 4 5; do
+              if curl -fsS -H "X-Tenant: kings" http://127.0.0.1:3010/api/v1/health; then
+                exit 0
+              fi
+              sleep 3
+            done
+            pm2 logs builderp-api --lines 50 --nostream || true
+            exit 1
           REMOTE

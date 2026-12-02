@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -12,8 +12,11 @@ import {
   contractors,
   documentSeries,
   tenants,
+  users,
+  roles,
+  userSites,
 } from '../database/schema';
-import { eq, ne, and, desc, isNull, like, or } from 'drizzle-orm';
+import { eq, ne, and, desc, isNull, like, or, inArray } from 'drizzle-orm';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @Injectable()
@@ -75,6 +78,9 @@ export class MastersService {
         latitude: sites.latitude,
         longitude: sites.longitude,
         geofenceRadius: sites.geofenceRadius,
+        maxAccuracyMeters: sites.maxAccuracyMeters,
+        allowOfflinePunch: sites.allowOfflinePunch,
+        shiftId: sites.shiftId,
         status: sites.status,
         startDate: sites.startDate,
         targetDate: sites.targetDate,
@@ -106,6 +112,9 @@ export class MastersService {
         latitude: sites.latitude,
         longitude: sites.longitude,
         geofenceRadius: sites.geofenceRadius,
+        maxAccuracyMeters: sites.maxAccuracyMeters,
+        allowOfflinePunch: sites.allowOfflinePunch,
+        shiftId: sites.shiftId,
         status: sites.status,
         startDate: sites.startDate,
         targetDate: sites.targetDate,
@@ -135,9 +144,12 @@ export class MastersService {
       stateCode: data.stateCode || '27',
       pincode: data.pincode,
       status: data.status || 'active',
-      latitude: data.latitude ? String(data.latitude) : null,
-      longitude: data.longitude ? String(data.longitude) : null,
+      latitude: data.latitude !== undefined && data.latitude !== null && data.latitude !== '' ? String(data.latitude) : null,
+      longitude: data.longitude !== undefined && data.longitude !== null && data.longitude !== '' ? String(data.longitude) : null,
       geofenceRadius: data.geofenceRadius ? Number(data.geofenceRadius) : 200,
+      maxAccuracyMeters: data.maxAccuracyMeters ? Number(data.maxAccuracyMeters) : 30,
+      allowOfflinePunch: Boolean(data.allowOfflinePunch),
+      shiftId: data.shiftId ? Number(data.shiftId) : null,
     });
     const [created] = await this.databaseService.db
       .select({ id: sites.id })
@@ -160,9 +172,24 @@ export class MastersService {
     if (data.stateCode !== undefined) updatePayload.stateCode = data.stateCode;
     if (data.pincode !== undefined) updatePayload.pincode = data.pincode;
     if (data.status !== undefined) updatePayload.status = data.status;
-    if (data.latitude !== undefined) updatePayload.latitude = data.latitude ? String(data.latitude) : null;
-    if (data.longitude !== undefined) updatePayload.longitude = data.longitude ? String(data.longitude) : null;
-    if (data.geofenceRadius !== undefined) updatePayload.geofenceRadius = Number(data.geofenceRadius);
+    if (data.latitude !== undefined) {
+      updatePayload.latitude = data.latitude !== null && data.latitude !== '' ? String(data.latitude) : null;
+    }
+    if (data.longitude !== undefined) {
+      updatePayload.longitude = data.longitude !== null && data.longitude !== '' ? String(data.longitude) : null;
+    }
+    if (data.geofenceRadius !== undefined) {
+      updatePayload.geofenceRadius = Number(data.geofenceRadius);
+    }
+    if (data.maxAccuracyMeters !== undefined) {
+      updatePayload.maxAccuracyMeters = Number(data.maxAccuracyMeters);
+    }
+    if (data.allowOfflinePunch !== undefined) {
+      updatePayload.allowOfflinePunch = Boolean(data.allowOfflinePunch);
+    }
+    if (data.shiftId !== undefined) {
+      updatePayload.shiftId = data.shiftId ? Number(data.shiftId) : null;
+    }
 
     await this.databaseService.db
       .update(sites)
@@ -178,6 +205,65 @@ export class MastersService {
       .set({ deletedAt: new Date(), status: 'inactive' })
       .where(and(eq(sites.tenantId, tenant.id), eq(sites.id, id)));
     return { success: true, message: 'Site deactivated successfully' };
+  }
+
+  async getSiteUsers(tenant: TenantContext, siteId: number) {
+    await this.getSiteById(tenant, siteId);
+    return this.databaseService.db
+      .select({
+        userId: users.id,
+        username: users.username,
+        fullName: users.fullName,
+        email: users.email,
+        phone: users.phone,
+        status: users.status,
+        roleCode: roles.code,
+        roleName: roles.name,
+      })
+      .from(userSites)
+      .innerJoin(users, eq(userSites.userId, users.id))
+      .leftJoin(roles, eq(users.roleId, roles.id))
+      .where(
+        and(
+          eq(userSites.siteId, siteId),
+          eq(users.tenantId, tenant.id),
+          isNull(users.deletedAt),
+        ),
+      );
+  }
+
+  async setSiteUsers(tenant: TenantContext, siteId: number, userIds: number[]) {
+    await this.getSiteById(tenant, siteId);
+    const cleanIds = Array.from(new Set(userIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)));
+
+    if (cleanIds.length > 0) {
+      const validUsers = await this.databaseService.db
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            eq(users.tenantId, tenant.id),
+            inArray(users.id, cleanIds),
+            isNull(users.deletedAt),
+          ),
+        );
+      if (validUsers.length !== cleanIds.length) {
+        throw new BadRequestException('One or more selected staff users do not belong to this tenant.');
+      }
+    }
+
+    await this.databaseService.db.delete(userSites).where(eq(userSites.siteId, siteId));
+    if (cleanIds.length > 0) {
+      await this.databaseService.db.insert(userSites).values(
+        cleanIds.map((userId) => ({ userId, siteId })),
+      );
+    }
+
+    return {
+      siteId,
+      assignedCount: cleanIds.length,
+      users: await this.getSiteUsers(tenant, siteId),
+    };
   }
 
   // ── ITEMS ────────────────────────────────────────────────────────────────

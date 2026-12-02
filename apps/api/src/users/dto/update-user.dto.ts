@@ -1,4 +1,16 @@
-import { IsString, IsEmail, IsOptional, IsNumber, MinLength, IsIn } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayUnique,
+  IsArray,
+  IsEmail,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateUserDto {
@@ -18,6 +30,7 @@ export class UpdateUserDto {
   phone?: string;
 
   @ApiPropertyOptional({ example: 4, description: 'Role ID' })
+  @Type(() => Number)
   @IsNumber()
   @IsOptional()
   roleId?: number;
@@ -33,4 +46,13 @@ export class UpdateUserDto {
   @IsOptional()
   @IsIn(['active', 'inactive'])
   status?: 'active' | 'inactive';
+
+  @ApiPropertyOptional({ example: [1, 2], description: 'Replace assigned construction site IDs for this user' })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  siteIds?: number[];
 }

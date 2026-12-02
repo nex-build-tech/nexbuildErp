@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../data/models/employee.dart';
 import '../../../data/models/work_location.dart';
 import '../../../data/repositories/attendance_repository.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../home/providers/home_dashboard_provider.dart';
 
 // --- Profile State & Provider ---
@@ -74,11 +78,25 @@ class ProfileNotifier extends Notifier<ProfileState> {
     state = state.copyWith(isLoading: true);
     final emp = await _repository.getCurrentEmployee();
     final locs = await _repository.getAssignedLocations();
+    if (!ref.mounted) return;
     state = state.copyWith(
       employee: emp,
       locations: locs,
       isLoading: false,
     );
+    unawaited(_attachDeviceMetadata(emp));
+  }
+
+  Future<void> _attachDeviceMetadata(Employee emp) async {
+    try {
+      final meta = await ref.read(deviceMetadataProvider).load();
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        employee: emp.copyWith(
+          deviceLabel: '${meta.deviceModel} · v${meta.appVersion}',
+        ),
+      );
+    } catch (_) {}
   }
 
   Future<void> refresh() async {
@@ -123,19 +141,68 @@ class SettingsState {
 }
 
 class SettingsNotifier extends Notifier<SettingsState> {
+  static const _kLocale = 'trushift_locale';
+  static const _kReminderEnabled = 'trushift_reminder_enabled';
+  static const _kReminderHour = 'trushift_reminder_hour';
+  static const _kReminderMin = 'trushift_reminder_min';
+
   @override
-  SettingsState build() => const SettingsState();
+  SettingsState build() {
+    Future.microtask(_loadPersisted);
+    return const SettingsState();
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lang = prefs.getString(_kLocale);
+      final enabled = prefs.getBool(_kReminderEnabled);
+      final hr = prefs.getInt(_kReminderHour);
+      final min = prefs.getInt(_kReminderMin);
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        locale: lang != null && lang.isNotEmpty ? Locale(lang) : null,
+        isReminderEnabled: enabled,
+        punchOutReminder:
+            hr != null && min != null ? TimeOfDay(hour: hr, minute: min) : null,
+      );
+      await PushNotificationService.instance.scheduleDailyPunchOutReminder(
+        time: state.punchOutReminder,
+        enabled: state.isReminderEnabled,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _persistAndSchedule() async {
+    final currentLocale = state.locale;
+    final reminderTime = state.punchOutReminder;
+    final reminderEnabled = state.isReminderEnabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kLocale, currentLocale.languageCode);
+      await prefs.setBool(_kReminderEnabled, reminderEnabled);
+      await prefs.setInt(_kReminderHour, reminderTime.hour);
+      await prefs.setInt(_kReminderMin, reminderTime.minute);
+    } catch (_) {}
+    await PushNotificationService.instance.scheduleDailyPunchOutReminder(
+      time: reminderTime,
+      enabled: reminderEnabled,
+    );
+  }
 
   void setLocale(Locale newLocale) {
     state = state.copyWith(locale: newLocale);
+    _persistAndSchedule();
   }
 
   void setPunchOutReminder(TimeOfDay time) {
-    state = state.copyWith(punchOutReminder: time);
+    state = state.copyWith(punchOutReminder: time, isReminderEnabled: true);
+    _persistAndSchedule();
   }
 
   void toggleReminder(bool enabled) {
     state = state.copyWith(isReminderEnabled: enabled);
+    _persistAndSchedule();
   }
 }
 

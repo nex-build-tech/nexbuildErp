@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Patch,
   Post,
@@ -11,16 +12,66 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { NotificationsService, CreateNotificationDto } from './notifications.service';
+import { FcmService } from './fcm.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
+import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+
+class RegisterFcmTokenDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(512)
+  token!: string;
+
+  @IsOptional()
+  @IsIn(['android', 'ios', 'web'])
+  platform?: 'android' | 'ios' | 'web';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  deviceId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  appVersion?: string;
+}
 
 @ApiTags('notifications')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly fcmService: FcmService,
+  ) {}
+
+  @Post('fcm-token')
+  @ApiOperation({ summary: 'Register or refresh mobile/web FCM push token' })
+  registerFcmToken(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser('id') userId: number,
+    @Body() dto: RegisterFcmTokenDto,
+  ) {
+    return this.fcmService.registerToken(tenant.id, userId, {
+      token: dto.token,
+      ...(dto.platform ? { platform: dto.platform } : {}),
+      ...(dto.deviceId ? { deviceId: dto.deviceId } : {}),
+      ...(dto.appVersion ? { appVersion: dto.appVersion } : {}),
+    });
+  }
+
+  @Delete('fcm-token')
+  @ApiOperation({ summary: 'Unregister current device FCM push token (e.g. on logout)' })
+  unregisterFcmToken(
+    @CurrentUser('id') userId: number,
+    @Query('token') token?: string,
+  ) {
+    return this.fcmService.unregisterToken(userId, token);
+  }
 
   @Get()
   @ApiOperation({ summary: 'List in-app notifications for current user/tenant' })

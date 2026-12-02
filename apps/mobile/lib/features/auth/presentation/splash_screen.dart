@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../providers/auth_provider.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -25,22 +26,25 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _boot() async {
-    var restored = false;
-    try {
-      unawaited(
-        ref.read(authProvider.notifier).restoreSession().then((ok) {
-          restored = ok;
-        }).catchError((_) {}),
-      );
-    } catch (_) {}
+    unawaited(PushNotificationService.instance.initialize().catchError((_) {}));
+    final results = await Future.wait<dynamic>([
+      ref
+          .read(authProvider.notifier)
+          .restoreSession()
+          .timeout(const Duration(seconds: 3), onTimeout: () => false)
+          .catchError((_) => false),
+      Future<void>.delayed(const Duration(milliseconds: 900)),
+    ]);
 
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
     if (!mounted) return;
+    final restored = results[0] == true;
 
     if (restored) {
       final auth = ref.read(authProvider);
       if (auth.isLiveErpSession && !auth.profileCompleted) {
         context.go('/profile-setup');
+      } else if (!auth.hasCompletedPermissions) {
+        context.go('/permissions');
       } else {
         context.go('/home');
       }
