@@ -273,13 +273,12 @@ export default function LeadDetailPage() {
                   {lead.firstName} {lead.lastName || ""}
                 </h1>
                 <span
-                  className={`px-2 py-0.5 rounded text-xs font-bold ${
-                    lead.temperature === "hot"
-                      ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
-                      : lead.temperature === "warm"
+                  className={`px-2 py-0.5 rounded text-xs font-bold ${lead.temperature === "hot"
+                    ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                    : lead.temperature === "warm"
                       ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
                       : "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                  }`}
+                    }`}
                 >
                   {lead.score} • {lead.temperature.toUpperCase()}
                 </span>
@@ -350,15 +349,13 @@ export default function LeadDetailPage() {
                   key={s.key}
                   disabled={isBoss}
                   onClick={() => !isBoss && handleStageChange(s.key)}
-                  className={`py-2 px-3 rounded-lg text-xs font-semibold text-center border transition-all ${
-                    isBoss ? "cursor-default" : ""
-                  } ${
-                    isCurrent
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold text-center border transition-all ${isBoss ? "cursor-default" : ""
+                    } ${isCurrent
                       ? "bg-primary-600 text-white border-primary-600 shadow-sm"
                       : isPast
-                      ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-800"
-                      : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400"
-                  }`}
+                        ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-800"
+                        : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400"
+                    }`}
                 >
                   <div className="flex items-center justify-center gap-1">
                     {isPast && <CheckCircleIcon className="w-3.5 h-3.5 inline" />}
@@ -406,8 +403,8 @@ export default function LeadDetailPage() {
                   <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                     {lead.budgetMax
                       ? `₹${(Number(lead.budgetMin || 0) / 100000).toFixed(1)}L - ₹${(
-                          Number(lead.budgetMax) / 100000
-                        ).toFixed(1)}L`
+                        Number(lead.budgetMax) / 100000
+                      ).toFixed(1)}L`
                       : "Undisclosed"}
                   </span>
                 </div>
@@ -472,31 +469,28 @@ export default function LeadDetailPage() {
             <div className="flex border-b border-gray-200 dark:border-gray-700">
               <button
                 onClick={() => setActiveTab("timeline")}
-                className={`py-2.5 px-4 text-sm font-medium border-b-2 transition ${
-                  activeTab === "timeline"
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
-                    : "border-transparent text-gray-500 hover:text-gray-700"
-                }`}
+                className={`py-2.5 px-4 text-sm font-medium border-b-2 transition ${activeTab === "timeline"
+                  ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
+                  : "border-transparent text-gray-500 hover:text-gray-700"
+                  }`}
               >
                 Activity Timeline ({activities.length})
               </button>
               <button
                 onClick={() => setActiveTab("followups")}
-                className={`py-2.5 px-4 text-sm font-medium border-b-2 transition ${
-                  activeTab === "followups"
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
-                    : "border-transparent text-gray-500 hover:text-gray-700"
-                }`}
+                className={`py-2.5 px-4 text-sm font-medium border-b-2 transition ${activeTab === "followups"
+                  ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
+                  : "border-transparent text-gray-500 hover:text-gray-700"
+                  }`}
               >
                 Follow-ups ({followups.length})
               </button>
               <button
                 onClick={() => setActiveTab("visits")}
-                className={`py-2.5 px-4 text-sm font-medium border-b-2 transition ${
-                  activeTab === "visits"
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
-                    : "border-transparent text-gray-500 hover:text-gray-700"
-                }`}
+                className={`py-2.5 px-4 text-sm font-medium border-b-2 transition ${activeTab === "visits"
+                  ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
+                  : "border-transparent text-gray-500 hover:text-gray-700"
+                  }`}
               >
                 Site Visits ({siteVisits.length})
               </button>

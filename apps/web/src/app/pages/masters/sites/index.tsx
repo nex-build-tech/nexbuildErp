@@ -44,6 +44,9 @@ interface SiteItem {
   latitude?: string | number | null;
   longitude?: string | number | null;
   geofenceRadius?: number;
+  maxAccuracyMeters?: number;
+  allowOfflinePunch?: boolean;
+  shiftId?: number | null;
   status: "active" | "inactive" | "planning" | "on_hold" | "completed";
   startDate?: string;
   targetDate?: string;
@@ -85,6 +88,8 @@ export default function SitesMaster() {
     latitude: "",
     longitude: "",
     geofenceRadius: 200,
+    maxAccuracyMeters: 30,
+    allowOfflinePunch: false,
     status: "active" as SiteItem["status"],
   });
 
@@ -127,6 +132,8 @@ export default function SitesMaster() {
       latitude: "",
       longitude: "",
       geofenceRadius: 200,
+      maxAccuracyMeters: 30,
+      allowOfflinePunch: false,
       status: "active",
     });
     setModalOpen(true);
@@ -146,6 +153,8 @@ export default function SitesMaster() {
       latitude: site.latitude ? String(site.latitude) : "",
       longitude: site.longitude ? String(site.longitude) : "",
       geofenceRadius: site.geofenceRadius || 200,
+      maxAccuracyMeters: site.maxAccuracyMeters ?? 30,
+      allowOfflinePunch: Boolean(site.allowOfflinePunch),
       status: site.status,
     });
     setModalOpen(true);
@@ -214,9 +223,11 @@ export default function SitesMaster() {
         city: formData.city,
         stateCode: formData.stateCode,
         pincode: formData.pincode,
-        latitude: formData.latitude ? String(formData.latitude) : null,
-        longitude: formData.longitude ? String(formData.longitude) : null,
+        latitude: formData.latitude ? Number(formData.latitude) : null,
+        longitude: formData.longitude ? Number(formData.longitude) : null,
         geofenceRadius: Number(formData.geofenceRadius) || 200,
+        maxAccuracyMeters: Number(formData.maxAccuracyMeters) || 30,
+        allowOfflinePunch: Boolean(formData.allowOfflinePunch),
         status: formData.status,
       };
 
@@ -415,9 +426,14 @@ export default function SitesMaster() {
                           Attendance Geofence
                         </span>
                         {hasGps ? (
-                          <Badge color="info" className="text-[10px]">
-                            {site.geofenceRadius || 200}m Radius
-                          </Badge>
+                          <div className="flex items-center gap-1">
+                            <Badge color="info" className="text-[10px]">
+                              {site.geofenceRadius || 200}m Radius
+                            </Badge>
+                            <Badge color="neutral" className="text-[10px]">
+                              ±{site.maxAccuracyMeters ?? 30}m GPS
+                            </Badge>
+                          </div>
                         ) : (
                           <Badge color="warning" className="text-[10px]">
                             GPS Missing
@@ -662,6 +678,39 @@ export default function SitesMaster() {
                     onChange={(e) => setFormData({ ...formData, geofenceRadius: Number(e.target.value) })}
                     className="font-mono text-xs"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <FormInput
+                    label="Max Allowed GPS Accuracy (Meters)"
+                    type="number"
+                    min="5"
+                    max="500"
+                    placeholder="30"
+                    value={formData.maxAccuracyMeters}
+                    onChange={(e) =>
+                      setFormData({ ...formData, maxAccuracyMeters: Number(e.target.value) })
+                    }
+                    className="font-mono text-xs"
+                  />
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50/70 dark:bg-dark-800/60 cursor-pointer self-end">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.allowOfflinePunch)}
+                      onChange={(e) =>
+                        setFormData({ ...formData, allowOfflinePunch: e.target.checked })
+                      }
+                      className="mt-0.5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                    />
+                    <div className="text-xs leading-tight">
+                      <div className="font-semibold text-slate-800 dark:text-dark-100">
+                        Allow Offline Attendance Queuing
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-dark-400 mt-0.5">
+                        Leave unchecked to enforce live online punches (recommended)
+                      </div>
+                    </div>
+                  </label>
                 </div>
               </FormSection>
 

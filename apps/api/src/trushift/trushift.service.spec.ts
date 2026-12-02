@@ -254,4 +254,208 @@ describe('TrushiftService & Geofence Attendance', () => {
     const stat = await fs.stat(savedPath);
     expect(stat.size).toBeGreaterThan(20);
   });
+
+  it('rejects attendance when mock GPS is reported (isMockLocation=true)', async () => {
+    let callIdx = 0;
+    const mockDb = {
+      select: jest.fn(() => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          return createSelectChain([
+            { id: 6, fullName: 'Site Manager', email: 'site@kings.com', phone: '9820000006', profileCompleted: true },
+          ]);
+        }
+        return createSelectChain([
+          {
+            siteId: 1,
+            siteCode: 'SITE-KH',
+            siteName: 'Kings Heights',
+            siteStatus: 'active',
+            latitude: '19.0624000',
+            longitude: '72.8841000',
+            geofenceRadius: 200,
+            maxAccuracyMeters: 30,
+          },
+        ]);
+      }),
+    };
+    const service = new TrushiftService({ db: mockDb } as any);
+
+    await expect(
+      service.punchAttendance(TENANT, { id: 6 }, {
+        siteId: 1,
+        latitude: 19.0625,
+        longitude: 72.8842,
+        isMockLocation: true,
+        photoDataUrl: SAMPLE_JPEG_BASE64,
+      }),
+    ).rejects.toThrow(/mock\/simulated GPS location detected/i);
+  });
+
+  it('rejects attendance when horizontal GPS accuracy exceeds 30m limit', async () => {
+    let callIdx = 0;
+    const mockDb = {
+      select: jest.fn(() => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          return createSelectChain([
+            { id: 6, fullName: 'Site Manager', email: 'site@kings.com', phone: '9820000006', profileCompleted: true },
+          ]);
+        }
+        return createSelectChain([
+          {
+            siteId: 1,
+            siteCode: 'SITE-KH',
+            siteName: 'Kings Heights',
+            siteStatus: 'active',
+            latitude: '19.0624000',
+            longitude: '72.8841000',
+            geofenceRadius: 200,
+            maxAccuracyMeters: 30,
+          },
+        ]);
+      }),
+    };
+    const service = new TrushiftService({ db: mockDb } as any);
+
+    await expect(
+      service.punchAttendance(TENANT, { id: 6 }, {
+        siteId: 1,
+        latitude: 19.0625,
+        longitude: 72.8842,
+        gpsAccuracyMeters: 48,
+        photoDataUrl: SAMPLE_JPEG_BASE64,
+      }),
+    ).rejects.toThrow(/GPS accuracy \(48m\) is weaker than the required 30m threshold/);
+  });
+
+  it('rejects stale GPS reading older than 60s for online punch', async () => {
+    let callIdx = 0;
+    const mockDb = {
+      select: jest.fn(() => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          return createSelectChain([
+            { id: 6, fullName: 'Site Manager', email: 'site@kings.com', phone: '9820000006', profileCompleted: true },
+          ]);
+        }
+        return createSelectChain([
+          {
+            siteId: 1,
+            siteCode: 'SITE-KH',
+            siteName: 'Kings Heights',
+            siteStatus: 'active',
+            latitude: '19.0624000',
+            longitude: '72.8841000',
+            geofenceRadius: 200,
+            maxAccuracyMeters: 30,
+          },
+        ]);
+      }),
+    };
+    const service = new TrushiftService({ db: mockDb } as any);
+
+    await expect(
+      service.punchAttendance(TENANT, { id: 6 }, {
+        siteId: 1,
+        latitude: 19.0625,
+        longitude: 72.8842,
+        gpsAccuracyMeters: 12,
+        gpsCapturedAt: new Date(Date.now() - 95_000).toISOString(),
+        photoDataUrl: SAMPLE_JPEG_BASE64,
+      }),
+    ).rejects.toThrow(/GPS reading is stale/);
+  });
+
+  it('uploads attendance selfie to Cloudinary when configured', async () => {
+    let callIdx = 0;
+    const insertValues: any[] = [];
+    const mockDb = {
+      select: jest.fn(() => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          return createSelectChain([
+            { id: 6, fullName: 'Site Manager', email: 'site@kings.com', phone: '9820000006', profileCompleted: true },
+          ]);
+        }
+        if (callIdx === 2) {
+          return createSelectChain([
+            {
+              siteId: 1,
+              siteCode: 'SITE-KH',
+              siteName: 'Kings Heights',
+              siteStatus: 'active',
+              latitude: '19.0624000',
+              longitude: '72.8841000',
+              geofenceRadius: 200,
+              maxAccuracyMeters: 30,
+            },
+          ]);
+        }
+        return createSelectChain([]);
+      }),
+      insert: jest.fn(() => ({
+        values: jest.fn(async (val: any) => {
+          insertValues.push(val);
+        }),
+      })),
+    };
+    const mockCloudinary = {
+      isConfigured: true,
+      uploadAttendancePhoto: jest.fn(async () => ({
+        secureUrl: 'https://res.cloudinary.com/pxnaxbve/image/upload/v1/trushift/test.jpg',
+        publicId: 'trushift/kings/SITE-KH/2026-12/test',
+      })),
+    };
+    const service = new TrushiftService({ db: mockDb } as any, mockCloudinary as any);
+
+    const res = await service.punchAttendance(TENANT, { id: 6 }, {
+      siteId: 1,
+      latitude: 19.0625,
+      longitude: 72.8842,
+      gpsAccuracyMeters: 10,
+      gpsCapturedAt: new Date().toISOString(),
+      livenessVerified: true,
+      punchType: 'check_in',
+      photoDataUrl: SAMPLE_JPEG_BASE64,
+    });
+
+    expect(mockCloudinary.uploadAttendancePhoto).toHaveBeenCalledTimes(1);
+    expect(res.photoUrl).toBe('https://res.cloudinary.com/pxnaxbve/image/upload/v1/trushift/test.jpg');
+    expect(insertValues[0].photoPublicId).toBe('trushift/kings/SITE-KH/2026-12/test');
+    expect(insertValues[0].livenessVerified).toBe(true);
+  });
+
+  it('scopes getLogs strictly to own userId for non-admin staff roles', async () => {
+    let capturedWhere: any;
+    const rows = [
+      { id: 1, userId: 6, staffName: 'Site Mgr', punchType: 'check_in', geofenceVerified: true },
+    ];
+    const mockDb = {
+      select: jest.fn(() => {
+        const chain: any = {
+          from: jest.fn(() => chain),
+          innerJoin: jest.fn(() => chain),
+          leftJoin: jest.fn(() => chain),
+          where: jest.fn((w: any) => {
+            capturedWhere = w;
+            return chain;
+          }),
+          orderBy: jest.fn(() => chain),
+          limit: jest.fn(async () => rows),
+        };
+        return chain;
+      }),
+    };
+    const service = new TrushiftService({ db: mockDb } as any);
+
+    const res = await service.getLogs(
+      TENANT,
+      { userId: 999 },
+      { id: 6, roleCode: 'sitemgr' },
+    );
+
+    expect(capturedWhere).toBeDefined();
+    expect(res.logs).toHaveLength(1);
+  });
 });

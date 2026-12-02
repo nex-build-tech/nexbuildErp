@@ -2,24 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { DatabaseService } from '../database/database.service';
 import { roles, permissions, rolePermissions, users } from '../database/schema';
 import { eq, and, asc, sql, inArray } from 'drizzle-orm';
+import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 
-export interface CreateRoleDto {
-  name: string;
-  code: string;
-  description?: string;
-  permissions?: string[];
-}
-
-export interface UpdateRoleDto {
-  name?: string;
-  description?: string;
-  permissions?: string[];
-}
+const RESERVED_PRIVILEGED_ROLES = new Set(['super_admin', 'admin', 'boss']);
 
 @Injectable()
 export class RolesService {
@@ -71,11 +62,13 @@ export class RolesService {
       permCounts.map((p) => [Number(p.roleId), Number(p.count)]),
     );
 
-    return rolesList.map((r) => ({
-      ...r,
-      userCount: userCountMap.get(r.id) || 0,
-      permissionCount: permCountMap.get(r.id) || 0,
-    }));
+    return rolesList
+      .filter((r) => isSuperAdmin || !RESERVED_PRIVILEGED_ROLES.has((r.code || '').toLowerCase()))
+      .map((r) => ({
+        ...r,
+        userCount: userCountMap.get(r.id) || 0,
+        permissionCount: permCountMap.get(r.id) || 0,
+      }));
   }
 
   /**
@@ -125,6 +118,9 @@ export class RolesService {
     if (!role) {
       throw new NotFoundException(`Role with ID ${roleId} not found`);
     }
+    if (!isSuperAdmin && RESERVED_PRIVILEGED_ROLES.has((role.code || '').toLowerCase())) {
+      throw new ForbiddenException('Access denied: cannot view privileged platform role.');
+    }
 
     // Fetch assigned permissions
     const assigned = await this.dbService.db
@@ -149,11 +145,15 @@ export class RolesService {
   /**
    * Create custom role for tenant
    */
-  async createRole(tenantId: number, dto: CreateRoleDto) {
+  async createRole(tenantId: number, dto: CreateRoleDto, isSuperAdmin: boolean = false) {
     const cleanCode = dto.code
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, '_');
+
+    if (!isSuperAdmin && RESERVED_PRIVILEGED_ROLES.has(cleanCode)) {
+      throw new ForbiddenException(`Role code '${cleanCode}' is reserved.`);
+    }
 
     // Check code uniqueness within tenant
     const existing = await this.dbService.db
@@ -218,6 +218,9 @@ export class RolesService {
     if (!existing) {
       throw new NotFoundException(`Role with ID ${roleId} not found`);
     }
+    if (!isSuperAdmin && (existing.isSystem || RESERVED_PRIVILEGED_ROLES.has((existing.code || '').toLowerCase()))) {
+      throw new ForbiddenException('Tenant Administrators cannot modify built-in or privileged roles.');
+    }
 
     const updatePayload: Record<string, any> = { updatedAt: new Date() };
     if (dto.name !== undefined) updatePayload.name = dto.name.trim();
@@ -251,6 +254,9 @@ export class RolesService {
 
     if (!existing) {
       throw new NotFoundException(`Role with ID ${roleId} not found`);
+    }
+    if (!isSuperAdmin && RESERVED_PRIVILEGED_ROLES.has((existing.code || '').toLowerCase())) {
+      throw new ForbiddenException('Privileged roles cannot be deleted.');
     }
 
     if (existing.isSystem) {

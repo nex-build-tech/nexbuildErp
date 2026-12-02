@@ -4,7 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../database/database.service';
 import { users, roles, rolePermissions, permissions } from '../../database/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, isNull } from 'drizzle-orm';
 
 export interface JwtPayload {
   sub: number;
@@ -37,7 +37,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       })
       .from(users)
       .innerJoin(roles, eq(users.roleId, roles.id))
-      .where(and(eq(users.id, payload.sub), eq(users.status, 'active')))
+      .where(and(eq(users.id, payload.sub), eq(users.status, 'active'), isNull(users.deletedAt)))
       .limit(1);
 
     if (!result) {

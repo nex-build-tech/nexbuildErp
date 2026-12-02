@@ -306,6 +306,9 @@ export const sites = mysqlTable(
     latitude: decimal('latitude', { precision: 10, scale: 7 }),
     longitude: decimal('longitude', { precision: 10, scale: 7 }),
     geofenceRadius: int('geofence_radius').default(200).notNull(),
+    maxAccuracyMeters: int('max_accuracy_meters').default(30).notNull(),
+    shiftId: bigint('shift_id', { mode: 'number' }),
+    allowOfflinePunch: boolean('allow_offline_punch').default(false).notNull(),
     status: mysqlEnum('status', ['planning', 'active', 'inactive', 'on_hold', 'completed']).default('active').notNull(),
     startDate: timestamp('start_date'),
     targetDate: timestamp('target_date'),
@@ -1105,6 +1108,16 @@ export const staffAttendanceLogs = mysqlTable(
     geofenceRadiusMeters: int('geofence_radius_meters').notNull(),
     geofenceVerified: boolean('geofence_verified').default(true).notNull(),
     photoUrl: varchar('photo_url', { length: 500 }).notNull(),
+    photoPublicId: varchar('photo_public_id', { length: 255 }),
+    gpsAccuracyMeters: decimal('gps_accuracy_meters', { precision: 8, scale: 2 }),
+    gpsCapturedAt: timestamp('gps_captured_at'),
+    isMockLocation: boolean('is_mock_location').default(false).notNull(),
+    livenessVerified: boolean('liveness_verified').default(false).notNull(),
+    clientRequestId: varchar('client_request_id', { length: 64 }),
+    syncSource: varchar('sync_source', { length: 32 }).default('online').notNull(),
+    deviceId: varchar('device_id', { length: 128 }),
+    appVersion: varchar('app_version', { length: 32 }),
+    integrityStatus: varchar('integrity_status', { length: 32 }).default('unverified').notNull(),
     remarks: varchar('remarks', { length: 500 }),
     punchedAt: timestamp('punched_at').defaultNow().notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -1112,6 +1125,214 @@ export const staffAttendanceLogs = mysqlTable(
   (table) => [
     index('staff_att_tenant_user_idx').on(table.tenantId, table.userId, table.punchedAt),
     index('staff_att_tenant_site_idx').on(table.tenantId, table.siteId, table.punchedAt),
+    uniqueIndex('staff_att_client_req_idx').on(table.tenantId, table.userId, table.clientRequestId),
+  ]
+);
+
+// ── 42. TRUSHIFT ATTENDANCE SHIFTS ──────────────────────────────────────────
+export const attendanceShifts = mysqlTable(
+  'attendance_shifts',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    code: varchar('code', { length: 32 }).notNull(),
+    name: varchar('name', { length: 150 }).notNull(),
+    startTime: varchar('start_time', { length: 10 }).default('09:00').notNull(),
+    endTime: varchar('end_time', { length: 10 }).default('18:00').notNull(),
+    gracePeriodMins: int('grace_period_mins').default(15).notNull(),
+    halfDayAfterMins: int('half_day_after_mins').default(120).notNull(),
+    minWorkHoursFullDay: decimal('min_work_hours_full_day', { precision: 4, scale: 1 }).default('8.0').notNull(),
+    minWorkHoursHalfDay: decimal('min_work_hours_half_day', { precision: 4, scale: 1 }).default('4.0').notNull(),
+    weeklyOffDay: int('weekly_off_day').default(7).notNull(), // 1=Mon .. 7=Sun
+    isDefault: boolean('is_default').default(false).notNull(),
+    status: mysqlEnum('status', ['active', 'inactive']).default('active').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('shift_tenant_idx').on(table.tenantId),
+    uniqueIndex('shift_tenant_code_idx').on(table.tenantId, table.code),
+  ]
+);
+
+// ── 43. USER SHIFT & PAYROLL POLICY ASSIGNMENTS ─────────────────────────────
+export const userShiftAssignments = mysqlTable(
+  'user_shift_assignments',
+  {
+    userId: bigint('user_id', { mode: 'number' }).primaryKey(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    shiftId: bigint('shift_id', { mode: 'number' }).notNull(),
+    geofenceEnforced: boolean('geofence_enforced').default(true).notNull(),
+    dailyWageRate: decimal('daily_wage_rate', { precision: 10, scale: 2 }).default('0.00').notNull(),
+    overtimeHourlyRate: decimal('overtime_hourly_rate', { precision: 10, scale: 2 }).default('0.00').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('user_shift_tenant_idx').on(table.tenantId, table.shiftId),
+  ]
+);
+
+// ── 44. ATTENDANCE HOLIDAYS CALENDAR ────────────────────────────────────────
+export const holidays = mysqlTable(
+  'holidays',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    siteId: bigint('site_id', { mode: 'number' }),
+    holidayDate: varchar('holiday_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    name: varchar('name', { length: 150 }).notNull(),
+    category: varchar('category', { length: 64 }).default('Public Holiday').notNull(),
+    applicableSitesLabel: varchar('applicable_sites_label', { length: 150 }).default('All Sites').notNull(),
+    isPaid: boolean('is_paid').default(true).notNull(),
+    year: int('year').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('holiday_tenant_year_idx').on(table.tenantId, table.year, table.holidayDate),
+  ]
+);
+
+// ── 45. LEAVE TYPES & QUOTAS ────────────────────────────────────────────────
+export const leaveTypes = mysqlTable(
+  'leave_types',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    code: varchar('code', { length: 20 }).notNull(),
+    name: varchar('name', { length: 120 }).notNull(),
+    annualQuota: int('annual_quota').default(12).notNull(),
+    carryForwardMax: int('carry_forward_max').default(0).notNull(),
+    isPaid: boolean('is_paid').default(true).notNull(),
+    minNoticeDays: int('min_notice_days').default(0).notNull(),
+    requiresApproval: boolean('requires_approval').default(true).notNull(),
+    encashable: boolean('encashable').default(false).notNull(),
+    status: mysqlEnum('status', ['active', 'inactive']).default('active').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('leave_type_tenant_idx').on(table.tenantId),
+    uniqueIndex('leave_type_tenant_code_idx').on(table.tenantId, table.code),
+  ]
+);
+
+// ── 46. EMPLOYEE LEAVE REQUESTS ─────────────────────────────────────────────
+export const leaveRequests = mysqlTable(
+  'leave_requests',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    userId: bigint('user_id', { mode: 'number' }).notNull(),
+    leaveTypeId: bigint('leave_type_id', { mode: 'number' }).notNull(),
+    fromDate: varchar('from_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    toDate: varchar('to_date', { length: 10 }).notNull(),
+    daysCount: decimal('days_count', { precision: 5, scale: 1 }).notNull(),
+    halfDayPart: varchar('half_day_part', { length: 20 }), // null | 'first_half' | 'second_half'
+    reason: varchar('reason', { length: 500 }).notNull(),
+    status: mysqlEnum('status', ['pending', 'approved', 'rejected', 'cancelled']).default('pending').notNull(),
+    reviewedById: bigint('reviewed_by_id', { mode: 'number' }),
+    reviewedAt: timestamp('reviewed_at'),
+    reviewerNote: varchar('reviewer_note', { length: 500 }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('leave_req_tenant_user_idx').on(table.tenantId, table.userId, table.status),
+    index('leave_req_dates_idx').on(table.tenantId, table.fromDate, table.toDate),
+  ]
+);
+
+// ── 47. ATTENDANCE REGULARIZATION REQUESTS ──────────────────────────────────
+export const attendanceRegularizations = mysqlTable(
+  'attendance_regularizations',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    userId: bigint('user_id', { mode: 'number' }).notNull(),
+    siteId: bigint('site_id', { mode: 'number' }).notNull(),
+    attendanceDate: varchar('attendance_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    requestedInTime: varchar('requested_in_time', { length: 10 }), // HH:mm
+    requestedOutTime: varchar('requested_out_time', { length: 10 }), // HH:mm
+    reason: varchar('reason', { length: 150 }).notNull(),
+    remarks: varchar('remarks', { length: 500 }),
+    status: mysqlEnum('status', ['pending', 'approved', 'rejected', 'cancelled']).default('pending').notNull(),
+    reviewedById: bigint('reviewed_by_id', { mode: 'number' }),
+    reviewedAt: timestamp('reviewed_at'),
+    reviewerNote: varchar('reviewer_note', { length: 500 }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('att_reg_tenant_user_idx').on(table.tenantId, table.userId, table.attendanceDate),
+  ]
+);
+
+// ── 48. OUTSIDE-GEOFENCE APPROVAL OVERRIDE REQUESTS ─────────────────────────
+export const geofenceOverrideRequests = mysqlTable(
+  'geofence_override_requests',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    userId: bigint('user_id', { mode: 'number' }).notNull(),
+    siteId: bigint('site_id', { mode: 'number' }).notNull(),
+    punchType: mysqlEnum('punch_type', ['check_in', 'check_out']).default('check_in').notNull(),
+    latitude: decimal('latitude', { precision: 10, scale: 7 }).notNull(),
+    longitude: decimal('longitude', { precision: 10, scale: 7 }).notNull(),
+    distanceMeters: decimal('distance_meters', { precision: 10, scale: 2 }).notNull(),
+    gpsAccuracyMeters: decimal('gps_accuracy_meters', { precision: 8, scale: 2 }),
+    reason: varchar('reason', { length: 500 }).notNull(),
+    status: mysqlEnum('status', ['pending', 'approved', 'rejected', 'used']).default('pending').notNull(),
+    validUntil: timestamp('valid_until'),
+    reviewedById: bigint('reviewed_by_id', { mode: 'number' }),
+    reviewedAt: timestamp('reviewed_at'),
+    reviewerNote: varchar('reviewer_note', { length: 500 }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('geo_ovr_tenant_user_idx').on(table.tenantId, table.userId, table.status),
+  ]
+);
+
+// ── 49. MUSTER ROLL LOCKS ───────────────────────────────────────────────────
+export const musterRollLocks = mysqlTable(
+  'muster_roll_locks',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    monthKey: varchar('month_key', { length: 7 }).notNull(), // YYYY-MM
+    siteId: bigint('site_id', { mode: 'number' }).default(0).notNull(), // 0 = all sites
+    lockedById: bigint('locked_by_id', { mode: 'number' }).notNull(),
+    lockedAt: timestamp('locked_at').defaultNow().notNull(),
+    notes: varchar('notes', { length: 255 }),
+  },
+  (table) => [
+    uniqueIndex('muster_lock_unique_idx').on(table.tenantId, table.monthKey, table.siteId),
+  ]
+);
+
+// ── 50. USER FCM PUSH NOTIFICATION TOKENS ───────────────────────────────────
+export const userFcmTokens = mysqlTable(
+  'user_fcm_tokens',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    userId: bigint('user_id', { mode: 'number' }).notNull(),
+    token: varchar('token', { length: 512 }).notNull(),
+    platform: mysqlEnum('platform', ['android', 'ios', 'web']).default('android').notNull(),
+    deviceId: varchar('device_id', { length: 128 }),
+    appVersion: varchar('app_version', { length: 32 }),
+    isActive: boolean('is_active').default(true).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('fcm_tenant_user_idx').on(table.tenantId, table.userId, table.isActive),
+    uniqueIndex('fcm_user_token_idx').on(table.userId, table.token),
   ]
 );
 

@@ -1,8 +1,10 @@
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import type { Params } from 'nestjs-pino';
+import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
 import { configuration } from './config/configuration';
 import { envSchema } from './config/env.schema';
 import { HealthModule } from './health/health.module';
@@ -23,6 +25,7 @@ import { RealtyModule } from './realty/realty.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
 import { TrushiftModule } from './trushift/trushift.module';
+import { StorageModule } from './common/storage/storage.module';
 import { TenantMiddleware } from './common/middleware/tenant.middleware';
 
 const pinoParams: Params = {
@@ -71,6 +74,7 @@ const pinoParams: Params = {
 
     // ── Feature modules ───────────────────────────────────────────────────
     DatabaseModule,
+    StorageModule,
     HealthModule,
     AuthModule,
     MastersModule,
@@ -88,6 +92,12 @@ const pinoParams: Params = {
     RolesModule,
     UsersModule,
     TrushiftModule,
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: AppThrottlerGuard,
+    },
   ],
 })
 export class AppModule implements NestModule {

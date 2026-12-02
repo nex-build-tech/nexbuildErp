@@ -48,6 +48,24 @@ export const configuration = () => {
     logging: {
       level: env.LOG_LEVEL,
     },
+    cloudinary: {
+      url: env.CLOUDINARY_URL,
+      cloudName: env.CLOUDINARY_CLOUD_NAME,
+      apiKey: env.CLOUDINARY_API_KEY,
+      apiSecret: env.CLOUDINARY_API_SECRET,
+      folder: env.CLOUDINARY_FOLDER || 'trushift',
+    },
+    firebase: {
+      projectId: env.FIREBASE_PROJECT_ID,
+      clientEmail: env.FIREBASE_CLIENT_EMAIL,
+      privateKey: env.FIREBASE_PRIVATE_KEY,
+    },
+    trushift: {
+      maxAccuracyMeters: Number(env.TRUSHIFT_MAX_ACCURACY_METERS) || 30,
+      maxLocationAgeSec: Number(env.TRUSHIFT_MAX_LOCATION_AGE_SEC) || 60,
+      duplicateCooldownSec: Number(env.TRUSHIFT_DUPLICATE_COOLDOWN_SEC) || 120,
+      appIntegrityMode: env.APP_INTEGRITY_MODE || 'off',
+    },
   };
 };
 

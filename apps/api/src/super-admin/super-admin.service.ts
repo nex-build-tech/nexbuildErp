@@ -222,6 +222,7 @@ export class SuperAdminService {
       { code: 'crm_exec', name: 'CRM / Post-Sales Executive', description: 'Post-sales management, demands, and documentation' },
       { code: 'crm_accounts', name: 'Collections Accountant', description: 'Receipt verification, bouncing, and ledger reconciliation' },
       { code: 'channel_partner', name: 'Channel Partner', description: 'External broker portal for lead tagging and brokerage' },
+      { code: 'employee', name: 'Employee', description: 'General field & office employee with TruShift attendance and self-service access' },
     ];
 
     const seededRoleIds: Record<string, number> = {};

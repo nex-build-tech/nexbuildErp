@@ -68,7 +68,7 @@ export default function RealtySiteVisitsPage() {
 
   // Schedule New Site Visit Modal
   const [newVisitModalOpen, setNewVisitModalOpen] = useState(false);
-  
+
   // Company and Site Filter Hook
   const {
     companies,
@@ -348,11 +348,10 @@ export default function RealtySiteVisitsPage() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`py-3 px-1 text-sm font-medium border-b-2 whitespace-nowrap transition ${
-                  activeTab === tab.id
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
-                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-                }`}
+                className={`py-3 px-1 text-sm font-medium border-b-2 whitespace-nowrap transition ${activeTab === tab.id
+                  ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
+                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                  }`}
               >
                 {tab.label}
               </button>
@@ -434,8 +433,8 @@ export default function RealtySiteVisitsPage() {
                               v.status === "completed"
                                 ? "success"
                                 : v.status === "no_show"
-                                ? "error"
-                                : "primary"
+                                  ? "error"
+                                  : "primary"
                             }
                             className="capitalize text-xs"
                           >
@@ -552,9 +551,8 @@ export default function RealtySiteVisitsPage() {
                         type="button"
                         key={star}
                         onClick={() => setRating(star)}
-                        className={`text-2xl transition-transform ${
-                          star <= rating ? "text-amber-400 scale-110" : "text-gray-300 dark:text-dark-500"
-                        }`}
+                        className={`text-2xl transition-transform ${star <= rating ? "text-amber-400 scale-110" : "text-gray-300 dark:text-dark-500"
+                          }`}
                       >
                         ★
                       </button>
@@ -563,10 +561,10 @@ export default function RealtySiteVisitsPage() {
                       {rating === 5
                         ? "Extremely High (Ready to Book)"
                         : rating === 4
-                        ? "Very Interested"
-                        : rating === 3
-                        ? "Moderate (Evaluating Options)"
-                        : "Low Interest"}
+                          ? "Very Interested"
+                          : rating === 3
+                            ? "Moderate (Evaluating Options)"
+                            : "Low Interest"}
                     </span>
                   </div>
                 </div>
@@ -674,8 +672,8 @@ export default function RealtySiteVisitsPage() {
                                       lead.temperature === "hot"
                                         ? "error"
                                         : lead.temperature === "warm"
-                                        ? "warning"
-                                        : "neutral"
+                                          ? "warning"
+                                          : "neutral"
                                     }
                                   >
                                     {lead.temperature}

@@ -22,6 +22,14 @@ function SmartRedirect() {
   if (roleCode.includes("crm") || roleCode.includes("collection")) {
     return <Navigate to="/realty/post-sales" replace />;
   }
+  if (roleCode === "employee" || roleCode === "staff") {
+    return (
+      <Navigate
+        to={isAttendanceEnabled(tenant?.modules) ? "/trushift/dashboard" : "/dashboards/home"}
+        replace
+      />
+    );
+  }
   return <Navigate to="/realty/dashboard" replace />;
 }
 
@@ -40,6 +48,20 @@ function AttendanceGuard() {
   const roleCode = getRoleCode(user?.role);
   if (!attendanceEnabled && roleCode !== "super_admin") {
     return <Navigate to="/realty/dashboard" replace />;
+  }
+  return <Outlet />;
+}
+
+function AttendanceAdminGuard() {
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  if (
+    roleCode !== "super_admin" &&
+    roleCode !== "admin" &&
+    roleCode !== "administrator" &&
+    roleCode !== "boss"
+  ) {
+    return <Navigate to="/trushift/dashboard" replace />;
   }
   return <Outlet />;
 }
@@ -584,57 +606,62 @@ const protectedRoutes: RouteObject = {
               }),
             },
             {
-              path: "muster-roll",
-              lazy: async () => ({
-                Component: (await import("@/app/pages/trushift/muster-roll")).default,
-              }),
-            },
-            {
-              path: "logs",
-              lazy: async () => ({
-                Component: (await import("@/app/pages/trushift/logs")).default,
-              }),
-            },
-            {
-              path: "staff",
-              lazy: async () => ({
-                Component: (await import("@/app/pages/trushift/staff")).default,
-              }),
-            },
-            {
-              path: "masters",
+              Component: AttendanceAdminGuard,
               children: [
                 {
-                  path: "shifts",
+                  path: "muster-roll",
                   lazy: async () => ({
-                    Component: (await import("@/app/pages/trushift/masters/shifts")).default,
+                    Component: (await import("@/app/pages/trushift/muster-roll")).default,
                   }),
                 },
                 {
-                  path: "holidays",
+                  path: "logs",
                   lazy: async () => ({
-                    Component: (await import("@/app/pages/trushift/masters/holidays")).default,
+                    Component: (await import("@/app/pages/trushift/logs")).default,
                   }),
                 },
                 {
-                  path: "leaves",
+                  path: "staff",
                   lazy: async () => ({
-                    Component: (await import("@/app/pages/trushift/masters/leaves")).default,
+                    Component: (await import("@/app/pages/trushift/staff")).default,
                   }),
                 },
                 {
-                  path: "geofence",
+                  path: "masters",
+                  children: [
+                    {
+                      path: "shifts",
+                      lazy: async () => ({
+                        Component: (await import("@/app/pages/trushift/masters/shifts")).default,
+                      }),
+                    },
+                    {
+                      path: "holidays",
+                      lazy: async () => ({
+                        Component: (await import("@/app/pages/trushift/masters/holidays")).default,
+                      }),
+                    },
+                    {
+                      path: "leaves",
+                      lazy: async () => ({
+                        Component: (await import("@/app/pages/trushift/masters/leaves")).default,
+                      }),
+                    },
+                    {
+                      path: "geofence",
+                      lazy: async () => ({
+                        Component: (await import("@/app/pages/trushift/masters/geofence")).default,
+                      }),
+                    },
+                  ],
+                },
+                {
+                  path: "analytics",
                   lazy: async () => ({
-                    Component: (await import("@/app/pages/trushift/masters/geofence")).default,
+                    Component: (await import("@/app/pages/trushift/analytics")).default,
                   }),
                 },
               ],
-            },
-            {
-              path: "analytics",
-              lazy: async () => ({
-                Component: (await import("@/app/pages/trushift/analytics")).default,
-              }),
             },
           ],
         },

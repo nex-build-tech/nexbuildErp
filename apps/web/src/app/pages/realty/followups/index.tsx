@@ -266,11 +266,10 @@ export default function RealtyFollowupsPage() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`py-3 px-1 text-sm font-medium border-b-2 whitespace-nowrap transition flex items-center gap-1.5 ${
-                    activeTab === tab.id
-                      ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
-                      : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-                  }`}
+                  className={`py-3 px-1 text-sm font-medium border-b-2 whitespace-nowrap transition flex items-center gap-1.5 ${activeTab === tab.id
+                    ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                    }`}
                 >
                   <Icon className="w-4 h-4" />
                   {tab.label}
@@ -320,9 +319,8 @@ export default function RealtyFollowupsPage() {
                     return (
                       <tr
                         key={f.id}
-                        className={`hover:bg-gray-50 dark:hover:bg-gray-800/40 transition ${
-                          overdue ? "bg-red-50/30 dark:bg-red-950/20" : ""
-                        }`}
+                        className={`hover:bg-gray-50 dark:hover:bg-gray-800/40 transition ${overdue ? "bg-red-50/30 dark:bg-red-950/20" : ""
+                          }`}
                       >
                         <td className="py-3.5 px-4">
                           <div className="font-semibold text-gray-900 dark:text-white">
@@ -340,8 +338,8 @@ export default function RealtyFollowupsPage() {
                               f.temperature === "hot"
                                 ? "error"
                                 : f.temperature === "warm"
-                                ? "warning"
-                                : "neutral"
+                                  ? "warning"
+                                  : "neutral"
                             }
                             className="text-xs uppercase font-bold"
                           >
@@ -497,8 +495,8 @@ export default function RealtyFollowupsPage() {
                                       lead.temperature === "hot"
                                         ? "error"
                                         : lead.temperature === "warm"
-                                        ? "warning"
-                                        : "neutral"
+                                          ? "warning"
+                                          : "neutral"
                                     }
                                   >
                                     {lead.temperature}

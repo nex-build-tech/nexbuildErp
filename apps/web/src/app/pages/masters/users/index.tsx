@@ -49,7 +49,21 @@ export interface UserItem {
     slug: string;
     primaryColor?: string | null;
   } | null;
+  assignedSites?: Array<{
+    siteId: number;
+    siteCode: string;
+    siteName: string;
+    companyName?: string | null;
+  }>;
+  profileCompleted?: boolean;
   canManage: boolean;
+}
+
+export interface SiteOption {
+  id: number;
+  code: string;
+  name: string;
+  companyName?: string | null;
 }
 
 export interface RoleOption {
@@ -90,6 +104,7 @@ export default function UsersManagementPage() {
   // Data state
   const [usersList, setUsersList] = useState<UserItem[]>([]);
   const [assignableRoles, setAssignableRoles] = useState<RoleOption[]>([]);
+  const [sitesList, setSitesList] = useState<SiteOption[]>([]);
   const [tenantsList, setTenantsList] = useState<TenantOption[]>([]);
   const [quota, setQuota] = useState<TenantQuota | null>(null);
   const [loading, setLoading] = useState(true);
@@ -124,6 +139,7 @@ export default function UsersManagementPage() {
     tenantId: "",
     password: "",
     status: "active" as "active" | "inactive",
+    siteIds: [] as number[],
   });
 
   const showToast = useCallback((type: "success" | "error", text: string) => {
@@ -160,12 +176,18 @@ export default function UsersManagementPage() {
     }
   }, [isSuperAdmin, selectedTenantId, selectedRoleId, selectedStatus, search, showToast]);
 
-  // Fetch Metadata (Roles & Tenants)
+  // Fetch Metadata (Roles, Sites & Tenants)
   const fetchMetadata = useCallback(async () => {
     try {
-      const rolesRes = await axios.get("/users/roles");
+      const [rolesRes, sitesRes] = await Promise.all([
+        axios.get("/users/roles"),
+        axios.get("/masters/sites").catch(() => ({ data: [] })),
+      ]);
       const rData = rolesRes.data?.data || rolesRes.data || [];
       setAssignableRoles(Array.isArray(rData) ? rData : []);
+
+      const sData = sitesRes.data?.data || sitesRes.data || [];
+      setSitesList(Array.isArray(sData) ? sData : []);
 
       if (isSuperAdmin) {
         const tenantsRes = await axios.get("/users/tenants");
@@ -219,6 +241,7 @@ export default function UsersManagementPage() {
       tenantId: tenantsList[0]?.id ? String(tenantsList[0].id) : "",
       password: "",
       status: "active",
+      siteIds: [],
     });
     setModalOpen(true);
   };
@@ -236,6 +259,7 @@ export default function UsersManagementPage() {
       tenantId: user.tenant ? String(user.tenant.id) : "",
       password: "",
       status: user.status === "inactive" ? "inactive" : "active",
+      siteIds: (user.assignedSites || []).map((s) => s.siteId),
     });
     setModalOpen(true);
   };
@@ -262,10 +286,13 @@ export default function UsersManagementPage() {
         const payload: Record<string, any> = {
           fullName: formData.fullName.trim(),
           email: formData.email.trim(),
-          phone: formData.phone.trim() || null,
           roleId: Number(formData.roleId),
           status: formData.status,
+          siteIds: formData.siteIds,
         };
+        if (formData.phone.trim()) {
+          payload.phone = formData.phone.trim();
+        }
         if (formData.password.trim()) {
           payload.password = formData.password.trim();
         }
@@ -278,10 +305,13 @@ export default function UsersManagementPage() {
           username: formData.username.trim(),
           fullName: formData.fullName.trim(),
           email: formData.email.trim(),
-          phone: formData.phone.trim() || null,
           roleId: Number(formData.roleId),
           status: formData.status,
+          siteIds: formData.siteIds,
         };
+        if (formData.phone.trim()) {
+          payload.phone = formData.phone.trim();
+        }
         if (formData.password.trim()) {
           payload.password = formData.password.trim();
         }
@@ -416,9 +446,9 @@ export default function UsersManagementPage() {
           <div className="rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/70 dark:bg-blue-950/20 p-3.5 flex items-start gap-3">
             <ShieldCheckIcon className="size-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
             <div className="text-xs text-blue-900 dark:text-blue-200">
-              <span className="font-bold">Sales &amp; Realty User Administration: </span>
-              User creation is focused on Sales &amp; CRM roles (Sales Head, Pre-Sales, Sales Executive, CRM Executive, Collections, Channel Partner).
-              Administrator and Boss accounts are protected and managed centrally.
+              <span className="font-bold">Team &amp; Field Staff Administration: </span>
+              Create accounts across Site Operations, Engineering, Sales, Pre-Sales, CRM, Store, Purchase, Accounts, and custom tenant roles, and map users to project sites for TruShift GPS attendance.
+              Super Admin, Administrator, and Boss accounts remain protected.
             </div>
           </div>
         )}
@@ -589,6 +619,7 @@ export default function UsersManagementPage() {
                   <th className="py-3 px-4">User / Team Member</th>
                   {isSuperAdmin && <th className="py-3 px-4">Organization / Tenant</th>}
                   <th className="py-3 px-4">Assigned Role</th>
+                  <th className="py-3 px-4">Assigned Sites</th>
                   <th className="py-3 px-4">Contact</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4">Created Date</th>
@@ -598,7 +629,7 @@ export default function UsersManagementPage() {
               <tbody className="divide-y divide-slate-100 dark:divide-dark-700 text-slate-700 dark:text-slate-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={isSuperAdmin ? 7 : 6} className="py-12 text-center text-slate-400">
+                    <td colSpan={isSuperAdmin ? 8 : 7} className="py-12 text-center text-slate-400">
                       <div className="flex items-center justify-center gap-2">
                         <span className="size-5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
                         <span>Loading team directory...</span>
@@ -607,7 +638,7 @@ export default function UsersManagementPage() {
                   </tr>
                 ) : usersList.length === 0 ? (
                   <tr>
-                    <td colSpan={isSuperAdmin ? 7 : 6} className="py-12 text-center text-slate-400">
+                    <td colSpan={isSuperAdmin ? 8 : 7} className="py-12 text-center text-slate-400">
                       <UserCircleIcon className="size-10 mx-auto text-slate-300 dark:text-dark-600 mb-2" />
                       <p className="font-semibold text-slate-600 dark:text-slate-300">No users found</p>
                       <p className="text-[11px] text-slate-400 mt-1">Try clearing filters or adding a new team member.</p>
@@ -686,6 +717,30 @@ export default function UsersManagementPage() {
                           >
                             <span>{u.role.name}</span>
                           </span>
+                        </td>
+
+                        {/* Assigned Sites Column */}
+                        <td className="py-3 px-4">
+                          {u.assignedSites && u.assignedSites.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 max-w-[200px]">
+                              {u.assignedSites.slice(0, 2).map((s) => (
+                                <span
+                                  key={s.siteId}
+                                  title={s.siteName}
+                                  className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-900 font-mono text-[10px] font-semibold"
+                                >
+                                  {s.siteCode}
+                                </span>
+                              ))}
+                              {u.assignedSites.length > 2 && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-dark-700 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                                  +{u.assignedSites.length - 2}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">No sites mapped</span>
+                          )}
                         </td>
 
                         {/* Contact */}
@@ -856,12 +911,12 @@ export default function UsersManagementPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <FormSelect
-                      label={isSuperAdmin ? "Assigned Role" : "Assigned Role (Sales Only)"}
+                      label="Assigned Role"
                       required
                       value={formData.roleId}
                       onChange={(e) => setFormData((prev) => ({ ...prev, roleId: e.target.value }))}
                     >
-                      <option value="">{isSuperAdmin ? "Select Role" : "Select Sales Role"}</option>
+                      <option value="">Select Operational Role</option>
                       {assignableRoles.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.name} ({r.code})
@@ -871,7 +926,7 @@ export default function UsersManagementPage() {
                     <p className="text-[11px] text-slate-400 mt-1">
                       {isSuperAdmin
                         ? "Super Admin can assign any system or tenant role."
-                        : "Admin can assign Sales Head and Sales Executive roles."}
+                        : "Admin can assign any operational or custom tenant role."}
                     </p>
                   </div>
 
@@ -884,6 +939,59 @@ export default function UsersManagementPage() {
                     <option value="active">Active (Access Enabled)</option>
                     <option value="inactive">Inactive (Access Suspended)</option>
                   </FormSelect>
+                </div>
+
+                {/* Project Site Assignments for TruShift Attendance */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Assigned Project Sites (TruShift GPS Check-in)
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      {formData.siteIds.length} selected
+                    </span>
+                  </div>
+                  {sitesList.length === 0 ? (
+                    <div className="p-2.5 rounded-xl border border-dashed border-slate-200 dark:border-dark-600 text-[11px] text-slate-400">
+                      No active sites available in this workspace yet.
+                    </div>
+                  ) : (
+                    <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50/50 dark:bg-dark-900/40">
+                      {sitesList.map((site) => {
+                        const checked = formData.siteIds.includes(site.id);
+                        return (
+                          <label
+                            key={site.id}
+                            className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition ${
+                              checked
+                                ? "bg-primary-50/70 dark:bg-primary-950/40 border-primary-300 dark:border-primary-800 text-primary-900 dark:text-primary-100"
+                                : "bg-white dark:bg-dark-800 border-slate-200 dark:border-dark-700 text-slate-700 dark:text-slate-300"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  siteIds: checked
+                                    ? prev.siteIds.filter((id) => id !== site.id)
+                                    : [...prev.siteIds, site.id],
+                                }))
+                              }
+                              className="mt-0.5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold truncate">{site.name}</div>
+                              <div className="font-mono text-[10px] text-slate-400 truncate">
+                                {site.code}{site.companyName ? ` • ${site.companyName}` : ""}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <FormInput

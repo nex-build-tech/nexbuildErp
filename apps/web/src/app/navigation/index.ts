@@ -11,7 +11,7 @@ import { realtyPostSales } from "./segments/realty-post-sales";
 import { realtySetup } from "./segments/realty-setup";
 import { realtyComingSoon } from "./segments/realty-coming-soon";
 import { cpPortal } from "./segments/cp-portal";
-import { trushiftAttendance } from "./segments/trushift";
+import { trushiftAttendance, trushiftSelfService } from "./segments/trushift";
 import { NavigationTree } from "@/@types/navigation";
 
 export {
@@ -29,6 +29,7 @@ export {
   realtyComingSoon,
   cpPortal,
   trushiftAttendance,
+  trushiftSelfService,
 };
 
 /**
@@ -149,6 +150,8 @@ export function getNavigationForRole(
   _tenantModules?: Array<{ moduleCode: string; enabled: boolean }> | string[] | null
 ): NavigationTree[] {
   const code = getRoleCode(role);
+  const attendanceOn = isAttendanceEnabled(_tenantModules);
+  const selfAttendance = attendanceOn ? [trushiftSelfService] : [];
 
   // 1. Platform Super Admin (Full SaaS + Realty Setup + Sales Masters)
   if (code === "super_admin") {
@@ -187,7 +190,7 @@ export function getNavigationForRole(
       realtySales,
       realtyPostSales,
       realtySetup,
-      trushiftAttendance,
+      ...(attendanceOn ? [trushiftAttendance] : []),
     ];
   }
 
@@ -196,6 +199,7 @@ export function getNavigationForRole(
     return [
       realtySales,
       realtyPostSales,
+      ...selfAttendance,
     ];
   }
 
@@ -210,6 +214,7 @@ export function getNavigationForRole(
     return [
       realtySales,
       realtyPostSales,
+      ...selfAttendance,
     ];
   }
 
@@ -220,27 +225,33 @@ export function getNavigationForRole(
 
   // 7. CRM / Collections Specialist
   if (code.includes("crm") || code.includes("collection")) {
-    return [realtyPostSales];
+    return [realtyPostSales, ...selfAttendance];
   }
 
   // 8. Site Operations & Construction
-  if (code === "site_engineer" || code === "site") {
-    return [siteOperations, inventory, contractors];
+  if (code === "site_engineer" || code === "site" || code === "sitemgr") {
+    return [siteOperations, inventory, contractors, ...selfAttendance];
   }
 
   // 9. Procurement & Stores
-  if (code === "procurement_mgr" || code === "purchase") {
-    return [procurement, inventory, masters];
+  if (code === "procurement_mgr" || code === "purchase" || code === "store") {
+    return [procurement, inventory, masters, ...selfAttendance];
   }
 
   // 10. Contractors & Billing
   if (code === "contractor_lead" || code === "contractor") {
-    return [contractors, siteOperations];
+    return [contractors, siteOperations, ...selfAttendance];
   }
 
-  // Default: Fallback to Pre-Sales and Post-Sales
+  // 11. General Employee / Field Staff (Attendance & Self-Service only)
+  if (code === "employee" || code === "staff") {
+    return [...selfAttendance];
+  }
+
+  // Default: Fallback to Pre-Sales and Post-Sales + Self Attendance
   return [
     realtySales,
     realtyPostSales,
+    ...selfAttendance,
   ];
 }

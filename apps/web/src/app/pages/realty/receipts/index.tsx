@@ -63,8 +63,8 @@ interface BookingOption {
 export default function RealtyReceiptsPage() {
   const [searchParams] = useSearchParams();
   const { user } = useAuthContext();
-  const roleCode = typeof user?.role === "string" 
-    ? user.role.toLowerCase() 
+  const roleCode = typeof user?.role === "string"
+    ? user.role.toLowerCase()
     : (user?.role?.code || "").toLowerCase();
   const isSalesHead = ["sales_head", "super_admin", "boss", "admin"].includes(roleCode);
 
@@ -478,11 +478,10 @@ export default function RealtyReceiptsPage() {
 
         {toast && (
           <div
-            className={`p-4 rounded-lg flex items-center justify-between border ${
-              toast.type === "success"
-                ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
-                : "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
-            }`}
+            className={`p-4 rounded-lg flex items-center justify-between border ${toast.type === "success"
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+              : "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
+              }`}
           >
             <div className="flex items-center gap-2">
               {toast.type === "success" ? (
@@ -504,41 +503,37 @@ export default function RealtyReceiptsPage() {
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <button
                 onClick={() => setStatusFilter("all")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  statusFilter === "all"
-                    ? "bg-blue-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${statusFilter === "all"
+                  ? "bg-blue-600 text-white"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                  }`}
               >
                 All Receipts
               </button>
               <button
                 onClick={() => setStatusFilter("pending_approval")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  statusFilter === "pending_approval"
-                    ? "bg-amber-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${statusFilter === "pending_approval"
+                  ? "bg-amber-600 text-white"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                  }`}
               >
                 Pending Approval (Maker-Checker)
               </button>
               <button
                 onClick={() => setStatusFilter("passed")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  statusFilter === "passed"
-                    ? "bg-emerald-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${statusFilter === "passed"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                  }`}
               >
                 Passed &amp; Verified
               </button>
               <button
                 onClick={() => setStatusFilter("bounced")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  statusFilter === "bounced"
-                    ? "bg-rose-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${statusFilter === "bounced"
+                  ? "bg-rose-600 text-white"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                  }`}
               >
                 Bounced / Dishonoured
               </button>
@@ -619,8 +614,8 @@ export default function RealtyReceiptsPage() {
                               r.status === "passed"
                                 ? "success"
                                 : r.status === "bounced"
-                                ? "error"
-                                : "warning"
+                                  ? "error"
+                                  : "warning"
                             }
                           >
                             {r.status === "pending_approval"
@@ -1196,11 +1191,10 @@ export default function RealtyReceiptsPage() {
                     if (approvalError && e.target.value.trim()) setApprovalError("");
                   }}
                   placeholder="e.g. Verified instrument realization in bank statement against Booking demand."
-                  className={`w-full text-xs p-3 rounded-xl border transition-all duration-150 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 ${
-                    approvalError
-                      ? "border-rose-400 focus:ring-rose-500/20"
-                      : "border-slate-300 dark:border-dark-600 focus:border-emerald-500 focus:ring-emerald-500/20"
-                  }`}
+                  className={`w-full text-xs p-3 rounded-xl border transition-all duration-150 bg-slate-50 dark:bg-dark-800 text-slate-900 dark:text-dark-100 focus:outline-none focus:ring-2 ${approvalError
+                    ? "border-rose-400 focus:ring-rose-500/20"
+                    : "border-slate-300 dark:border-dark-600 focus:border-emerald-500 focus:ring-emerald-500/20"
+                    }`}
                 />
                 {approvalError && (
                   <p className="text-[11px] text-rose-500 font-medium">{approvalError}</p>
@@ -1224,11 +1218,10 @@ export default function RealtyReceiptsPage() {
                   color="primary"
                   disabled={approving || !approvalRemarks.trim()}
                   onClick={handleConfirmApproveReceipt}
-                  className={`text-xs py-2 px-5 font-semibold ${
-                    !approvalRemarks.trim()
-                      ? "opacity-50 cursor-not-allowed bg-slate-300 dark:bg-dark-600 text-slate-500"
-                      : "bg-emerald-600 hover:bg-emerald-700 text-white"
-                  }`}
+                  className={`text-xs py-2 px-5 font-semibold ${!approvalRemarks.trim()
+                    ? "opacity-50 cursor-not-allowed bg-slate-300 dark:bg-dark-600 text-slate-500"
+                    : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    }`}
                 >
                   {approving ? "Approving..." : "Confirm & Pass Receipt"}
                 </Button>

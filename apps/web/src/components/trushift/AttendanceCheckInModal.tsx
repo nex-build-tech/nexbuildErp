@@ -235,6 +235,11 @@ export function AttendanceCheckInModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const clientRequestId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
       await axios.post("/trushift/attendance", {
         siteId: selectedSite.id,
         latitude: coords.latitude,
@@ -242,11 +247,23 @@ export function AttendanceCheckInModal({
         punchType,
         photoDataUrl: photoPreviewUrl,
         remarks: remarks.trim() || undefined,
+        gpsCapturedAt: new Date().toISOString(),
+        isMockLocation: false,
+        clientRequestId,
+        syncSource: "online",
       });
       onSuccess();
       onClose();
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to record attendance.");
+    } catch (err: any) {
+      const apiMsg =
+        err?.response?.data?.error?.message ??
+        err?.response?.data?.message ??
+        (err instanceof Error ? err.message : undefined);
+      setSubmitError(
+        Array.isArray(apiMsg)
+          ? apiMsg.join(", ")
+          : apiMsg || "Failed to record attendance.",
+      );
     } finally {
       setSubmitting(false);
     }

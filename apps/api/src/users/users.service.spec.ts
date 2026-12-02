@@ -195,19 +195,22 @@ describe('UsersService & RBAC Logic', () => {
   });
 
   describe('isAdminAssignableRole helper', () => {
-    it('should identify sales head and sales executive as admin-assignable roles', () => {
+    it('allows Admin to assign all operational staff and engineering roles', () => {
       expect(isAdminAssignableRole('sales_head')).toBe(true);
       expect(isAdminAssignableRole('sales_exec')).toBe(true);
+      expect(isAdminAssignableRole('presales')).toBe(true);
+      expect(isAdminAssignableRole('store')).toBe(true);
+      expect(isAdminAssignableRole('purchase')).toBe(true);
+      expect(isAdminAssignableRole('sitemgr')).toBe(true);
+      expect(isAdminAssignableRole('site_engineer')).toBe(true);
+      expect(isAdminAssignableRole('employee')).toBe(true);
     });
 
-    it('should identify restricted and non-sales roles as false', () => {
+    it('blocks privileged administrator roles from tenant admin assignment', () => {
       expect(isAdminAssignableRole('super_admin')).toBe(false);
       expect(isAdminAssignableRole('boss')).toBe(false);
       expect(isAdminAssignableRole('admin')).toBe(false);
-      expect(isAdminAssignableRole('presales')).toBe(false);
-      expect(isAdminAssignableRole('store')).toBe(false);
-      expect(isAdminAssignableRole('purchase')).toBe(false);
-      expect(isAdminAssignableRole('sitemgr')).toBe(false);
+      expect(isAdminAssignableRole('')).toBe(false);
     });
   });
 
@@ -259,12 +262,16 @@ describe('UsersService & RBAC Logic', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('prevents Admin from creating non-sales role users (e.g. store keeper)', async () => {
+    it('allows Admin to create operational staff roles (e.g. sitemgr) and blocks boss escalation', async () => {
+      mockDbService.db.delete = jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue([]),
+      });
+
       mockDbService.db.select = jest.fn().mockReturnValue({
         from: jest.fn().mockReturnValue({
           where: jest.fn().mockReturnValue({
             limit: jest.fn().mockResolvedValue([
-              { id: 5, code: 'store', name: 'Store Keeper' },
+              { id: 2, code: 'boss', name: 'Boss / Owner' },
             ]),
           }),
         }),
@@ -272,12 +279,37 @@ describe('UsersService & RBAC Logic', () => {
 
       await expect(
         service.create(adminCaller, {
-          username: 'newstore',
-          fullName: 'New Store Keeper',
-          email: 'newstore@kings.in',
-          roleId: 5,
+          username: 'newboss',
+          fullName: 'New Boss',
+          email: 'newboss@kings.in',
+          roleId: 2,
         }),
       ).rejects.toThrow(ForbiddenException);
+
+      let callCount = 0;
+      mockDbService.db.select = jest.fn().mockImplementation(() => ({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockImplementation(() => {
+              callCount++;
+              if (callCount === 1) {
+                return Promise.resolve([{ id: 6, code: 'sitemgr', name: 'Site Manager' }]);
+              }
+              return Promise.resolve([]);
+            }),
+          }),
+        }),
+      }));
+
+      const created = await service.create(adminCaller, {
+        username: 'site_ramesh',
+        fullName: 'Ramesh Patil',
+        email: 'ramesh@kings.in',
+        roleId: 6,
+      });
+
+      expect(created.username).toBe('site_ramesh');
+      expect(created.role.code).toBe('sitemgr');
     });
 
     it('allows Admin to create a sales role user', async () => {

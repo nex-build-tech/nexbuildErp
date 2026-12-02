@@ -41,6 +41,28 @@ export const envSchema = z.object({
     .string()
     .transform((v) => v === 'true')
     .default('false'),
+
+  // Cloudinary Image Storage
+  CLOUDINARY_URL: z.string().optional(),
+  CLOUDINARY_CLOUD_NAME: z.string().optional(),
+  CLOUDINARY_API_KEY: z.string().optional(),
+  CLOUDINARY_API_SECRET: z.string().optional(),
+  CLOUDINARY_FOLDER: z.string().default('trushift'),
+
+  // Firebase Cloud Messaging
+  FIREBASE_PROJECT_ID: z.string().optional(),
+  FIREBASE_CLIENT_EMAIL: z.string().optional(),
+  FIREBASE_PRIVATE_KEY: z.string().optional(),
+
+  // TruShift Attendance Security & Policy
+  TRUSHIFT_MAX_ACCURACY_METERS: z.coerce.number().min(5).max(500).default(30),
+  TRUSHIFT_MAX_LOCATION_AGE_SEC: z.coerce.number().min(10).max(600).default(60),
+  TRUSHIFT_DUPLICATE_COOLDOWN_SEC: z.coerce.number().min(10).max(3600).default(120),
+  APP_INTEGRITY_MODE: z.enum(['off', 'warn', 'enforce']).default('off'),
+  ALLOW_MASTER_OTP: z
+    .string()
+    .transform((v) => v === 'true')
+    .default('true'),
 });
 
 export type Env = z.infer<typeof envSchema>;

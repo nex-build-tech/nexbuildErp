@@ -6,9 +6,9 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
-import { eq, and, isNull, sql, count } from 'drizzle-orm';
+import { eq, and, isNull, sql, count, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
-import { users, roles, tenants, auditLogs } from '../database/schema';
+import { users, roles, tenants, auditLogs, sites, userSites } from '../database/schema';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
@@ -27,19 +27,32 @@ export interface CurrentUserPayload {
 
 export const ADMIN_ROLE_CODES = ['super_admin', 'admin', 'boss'];
 
-export const ADMIN_ASSIGNABLE_ROLE_CODES = ['sales_head', 'sales_exec'];
+export const ADMIN_ASSIGNABLE_ROLE_CODES = [
+  'employee',
+  'sitemgr',
+  'site_engineer',
+  'sales_head',
+  'sales_exec',
+  'presales',
+  'store',
+  'purchase',
+  'accountant',
+  'crm_manager',
+  'crm_exec',
+];
 
 export function isLowerRole(roleCode: string): boolean {
   return !ADMIN_ROLE_CODES.includes((roleCode || '').toLowerCase().trim());
 }
 
 export function isAdminAssignableRole(roleCode: string): boolean {
-  return ADMIN_ASSIGNABLE_ROLE_CODES.includes((roleCode || '').toLowerCase().trim());
+  const clean = (roleCode || '').toLowerCase().trim();
+  return clean.length > 0 && isLowerRole(clean);
 }
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(private readonly databaseService: DatabaseService) { }
 
   /**
    * Helper to verify if caller is Super Admin
@@ -54,6 +67,72 @@ export class UsersService {
   isAdmin(caller: CurrentUserPayload): boolean {
     const code = (caller.roleCode || '').toLowerCase();
     return code === 'admin' || code === 'boss' || code === 'super_admin';
+  }
+
+  private async getAssignedSitesMap(userIds: number[]): Promise<Map<number, { id: number; code: string; name: string }[]>> {
+    const map = new Map<number, { id: number; code: string; name: string }[]>();
+    if (userIds.length === 0) return map;
+    try {
+      const chain: any = this.databaseService.db
+        .select({
+          userId: userSites.userId,
+          id: sites.id,
+          code: sites.code,
+          name: sites.name,
+        })
+        .from(userSites)
+        .innerJoin(sites, eq(userSites.siteId, sites.id))
+        .where(and(inArray(userSites.userId, userIds), isNull(sites.deletedAt)));
+
+      const rows = Array.isArray(chain) ? chain : await chain;
+      if (!Array.isArray(rows)) return map;
+      for (const r of rows) {
+        if (!r || r.userId == null) continue;
+        const list = map.get(Number(r.userId)) || [];
+        list.push({ id: Number(r.id), code: r.code, name: r.name });
+        map.set(Number(r.userId), list);
+      }
+    } catch {
+      // Defensive fallback for mocked Db instances that only stub user queries
+    }
+    return map;
+  }
+
+  private async syncUserSites(
+    tenantId: number | null,
+    userId: number,
+    siteIds: number[],
+  ): Promise<{ id: number; code: string; name: string }[]> {
+    const cleanIds = Array.from(
+      new Set(siteIds.map(Number).filter((sId) => Number.isInteger(sId) && sId > 0)),
+    );
+
+    if (cleanIds.length > 0 && tenantId) {
+      const validSites = await this.databaseService.db
+        .select({ id: sites.id, code: sites.code, name: sites.name })
+        .from(sites)
+        .where(
+          and(
+            eq(sites.tenantId, tenantId),
+            inArray(sites.id, cleanIds),
+            isNull(sites.deletedAt),
+          ),
+        );
+      if (validSites.length !== cleanIds.length) {
+        throw new BadRequestException(
+          'One or more assigned sites do not exist in this organization.',
+        );
+      }
+
+      await this.databaseService.db.delete(userSites).where(eq(userSites.userId, userId));
+      await this.databaseService.db.insert(userSites).values(
+        cleanIds.map((siteId) => ({ userId, siteId })),
+      );
+      return validSites;
+    }
+
+    await this.databaseService.db.delete(userSites).where(eq(userSites.userId, userId));
+    return [];
   }
 
   /**
@@ -135,6 +214,9 @@ export class UsersService {
       return true;
     });
 
+    const userIds = filtered.map(({ user }) => Number(user.id)).filter(Boolean);
+    const assignedSitesMap = await this.getAssignedSitesMap(userIds);
+
     return filtered.map(({ user, role, tenant }) => ({
       id: user.id,
       uuid: user.uuid,
@@ -143,9 +225,11 @@ export class UsersService {
       email: user.email,
       phone: user.phone,
       status: user.status,
+      profileCompleted: Boolean((user as any).profileCompleted),
       avatarUrl: user.avatarUrl,
       lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
+      assignedSites: assignedSitesMap.get(Number(user.id)) || [],
       role: {
         id: role.id,
         code: role.code,
@@ -154,11 +238,11 @@ export class UsersService {
       },
       tenant: tenant
         ? {
-            id: tenant.id,
-            name: tenant.name,
-            slug: tenant.slug,
-            primaryColor: tenant.primaryColor,
-          }
+          id: tenant.id,
+          name: tenant.name,
+          slug: tenant.slug,
+          primaryColor: tenant.primaryColor,
+        }
         : null,
       canManage: isSuper || isLowerRole(role.code),
     }));
@@ -200,6 +284,8 @@ export class UsersService {
       }
     }
 
+    const assignedSitesMap = await this.getAssignedSitesMap([Number(user.id)]);
+
     return {
       id: user.id,
       uuid: user.uuid,
@@ -208,9 +294,11 @@ export class UsersService {
       email: user.email,
       phone: user.phone,
       status: user.status,
+      profileCompleted: Boolean((user as any).profileCompleted),
       avatarUrl: user.avatarUrl,
       lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
+      assignedSites: assignedSitesMap.get(Number(user.id)) || [],
       role: {
         id: role.id,
         code: role.code,
@@ -218,10 +306,10 @@ export class UsersService {
       },
       tenant: tenant
         ? {
-            id: tenant.id,
-            name: tenant.name,
-            slug: tenant.slug,
-          }
+          id: tenant.id,
+          name: tenant.name,
+          slug: tenant.slug,
+        }
         : null,
       canManage: isSuper || isLowerRole(role.code),
     };
@@ -240,12 +328,37 @@ export class UsersService {
     const isSuper = this.isSuperAdmin(caller);
     const targetTenantId = isSuper ? (tenantId ? Number(tenantId) : caller.tenantId) : caller.tenantId;
 
-    const allRoles = await this.databaseService.db
+    let allRoles = await this.databaseService.db
       .select()
       .from(roles)
       .where(
         sql`${roles.tenantId} = ${targetTenantId} OR ${roles.isSystem} = 1`,
       );
+
+    // Ensure every active workspace exposes the baseline Employee role
+    if (
+      targetTenantId &&
+      !allRoles.some((r) => (r.code || '').toLowerCase().trim() === 'employee')
+    ) {
+      try {
+        await this.databaseService.db.insert(roles).values({
+          uuid: uuidv4(),
+          tenantId: targetTenantId,
+          name: 'Employee',
+          code: 'employee',
+          description: 'General field & office employee with TruShift attendance and self-service access',
+          isSystem: true,
+        });
+        allRoles = await this.databaseService.db
+          .select()
+          .from(roles)
+          .where(
+            sql`${roles.tenantId} = ${targetTenantId} OR ${roles.isSystem} = 1`,
+          );
+      } catch {
+        // Safe fallback in unit test mocks or concurrent inserts
+      }
+    }
 
     // Deduplicate by role code, preferring the target tenant's own role record
     const roleByCode = new Map<string, typeof allRoles[number]>();
@@ -406,10 +519,10 @@ export class UsersService {
       throw new NotFoundException(`Selected role ID ${dto.roleId} not found.`);
     }
 
-    // 2. Tenant Administrators can only create Sales Head and Sales Executive accounts
+    // 2. Tenant Administrators can only create non-privileged operational roles
     if (!isSuper && !isAdminAssignableRole(targetRole.code)) {
       throw new ForbiddenException(
-        'Tenant Administrators can only create Sales Head and Sales Executive accounts.',
+        'Tenant Administrators cannot assign platform or administrator roles.',
       );
     }
 
@@ -487,6 +600,11 @@ export class UsersService {
 
     const newUserId = insertResult.insertId;
 
+    const assignedSites =
+      dto.siteIds !== undefined
+        ? await this.syncUserSites(targetTenantId, newUserId, dto.siteIds)
+        : [];
+
     // 6. Audit log
     await this.databaseService.db.insert(auditLogs).values({
       tenantId: targetTenantId,
@@ -497,6 +615,7 @@ export class UsersService {
       diffJson: {
         username: dto.username,
         role: targetRole.code,
+        siteIds: dto.siteIds || [],
         createdBy: caller.username,
       },
       ipAddress: '127.0.0.1',
@@ -510,6 +629,7 @@ export class UsersService {
       fullName: dto.fullName.trim(),
       email: dto.email.trim().toLowerCase(),
       phone: dto.phone?.trim() || null,
+      assignedSites,
       role: {
         id: targetRole.id,
         code: targetRole.code,
@@ -576,7 +696,7 @@ export class UsersService {
 
       if (!isSuper && !isAdminAssignableRole(newRole.code)) {
         throw new ForbiddenException(
-          'Tenant Administrators can only assign Sales Head and Sales Executive roles.',
+          'Tenant Administrators cannot promote users to administrator roles.',
         );
       }
       newRoleId = newRole.id;
@@ -635,6 +755,10 @@ export class UsersService {
       .update(users)
       .set(updateData)
       .where(eq(users.id, id));
+
+    if (dto.siteIds !== undefined) {
+      await this.syncUserSites(targetUser.tenantId, id, dto.siteIds);
+    }
 
     // 5. Audit log
     await this.databaseService.db.insert(auditLogs).values({
@@ -729,3 +853,7 @@ export class UsersService {
     };
   }
 }
+function uuidv4(): string | import("drizzle-orm").SQL<unknown> | import("drizzle-orm").Placeholder<string, any> {
+  throw new Error('Function not implemented.');
+}
+

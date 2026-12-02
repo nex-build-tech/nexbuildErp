@@ -6,6 +6,7 @@ const path = (root: string, item: string) => `${root}${item}`;
 
 export const trushiftAttendance: NavigationTree = {
   id: "trushiftAttendance",
+  path: ROOT,
   type: "root",
   title: "Trushift Attendance",
   icon: "trushiftAttendance",
@@ -86,6 +87,24 @@ export const trushiftAttendance: NavigationTree = {
       title: "Analytics & Wage Export",
       transKey: "nav.trushift.analytics",
       icon: "trushift.analytics",
+    },
+  ],
+};
+
+export const trushiftSelfService: NavigationTree = {
+  id: "trushiftSelfService",
+  path: path(ROOT, "/dashboard"),
+  type: "root",
+  title: "Attendance",
+  icon: "trushiftAttendance",
+  childs: [
+    {
+      id: "trushift.selfDashboard",
+      path: path(ROOT, "/dashboard"),
+      type: "item",
+      title: "Daily Check-in & Logs",
+      transKey: "nav.trushift.dashboard",
+      icon: "trushift.dashboard",
     },
   ],
 };

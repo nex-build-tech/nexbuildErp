@@ -45,7 +45,8 @@ interface PermissionItem {
 export default function RolesMasterPage() {
   const { user } = useAuthContext();
   const currentRole = getRoleCode(user?.role);
-  const isAuthorized = currentRole === "super_admin";
+  const isAuthorized = ["super_admin", "admin", "administrator", "boss"].includes(currentRole);
+  const isSuperAdmin = currentRole === "super_admin";
 
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [groupedPermissions, setGroupedPermissions] = useState<Record<string, PermissionItem[]>>({});
@@ -335,14 +336,16 @@ export default function RolesMasterPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-right space-x-1">
-                        <Button
-                          variant="outlined"
-                          color="neutral"
-                          onClick={() => handleOpenEdit(role)}
-                          className="text-[11px] py-1 px-2.5 inline-flex items-center gap-1"
-                        >
-                          <PencilSquareIcon className="size-3.5" /> Permissions &amp; Edit
-                        </Button>
+                        {(!role.isSystem || isSuperAdmin) && (
+                          <Button
+                            variant="outlined"
+                            color="neutral"
+                            onClick={() => handleOpenEdit(role)}
+                            className="text-[11px] py-1 px-2.5 inline-flex items-center gap-1"
+                          >
+                            <PencilSquareIcon className="size-3.5" /> Permissions &amp; Edit
+                          </Button>
+                        )}
                         {!role.isSystem && (
                           <Button
                             variant="outlined"

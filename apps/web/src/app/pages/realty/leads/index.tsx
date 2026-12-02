@@ -333,11 +333,10 @@ export default function RealtyLeadsPage() {
                   if (tab.id === "hot") setSelectedTemp("hot");
                   else setSelectedTemp("");
                 }}
-                className={`py-3 px-1 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
-                  activeTab === tab.id
-                    ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
-                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-                }`}
+                className={`py-3 px-1 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${activeTab === tab.id
+                  ? "border-primary-500 text-primary-600 dark:text-primary-400 font-semibold"
+                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                  }`}
               >
                 {tab.label}
               </button>
@@ -496,13 +495,12 @@ export default function RealtyLeadsPage() {
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className={`px-2 py-0.5 rounded text-xs font-bold ${
-                              lead.temperature === "hot"
-                                ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
-                                : lead.temperature === "warm"
+                            className={`px-2 py-0.5 rounded text-xs font-bold ${lead.temperature === "hot"
+                              ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                              : lead.temperature === "warm"
                                 ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
                                 : "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                            }`}
+                              }`}
                           >
                             {lead.score} • {(lead.temperature || "warm").toUpperCase()}
                           </span>
@@ -515,8 +513,8 @@ export default function RealtyLeadsPage() {
                             lead.stage === "booked"
                               ? "success"
                               : lead.stage === "lost"
-                              ? "error"
-                              : "primary"
+                                ? "error"
+                                : "primary"
                           }
                           className="capitalize text-xs"
                         >
@@ -575,7 +573,7 @@ export default function RealtyLeadsPage() {
             onClose={() => setShowNewModal(false)}
             maxWidth="lg"
           >
-         
+
 
             <form onSubmit={handleCreateLead} className="space-y-5">
               <FormSection label="Project &amp; Property Site">
@@ -668,15 +666,15 @@ export default function RealtyLeadsPage() {
                     options={
                       salesMasters.filter((m) => m.category === "unit_type").length > 0
                         ? salesMasters
-                            .filter((m) => m.category === "unit_type")
-                            .map((m) => ({ label: m.name, value: m.name }))
+                          .filter((m) => m.category === "unit_type")
+                          .map((m) => ({ label: m.name, value: m.name }))
                         : [
-                            { label: "1 BHK", value: "1 BHK" },
-                            { label: "2 BHK", value: "2 BHK" },
-                            { label: "3 BHK", value: "3 BHK" },
-                            { label: "4 BHK Penthouse", value: "4 BHK Penthouse" },
-                            { label: "Commercial Shop", value: "Commercial Shop" },
-                          ]
+                          { label: "1 BHK", value: "1 BHK" },
+                          { label: "2 BHK", value: "2 BHK" },
+                          { label: "3 BHK", value: "3 BHK" },
+                          { label: "4 BHK Penthouse", value: "4 BHK Penthouse" },
+                          { label: "Commercial Shop", value: "Commercial Shop" },
+                        ]
                     }
                   />
                   <FormInput
@@ -693,12 +691,12 @@ export default function RealtyLeadsPage() {
                     options={
                       salesMasters.filter((m) => m.category === "purchase_purpose").length > 0
                         ? salesMasters
-                            .filter((m) => m.category === "purchase_purpose")
-                            .map((m) => ({ label: m.name, value: m.code || m.name }))
+                          .filter((m) => m.category === "purchase_purpose")
+                          .map((m) => ({ label: m.name, value: m.code || m.name }))
                         : [
-                            { label: "Self / End Use", value: "end_use" },
-                            { label: "Investment", value: "investment" },
-                          ]
+                          { label: "Self / End Use", value: "end_use" },
+                          { label: "Investment", value: "investment" },
+                        ]
                     }
                   />
                 </div>
