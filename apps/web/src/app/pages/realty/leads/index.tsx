@@ -79,6 +79,9 @@ export default function RealtyLeadsPage() {
   const [sources, setSources] = useState<LeadSource[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [salesMasters, setSalesMasters] = useState<{ category: string; code: string; name: string }[]>([]);
+  const [unitTypes, setUnitTypes] = useState<{ id: number; code: string; name: string }[]>([]);
+  const [modalCampaigns, setModalCampaigns] = useState<Campaign[]>([]);
+  const [modalUnits, setModalUnits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -107,8 +110,12 @@ export default function RealtyLeadsPage() {
     budgetMax: "8500000",
     purpose: "end_use",
     timeline: "immediate",
+    temperature: "" as "" | "hot" | "warm" | "cold",
     notes: "",
   });
+  const [otherSourceText, setOtherSourceText] = useState("");
+  const [otherConfigText, setOtherConfigText] = useState("");
+  const [otherBudgetText, setOtherBudgetText] = useState("");
 
   // CSV Import State
   const [importSiteId, setImportSiteId] = useState<number | string>("");
@@ -135,6 +142,165 @@ export default function RealtyLeadsPage() {
     return sites.filter((s) => s.companyId === Number(modalCompanyId));
   }, [sites, modalCompanyId]);
 
+  // Load site/company-specific campaigns & units when modal site or company changes
+  useEffect(() => {
+    if (!showNewModal) return;
+    let cancelled = false;
+    const loadModalContextData = async () => {
+      const campParams: Record<string, any> = {};
+      const unitParams: Record<string, any> = {};
+      if (formData.siteId) {
+        campParams.siteId = Number(formData.siteId);
+        unitParams.siteId = Number(formData.siteId);
+      } else if (modalCompanyId !== "all") {
+        campParams.companyId = Number(modalCompanyId);
+      }
+      const [cRes, uRes] = await Promise.all([
+        axios.get("/realty/crm/campaigns", { params: campParams }).catch(() => ({ data: { data: [] } })),
+        axios.get("/realty/setup/units", { params: unitParams }).catch(() => ({ data: { data: [] } })),
+      ]);
+      if (cancelled) return;
+      setModalCampaigns(cRes.data?.data || []);
+      let loadedUnits: any[] = uRes.data?.data || [];
+      if (!formData.siteId && modalCompanyId !== "all") {
+        const compSiteIds = new Set(modalAvailableSites.map((s) => s.id));
+        loadedUnits = loadedUnits.filter((u) => compSiteIds.has(u.siteId));
+      }
+      setModalUnits(loadedUnits);
+    };
+    loadModalContextData();
+    return () => {
+      cancelled = true;
+    };
+  }, [showNewModal, formData.siteId, modalCompanyId, modalAvailableSites]);
+
+  // Lead Source options scoped by selected Company & Site (+ Other)
+  const modalSourceOptions = useMemo(() => {
+    const campaignSourceIds = new Set(
+      modalCampaigns.map((c) => c.sourceId).filter((id): id is number => typeof id === "number" && id > 0),
+    );
+    const scopedSources =
+      campaignSourceIds.size > 0
+        ? sources.filter((s) => campaignSourceIds.has(s.id))
+        : [];
+    const displaySources = scopedSources.length > 0 ? scopedSources : sources;
+    return [
+      { label: "Select Lead Source", value: "" },
+      ...displaySources.map((src) => ({ label: src.name, value: String(src.id) })),
+      { label: "Other", value: "__other__" },
+    ];
+  }, [modalCampaigns, sources]);
+
+  // Configuration options scoped by selected Company & Site (+ Other)
+  const modalConfigOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const siteConfigs: { label: string; value: string }[] = [];
+    for (const u of modalUnits) {
+      const name = u.unitType?.name?.trim();
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        siteConfigs.push({ label: name, value: name });
+      }
+    }
+    let baseOptions = siteConfigs;
+    if (baseOptions.length === 0 && unitTypes.length > 0) {
+      baseOptions = unitTypes.map((ut) => ({ label: ut.name, value: ut.name }));
+    }
+    if (baseOptions.length === 0) {
+      const masterConfigs = salesMasters.filter((m) => m.category === "unit_type");
+      if (masterConfigs.length > 0) {
+        baseOptions = masterConfigs.map((m) => ({ label: m.name, value: m.name }));
+      } else {
+        baseOptions = [
+          { label: "1 BHK", value: "1 BHK" },
+          { label: "2 BHK", value: "2 BHK" },
+          { label: "3 BHK", value: "3 BHK" },
+          { label: "4 BHK Penthouse", value: "4 BHK Penthouse" },
+          { label: "Commercial Shop", value: "Commercial Shop" },
+        ];
+      }
+    }
+    return [...baseOptions, { label: "Other", value: "__other__" }];
+  }, [modalUnits, unitTypes, salesMasters]);
+
+  // Max Budget options scoped by selected Company, Site & Configuration (+ Other)
+  const modalBudgetOptions = useMemo(() => {
+    const formatBudgetLabel = (val: number) => {
+      if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
+      return `₹${(val / 100000).toFixed(1)} L`;
+    };
+
+    const matchingUnits =
+      formData.configPref && formData.configPref !== "__other__"
+        ? modalUnits.filter((u) => u.unitType?.name === formData.configPref)
+        : modalUnits;
+    const pool = matchingUnits.length > 0 ? matchingUnits : modalUnits;
+
+    const prices = pool
+      .map((u) => {
+        const area = Number(u.saleableArea) || Number(u.carpetArea) || 0;
+        const rate = Number(u.baseRate) || 0;
+        const floorRise = (Number(u.floorRiseRate) || 0) * Math.max(0, (Number(u.floor?.levelNo) || 1) - 1);
+        const plc = Number(u.plcAmount) || 0;
+        return Math.round(area * (rate + floorRise) + plc);
+      })
+      .filter((p) => p > 0)
+      .sort((a, b) => a - b);
+
+    let options: { label: string; value: string }[] = [];
+    if (prices.length > 0) {
+      const minP = prices[0];
+      const maxP = prices[prices.length - 1];
+      const midP = prices[Math.floor(prices.length / 2)];
+      const candidates = [
+        { val: minP, tag: "Starting" },
+        { val: midP, tag: "Standard" },
+        { val: maxP, tag: "Max" },
+      ];
+      const seenVals = new Set<string>();
+      for (const c of candidates) {
+        const key = String(c.val);
+        if (!seenVals.has(key)) {
+          seenVals.add(key);
+          options.push({ label: `${formatBudgetLabel(c.val)} (${c.tag})`, value: key });
+        }
+      }
+    } else {
+      options = [
+        { label: "₹50.0 L", value: "5000000" },
+        { label: "₹75.0 L", value: "7500000" },
+        { label: "₹85.0 L", value: "8500000" },
+        { label: "₹1.00 Cr", value: "10000000" },
+        { label: "₹1.50 Cr", value: "15000000" },
+        { label: "₹2.00 Cr", value: "20000000" },
+        { label: "₹3.00 Cr", value: "30000000" },
+      ];
+    }
+
+    return [...options, { label: "Other", value: "__other__" }];
+  }, [modalUnits, formData.configPref]);
+
+  // Auto-sync Configuration & Max Budget when Company / Site options change
+  useEffect(() => {
+    if (!showNewModal) return;
+    if (formData.configPref !== "__other__") {
+      const validValues = modalConfigOptions.filter((o) => o.value !== "__other__").map((o) => o.value);
+      if (validValues.length > 0 && !validValues.includes(formData.configPref)) {
+        setFormData((prev) => ({ ...prev, configPref: validValues[0] }));
+      }
+    }
+  }, [showNewModal, modalConfigOptions, formData.configPref]);
+
+  useEffect(() => {
+    if (!showNewModal) return;
+    if (formData.budgetMax !== "__other__") {
+      const validValues = modalBudgetOptions.filter((o) => o.value !== "__other__").map((o) => o.value);
+      if (validValues.length > 0 && !validValues.includes(formData.budgetMax)) {
+        setFormData((prev) => ({ ...prev, budgetMax: validValues[validValues.length - 1] }));
+      }
+    }
+  }, [showNewModal, modalBudgetOptions, formData.budgetMax]);
+
   useEffect(() => {
     fetchInitialData();
   }, []);
@@ -151,15 +317,17 @@ export default function RealtyLeadsPage() {
       } else if (selectedCompanyId !== "all") {
         campParams.companyId = selectedCompanyId;
       }
-      const [srcRes, campRes, mastersRes] = await Promise.all([
+      const [srcRes, campRes, mastersRes, unitTypesRes] = await Promise.all([
         axios.get("/realty/crm/sources").catch(() => ({ data: { data: [] } })),
         axios.get("/realty/crm/campaigns", { params: campParams }).catch(() => ({ data: { data: [] } })),
         axios.get("/realty/setup/sales-masters").catch(() => ({ data: { data: [] } })),
+        axios.get("/realty/setup/unit-types").catch(() => ({ data: { data: [] } })),
       ]);
       const loadedSources = srcRes.data?.data || [];
       const loadedMasters = mastersRes.data?.data || [];
       setCampaigns(campRes.data?.data || []);
       setSalesMasters(loadedMasters);
+      setUnitTypes(unitTypesRes.data?.data || []);
 
       const masterSources = loadedMasters
         .filter((m: any) => m.category === "lead_source")
@@ -197,7 +365,7 @@ export default function RealtyLeadsPage() {
   // Live Score Calculator for Modal
   const calculateLiveScore = () => {
     let score = 20;
-    const maxB = Number(formData.budgetMax) || 0;
+    const maxB = Number(formData.budgetMax === "__other__" ? otherBudgetText : formData.budgetMax) || 0;
     if (maxB >= 8000000) score += 30;
     else if (maxB >= 5000000) score += 20;
     else if (maxB > 0) score += 10;
@@ -205,7 +373,8 @@ export default function RealtyLeadsPage() {
     if (formData.purpose === "end_use") score += 20;
     else if (formData.purpose === "investment") score += 15;
 
-    if (formData.configPref) score += 10;
+    const effectiveConfig = formData.configPref === "__other__" ? otherConfigText.trim() : formData.configPref;
+    if (effectiveConfig) score += 10;
 
     const temp = score >= 60 ? "HOT" : score >= 40 ? "WARM" : "COLD";
     return { score, temp };
@@ -218,23 +387,37 @@ export default function RealtyLeadsPage() {
         ? Number(formData.siteId)
         : (selectedSiteId || (filteredSites.length > 0 ? filteredSites[0].id : (sites[0]?.id || 1)));
 
+      const finalConfigPref = formData.configPref === "__other__" ? otherConfigText.trim() : formData.configPref;
+      const finalBudgetMax =
+        formData.budgetMax === "__other__" ? Number(otherBudgetText) || undefined : Number(formData.budgetMax) || undefined;
+      const isOtherSource = formData.sourceId === "__other__";
+      const finalNotes =
+        isOtherSource && otherSourceText.trim()
+          ? `[Lead Source: ${otherSourceText.trim()}]${formData.notes ? ` ${formData.notes}` : ""}`
+          : formData.notes;
+
       await axios.post("/realty/crm/leads", {
         siteId: targetSiteId,
         firstName: formData.firstName,
         lastName: formData.lastName,
         mobile: formData.mobile,
         email: formData.email,
-        sourceId: formData.sourceId ? Number(formData.sourceId) : undefined,
+        sourceId: !isOtherSource && formData.sourceId ? Number(formData.sourceId) : undefined,
         campaignId: formData.campaignId ? Number(formData.campaignId) : undefined,
-        configPref: formData.configPref,
+        configPref: finalConfigPref || undefined,
         budgetMin: Number(formData.budgetMin) || undefined,
-        budgetMax: Number(formData.budgetMax) || undefined,
+        budgetMax: finalBudgetMax,
         purpose: formData.purpose,
         timeline: formData.timeline,
-        notes: formData.notes,
+        temperature: formData.temperature || undefined,
+        notes: finalNotes,
       });
 
       setShowNewModal(false);
+      setFormData((prev) => ({ ...prev, temperature: "" }));
+      setOtherSourceText("");
+      setOtherConfigText("");
+      setOtherBudgetText("");
       fetchLeads();
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to create lead");
@@ -568,6 +751,19 @@ export default function RealtyLeadsPage() {
                           >
                             <EyeIcon className="w-3.5 h-3.5 mr-1" /> View
                           </Button>
+                          {lead.stage !== "booked" && lead.stage !== "lost" && (
+                            <Button
+                              color="primary"
+                              className="px-2 py-1 text-xs"
+                              onClick={() =>
+                                navigate(
+                                  `/realty/bookings/new?leadId=${lead.id}${lead.siteId ? `&siteId=${lead.siteId}` : ""}`,
+                                )
+                              }
+                            >
+                              Book
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -604,7 +800,19 @@ export default function RealtyLeadsPage() {
                     value={modalCompanyId === "all" ? "" : String(modalCompanyId)}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setModalCompanyId(val ? Number(val) : "all");
+                      const nextCompanyId = val ? Number(val) : "all";
+                      setModalCompanyId(nextCompanyId);
+                      const nextSites =
+                        nextCompanyId === "all" ? sites : sites.filter((s) => s.companyId === Number(nextCompanyId));
+                      setFormData((prev) => ({
+                        ...prev,
+                        siteId: nextSites.some((s) => String(s.id) === prev.siteId)
+                          ? prev.siteId
+                          : nextSites[0]
+                            ? String(nextSites[0].id)
+                            : "",
+                        sourceId: "",
+                      }));
                     }}
                     options={[
                       { label: "All Companies", value: "" },
@@ -615,7 +823,7 @@ export default function RealtyLeadsPage() {
                     label="Interested Project / Site"
                     required
                     value={formData.siteId ? String(formData.siteId) : ""}
-                    onChange={(e) => setFormData({ ...formData, siteId: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, siteId: e.target.value, sourceId: "" })}
                     options={[
                       { label: "Select Project Site", value: "" },
                       ...modalAvailableSites.map((s) => ({
@@ -670,41 +878,60 @@ export default function RealtyLeadsPage() {
                     label="Lead Source"
                     value={formData.sourceId}
                     onChange={(e) => setFormData({ ...formData, sourceId: e.target.value })}
-                    options={[
-                      { label: "Select Lead Source", value: "" },
-                      ...sources.map((src) => ({ label: src.name, value: String(src.id) })),
-                    ]}
+                    options={modalSourceOptions}
                   />
+                  {formData.sourceId === "__other__" && (
+                    <FormInput
+                      label="Specify Other Lead Source"
+                      type="text"
+                      required
+                      value={otherSourceText}
+                      onChange={(e) => setOtherSourceText(e.target.value)}
+                      placeholder="e.g. Newspaper Ad, Hoarding, Walk-in..."
+                    />
+                  )}
                 </div>
               </FormSection>
 
               <FormSection label="Requirement & Budget">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <FormSelect
-                    label="Configuration"
-                    value={formData.configPref}
-                    onChange={(e) => setFormData({ ...formData, configPref: e.target.value })}
-                    options={
-                      salesMasters.filter((m) => m.category === "unit_type").length > 0
-                        ? salesMasters
-                            .filter((m) => m.category === "unit_type")
-                            .map((m) => ({ label: m.name, value: m.name }))
-                        : [
-                            { label: "1 BHK", value: "1 BHK" },
-                            { label: "2 BHK", value: "2 BHK" },
-                            { label: "3 BHK", value: "3 BHK" },
-                            { label: "4 BHK Penthouse", value: "4 BHK Penthouse" },
-                            { label: "Commercial Shop", value: "Commercial Shop" },
-                          ]
-                    }
-                  />
-                  <FormInput
-                    label="Max Budget (₹)"
-                    type="number"
-                    value={formData.budgetMax}
-                    onChange={(e) => setFormData({ ...formData, budgetMax: e.target.value })}
-                    step={500000}
-                  />
+                  <div className="space-y-2">
+                    <FormSelect
+                      label="Configuration"
+                      value={formData.configPref}
+                      onChange={(e) => setFormData({ ...formData, configPref: e.target.value })}
+                      options={modalConfigOptions}
+                    />
+                    {formData.configPref === "__other__" && (
+                      <FormInput
+                        label="Other Configuration"
+                        type="text"
+                        required
+                        value={otherConfigText}
+                        onChange={(e) => setOtherConfigText(e.target.value)}
+                        placeholder="e.g. 5 BHK Duplex"
+                      />
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <FormSelect
+                      label="Max Budget (₹)"
+                      value={formData.budgetMax}
+                      onChange={(e) => setFormData({ ...formData, budgetMax: e.target.value })}
+                      options={modalBudgetOptions}
+                    />
+                    {formData.budgetMax === "__other__" && (
+                      <FormInput
+                        label="Custom Max Budget (₹)"
+                        type="number"
+                        required
+                        value={otherBudgetText}
+                        onChange={(e) => setOtherBudgetText(e.target.value)}
+                        placeholder="e.g. 9500000"
+                        step={500000}
+                      />
+                    )}
+                  </div>
                   <FormSelect
                     label="Purchase Purpose"
                     value={formData.purpose}
@@ -720,6 +947,55 @@ export default function RealtyLeadsPage() {
                           ]
                     }
                   />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                  <FormSelect
+                    label="Lead Temperature"
+                    value={formData.temperature}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        temperature: e.target.value as "" | "hot" | "warm" | "cold",
+                      })
+                    }
+                    options={[
+                      { label: "Auto-Score (Based on Budget & Purpose)", value: "" },
+                      { label: "Hot (High Intent)", value: "hot" },
+                      { label: "Warm (Medium Intent)", value: "warm" },
+                      { label: "Cold (Early / Low Intent)", value: "cold" },
+                    ]}
+                  />
+                  <div className="pb-1">
+                    {(() => {
+                      const live = calculateLiveScore();
+                      const displayTemp = formData.temperature ? formData.temperature.toUpperCase() : live.temp;
+                      const displayScore = formData.temperature
+                        ? formData.temperature === "hot"
+                          ? Math.max(live.score, 75)
+                          : formData.temperature === "warm"
+                            ? Math.min(Math.max(live.score, 40), 59)
+                            : Math.min(live.score, 30)
+                        : live.score;
+                      return (
+                        <div className="text-xs px-3 py-2 rounded-lg border border-slate-200 dark:border-dark-600 bg-slate-50 dark:bg-dark-800 flex items-center justify-between">
+                          <span className="text-slate-500">
+                            {formData.temperature ? "Selected Priority:" : "Auto-Calculated:"}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              displayTemp === "HOT"
+                                ? "bg-red-100 text-red-700"
+                                : displayTemp === "WARM"
+                                  ? "bg-amber-100 text-amber-700"
+                                  : "bg-blue-100 text-blue-700"
+                            }`}
+                          >
+                            {displayScore} • {displayTemp}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
                 <FormTextarea
                   label="Initial Discussion / Qualification Notes"

@@ -172,6 +172,22 @@ export function buildLetterheadHtml(
   `;
 }
 
+function getApplicantName(app: any, fallback = 'Valued Purchaser'): string {
+  if (!app) return fallback;
+  if (app.fullName) return app.fullName;
+  const parts = [app.title, app.firstName, app.middleName, app.lastName].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : fallback;
+}
+
+function getEffectivePaidAmount(data: PrintBookingData, schedule: any[]): number {
+  const booking = data.booking || {};
+  const bookingAmt = parseFloat(booking.bookingAmount || '0') || 0;
+  if (bookingAmt > 0) return bookingAmt;
+  const kpisReceived = Number(data.kpis?.totalReceived || 0) || 0;
+  if (kpisReceived > 0) return kpisReceived;
+  return schedule.reduce((sum: number, s: any) => sum + (parseFloat(s.paidAmount || '0') || 0), 0);
+}
+
 /**
  * Generate Official Allotment Letter HTML
  */
@@ -180,7 +196,7 @@ export function generateAllotmentLetterHtml(data: PrintBookingData): string {
   const booking = data.booking || {};
   const applicants = data.applicants || [];
   const primaryApp = applicants.find((a: any) => a.type === 'primary') || applicants[0] || {};
-  const coApplicants = applicants.filter((a: any) => a.type === 'co_applicant');
+  const coApplicants = applicants.filter((a: any) => a.type && a.type !== 'primary');
   const unit = booking.unit || {};
   const site = data.site || unit.site || {};
   const schedule = data.schedule || [];
@@ -188,8 +204,12 @@ export function generateAllotmentLetterHtml(data: PrintBookingData): string {
   const agreementValue = parseFloat(booking.agreementValue || '0') || 0;
   const gstAmount = parseFloat(booking.grandTotalInclGst || '0') - agreementValue;
   const grandTotal = parseFloat(booking.grandTotalInclGst || '0') || agreementValue;
-  const bookingAmount = parseFloat(booking.bookingAmount || '0') || 0;
+  const bookingAmount = getEffectivePaidAmount(data, schedule);
   const balancePayable = Math.max(0, grandTotal - bookingAmount);
+  const primaryName = getApplicantName(primaryApp, 'Valued Purchaser');
+  const primaryAddress = primaryApp.correspondenceAddress || primaryApp.permanentAddress || primaryApp.address;
+  const floorLevel = unit.floor?.levelNo ?? unit.floor?.floorNo;
+  const carpetArea = unit.carpetArea || unit.carpetAreaSqft || '0';
 
   return `
     ${headerHtml}
@@ -197,17 +217,17 @@ export function generateAllotmentLetterHtml(data: PrintBookingData): string {
     <!-- Addressee Box -->
     <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 11px;">
       <div style="font-size: 10px; color: #64748b; text-transform: uppercase; font-weight: 700; margin-bottom: 2px;">To,</div>
-      <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">${primaryApp.fullName || 'Valued Purchaser'}</div>
-      ${primaryApp.address ? `<div style="color: #475569; margin-top: 2px;">${primaryApp.address}</div>` : ''}
+      <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">${primaryName}</div>
+      ${primaryAddress ? `<div style="color: #475569; margin-top: 2px;">${primaryAddress}</div>` : ''}
       <div style="color: #475569; margin-top: 2px;">
-        <strong>Phone:</strong> ${primaryApp.phone || 'N/A'} &nbsp;|&nbsp; <strong>Email:</strong> ${primaryApp.email || 'N/A'}
+        <strong>Phone:</strong> ${primaryApp.mobile || primaryApp.phone || 'N/A'} &nbsp;|&nbsp; <strong>Email:</strong> ${primaryApp.email || 'N/A'}
       </div>
       <div style="color: #64748b; font-family: monospace; font-size: 10px; margin-top: 1px;">
-        <strong>PAN:</strong> ${primaryApp.panNo || 'N/A'} &nbsp;|&nbsp; <strong>Aadhaar:</strong> ${primaryApp.aadhaarMasked || 'XXXX-XXXX-****'}
+        <strong>PAN:</strong> ${primaryApp.pan || primaryApp.panNo || 'N/A'} &nbsp;|&nbsp; <strong>Aadhaar:</strong> ${primaryApp.aadhaarMasked || 'XXXX-XXXX-****'}
       </div>
       ${coApplicants.length > 0 ? `
         <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1; color: #334155;">
-          <strong>Co-Applicant(s):</strong> ${coApplicants.map((c: any) => `${c.fullName} (${c.relationship || 'Co-Owner'})`).join(', ')}
+          <strong>Co-Applicant(s):</strong> ${coApplicants.map((c: any) => `${getApplicantName(c)} (${c.relationship || 'Co-Owner'})`).join(', ')}
         </div>
       ` : ''}
     </div>
@@ -239,13 +259,13 @@ export function generateAllotmentLetterHtml(data: PrintBookingData): string {
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; width: 25%; background-color: #f8fafc;">Unit / Flat No:</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 700; color: #0f172a;">${unit.unitNo || 'N/A'}</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; width: 25%; background-color: #f8fafc;">Floor / Wing:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%;">${unit.floor?.floorNo ? `Floor ${unit.floor.floorNo}` : 'Standard Floor'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%;">${floorLevel !== undefined && floorLevel !== null ? `Floor ${floorLevel}` : 'Standard Floor'}</td>
         </tr>
         <tr>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Unit Type / Config:</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1;">${unit.unitType?.name || unit.type || 'Residential Apartment'}</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Carpet Area (RERA):</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${unit.carpetAreaSqft || '0'} Sq. Ft.</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${carpetArea} Sq. Ft.</td>
         </tr>
         <tr>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Allocated Parking:</td>
@@ -371,7 +391,9 @@ export function generateCostSheetHtml(data: PrintBookingData): string {
   const agreementValue = parseFloat(booking.agreementValue || '0') || 0;
   const grandTotal = parseFloat(booking.grandTotalInclGst || '0') || agreementValue;
   const gstTotal = grandTotal - agreementValue;
-  const bookingAmount = parseFloat(booking.bookingAmount || '0') || 0;
+  const bookingAmount = getEffectivePaidAmount(data, schedule);
+  const primaryName = getApplicantName(primaryApp, 'N/A');
+  const carpetArea = unit.carpetArea || unit.carpetAreaSqft || '0';
 
   let totalScheduleBasic = 0;
   let totalScheduleGst = 0;
@@ -391,7 +413,7 @@ export function generateCostSheetHtml(data: PrintBookingData): string {
       <tbody>
         <tr style="background-color: #f8fafc;">
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 18%; font-weight: 700; color: #475569;">Purchaser:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 32%; font-weight: 800; color: #0f172a;">${primaryApp.fullName || 'N/A'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 32%; font-weight: 800; color: #0f172a;">${primaryName}</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 18%; font-weight: 700; color: #475569;">Project:</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 32%; font-weight: 700;">${site.name || 'Kings Heights'}</td>
         </tr>
@@ -399,12 +421,12 @@ export function generateCostSheetHtml(data: PrintBookingData): string {
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569; background-color: #f8fafc;">Unit / Flat No:</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 800; color: #0f172a;">${unit.unitNo || 'N/A'}</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569; background-color: #f8fafc;">Carpet Area:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${unit.carpetAreaSqft || '0'} Sq. Ft.</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${carpetArea} Sq. Ft.</td>
         </tr>
         <tr style="background-color: #f8fafc;">
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569;">Payment Scheme:</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600;">${booking.scheme?.name || 'Construction Linked Plan (CLP)'}</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569;">Booking Token:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #475569;">Booking Token / Paid:</td>
           <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; color: #166534; font-family: monospace;">${formatINR(bookingAmount)} (Paid)</td>
         </tr>
       </tbody>
@@ -421,7 +443,7 @@ export function generateCostSheetHtml(data: PrintBookingData): string {
       <tbody>
         <tr>
           <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">Base Flat Consideration (Carpet Area × Rate):</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 600;">${formatINR(booking.baseRate ? parseFloat(booking.baseRate) * parseFloat(unit.carpetAreaSqft || '0') : agreementValue * 0.9)}</td>
+          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 600;">${formatINR(booking.baseRate ? parseFloat(booking.baseRate) * parseFloat(carpetArea || '0') : agreementValue * 0.9)}</td>
         </tr>
         ${charges.map((c: any) => `
           <tr>

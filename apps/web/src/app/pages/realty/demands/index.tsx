@@ -20,16 +20,16 @@ import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
   generateDemandPrintHtml,
-  getActiveCompanyLogo,
-  getActiveCompanyName,
-  KINGS_EMBLEM_SVG,
 } from "../_shared/realtyPrintUtils";
 
 interface PayStage {
   id: number;
+  siteId?: number;
   name: string;
-  stageOrder: number;
-  defaultPercentage: string;
+  sequence?: number;
+  stageOrder?: number;
+  defaultPct?: string;
+  defaultPercentage?: string;
   status: "pending" | "completed";
   completedAt?: string | null;
 }
@@ -147,7 +147,7 @@ export default function RealtyDemandsPage() {
     try {
       setSavingStage(true);
       await axios.post(`/realty/post-sales/stages/${completingStage.id}/complete`, {
-        siteId: selectedSiteId || 1,
+        siteId: selectedSiteId || completingStage.siteId || 1,
         completionDate,
         certificateNo: certificateNo || undefined,
       });
@@ -169,7 +169,7 @@ export default function RealtyDemandsPage() {
       setSelectedStage(stage);
       setLoadingEligible(true);
       setShowEligibleModal(true);
-      const sId = selectedSiteId || 1;
+      const sId = selectedSiteId || stage.siteId || 1;
       const res = await axios.get(
         `/realty/post-sales/stages/${stage.id}/eligible-bookings?siteId=${sId}`
       );
@@ -192,7 +192,7 @@ export default function RealtyDemandsPage() {
     if (!selectedStage || selectedBookingIds.length === 0) return;
     try {
       setGenerating(true);
-      const sId = selectedSiteId || 1;
+      const sId = selectedSiteId || selectedStage.siteId || 1;
       const res = await axios.post("/realty/post-sales/demands/bulk-generate", {
         siteId: sId,
         stageId: selectedStage.id,
@@ -303,7 +303,7 @@ export default function RealtyDemandsPage() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                Construction Payment Stages (Kings Heights)
+                Construction Payment Stages ({currentSite?.name || currentCompany?.name || "All Projects"})
               </h3>
               <p className="text-xs text-slate-500">
                 Stages linked to site engineer DPR milestones. Completing a stage activates demand generation.
@@ -326,7 +326,7 @@ export default function RealtyDemandsPage() {
                 >
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                      Stage {stage.stageOrder}
+                      Stage {stage.sequence ?? stage.stageOrder ?? "-"}
                     </span>
                     <Badge variant="soft" color={isCompleted ? "success" : "neutral"}>
                       {isCompleted ? "Completed" : "In Progress"}
@@ -338,7 +338,11 @@ export default function RealtyDemandsPage() {
                   </div>
 
                   <div className="text-xs text-slate-500 mb-3">
-                    Default: <span className="font-semibold text-slate-700 dark:text-slate-300">{stage.defaultPercentage}%</span> of agreement
+                    Default:{" "}
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      {parseFloat(stage.defaultPct ?? stage.defaultPercentage ?? "0").toFixed(2)}%
+                    </span>{" "}
+                    of agreement
                     {stage.completedAt && (
                       <div className="text-emerald-700 dark:text-emerald-400 mt-0.5">
                         Completed on: {new Date(stage.completedAt).toLocaleDateString("en-IN")}
@@ -399,6 +403,7 @@ export default function RealtyDemandsPage() {
                   <th className="px-4 py-3 text-right">Taxable</th>
                   <th className="px-4 py-3 text-right">GST (5%)</th>
                   <th className="px-4 py-3 text-right">Total Demand</th>
+                  <th className="px-4 py-3 text-right">Received</th>
                   <th className="px-4 py-3 text-right">Balance Due</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-center">Actions</th>
@@ -407,13 +412,17 @@ export default function RealtyDemandsPage() {
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {demands.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                       No demands have been generated yet. Complete a milestone stage above and click "Run Demands".
                     </td>
                   </tr>
                 ) : (
                   demandsPagination.paginatedItems.map((demand) => {
-                    const bal = Math.max(0, Number(demand.totalAmount) - Number(demand.paidAmount));
+                    const taxable = Number((demand as any).amount ?? (demand as any).principal ?? 0) || 0;
+                    const gstVal = Number((demand as any).gstAmount ?? (demand as any).gst ?? 0) || 0;
+                    const totalVal = Number((demand as any).totalAmount ?? (demand as any).total ?? (taxable + gstVal)) || 0;
+                    const paidVal = Number(demand.paidAmount ?? 0) || 0;
+                    const bal = Math.max(0, totalVal - paidVal);
                     return (
                       <tr key={demand.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
@@ -429,13 +438,18 @@ export default function RealtyDemandsPage() {
                           {new Date(demand.dueDate).toLocaleDateString("en-IN")}
                         </td>
                         <td className="px-4 py-3 text-right font-mono">
-                          {formatCurrency(demand.amount)}
+                          {formatCurrency(taxable)}
                         </td>
                         <td className="px-4 py-3 text-right font-mono">
-                          {formatCurrency(demand.gstAmount)}
+                          {formatCurrency(gstVal)}
                         </td>
                         <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
-                          {formatCurrency(demand.totalAmount)}
+                          {formatCurrency(totalVal)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold">
+                          <span className={paidVal > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}>
+                            {formatCurrency(paidVal)}
+                          </span>
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-rose-600 font-semibold">
                           {formatCurrency(bal)}
@@ -569,7 +583,10 @@ export default function RealtyDemandsPage() {
 
               <div className="py-3 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 px-4 rounded-lg my-3">
                 <div className="text-xs text-slate-600 dark:text-slate-300">
-                  Stage Percentage: <span className="font-bold">{selectedStage.defaultPercentage}%</span>
+                  Stage Percentage:{" "}
+                  <span className="font-bold">
+                    {parseFloat(selectedStage.defaultPct ?? selectedStage.defaultPercentage ?? "0").toFixed(2)}%
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Due Date:</label>
@@ -683,40 +700,25 @@ export default function RealtyDemandsPage() {
           </div>
         )}
 
-        {/* MODAL 3: Printable Demand Notice Letter */}
+        {/* MODAL 3: Printable Demand Notice Letter (1:1 WYSIWYG with Print A4) */}
         {viewingDemand && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-start border-b pb-4 mb-4">
-                <div className="flex items-center gap-3">
-                  {getActiveCompanyLogo() ? (
-                    <img
-                      src={getActiveCompanyLogo()!}
-                      alt={getActiveCompanyName()}
-                      className="max-h-11 max-w-[150px] object-contain shrink-0"
-                    />
-                  ) : (
-                    <div
-                      className="shrink-0"
-                      dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
-                    />
-                  )}
-                  <div>
-                    <h2 className="text-lg font-extrabold tracking-tight text-slate-900 uppercase">
-                      {getActiveCompanyName()}
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Kings Heights Tower A &amp; B, Kothrud, Pune - 411038 | MahaRERA: P52100012345
-                    </p>
-                  </div>
+            <div className="bg-slate-100 dark:bg-dark-900 rounded-xl shadow-2xl max-w-3xl w-full text-slate-900 max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-dark-700">
+              <div className="flex justify-between items-center px-6 py-3.5 bg-white dark:bg-dark-800 border-b border-slate-200 dark:border-dark-700 gap-3">
+                <div className="text-sm font-bold text-slate-800 dark:text-dark-100 truncate">
+                  Demand Notice — {viewingDemand.demandNo}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <Button
                     variant="outlined"
                     onClick={() =>
                       printHtmlDocument(
                         `Demand-${viewingDemand.demandNo}`,
-                        generateDemandPrintHtml({ demand: viewingDemand })
+                        generateDemandPrintHtml({
+                          demand: viewingDemand,
+                          company: (viewingDemand as any).company || currentCompany || undefined,
+                          siteName: (viewingDemand as any).siteName || currentSite?.name,
+                        })
                       )
                     }
                     className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-50 text-primary-700 border-primary-300 font-semibold"
@@ -724,67 +726,23 @@ export default function RealtyDemandsPage() {
                     <PrinterIcon className="size-4" />
                     Print Notice (Clean A4)
                   </Button>
-                  <button onClick={() => setViewingDemand(null)} className="text-slate-400 hover:text-slate-600">
+                  <button onClick={() => setViewingDemand(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-dark-200">
                     <XMarkIcon className="size-5" />
                   </button>
                 </div>
               </div>
 
-              <div className="text-center font-bold text-base underline uppercase mb-6 text-slate-800">
-                DEMAND INTIMATION NOTICE
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 text-xs mb-6">
-                <div>
-                  <p><span className="font-semibold">Demand No:</span> {viewingDemand.demandNo}</p>
-                  <p><span className="font-semibold">Date of Issue:</span> {new Date(viewingDemand.demandDate).toLocaleDateString("en-IN")}</p>
-                  <p><span className="font-semibold">Due Date:</span> {new Date(viewingDemand.dueDate).toLocaleDateString("en-IN")}</p>
-                </div>
-                <div className="text-right">
-                  <p><span className="font-semibold">Booking Ref:</span> {viewingDemand.bookingNo || "-"}</p>
-                  <p><span className="font-semibold">Unit Allotted:</span> Unit {viewingDemand.unitNo || "-"}</p>
-                  <p><span className="font-semibold">Milestone:</span> {viewingDemand.stageName || "Construction Stage"}</p>
-                </div>
-              </div>
-
-              <p className="text-xs mb-4">
-                Dear Allottee,
-                <br /><br />
-                We are pleased to inform you that the work on the milestone <b>{viewingDemand.stageName || "prescribed construction stage"}</b> for your unit has been successfully completed in accordance with the registered agreement.
-              </p>
-
-              <table className="w-full text-xs border border-slate-300 mb-6">
-                <thead className="bg-slate-100 font-semibold border-b border-slate-300">
-                  <tr>
-                    <th className="p-2 text-left">Description</th>
-                    <th className="p-2 text-right">Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  <tr>
-                    <td className="p-2">Installment / Milestone Base Amount</td>
-                    <td className="p-2 text-right font-mono">{formatCurrency(viewingDemand.amount)}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2">CGST (2.5%) + SGST (2.5%)</td>
-                    <td className="p-2 text-right font-mono">{formatCurrency(viewingDemand.gstAmount)}</td>
-                  </tr>
-                  <tr className="bg-slate-50 font-bold">
-                    <td className="p-2">Total Amount Payable</td>
-                    <td className="p-2 text-right font-mono">{formatCurrency(viewingDemand.totalAmount)}</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 mb-6">
-                <b>Statutory TDS Notice (Section 194-IA):</b> If your total agreement value is ₹50,00,000 or above, you are required under Income Tax regulations to deduct 1% TDS on the base installment amount and remit the same using Form 26QB, providing Form 16B certificate to the developer.
-              </div>
-
-              <div className="border-t pt-4 text-xs text-slate-600">
-                <p className="font-semibold mb-1">Bank Remittance Virtual Account Details:</p>
-                <p>Account Name: Kings Heights Escrow RERA Account</p>
-                <p>Bank: HDFC Bank Ltd | IFSC: HDFC0000123</p>
-                <p>Account No: KINGS-ESC-0012938</p>
+              <div className="p-6 overflow-y-auto flex-1">
+                <div
+                  className="bg-white text-slate-900 rounded-lg shadow-sm border border-slate-200 p-8 mx-auto"
+                  dangerouslySetInnerHTML={{
+                    __html: generateDemandPrintHtml({
+                      demand: viewingDemand,
+                      company: (viewingDemand as any).company || currentCompany || undefined,
+                      siteName: (viewingDemand as any).siteName || currentSite?.name,
+                    }),
+                  }}
+                />
               </div>
             </div>
           </div>

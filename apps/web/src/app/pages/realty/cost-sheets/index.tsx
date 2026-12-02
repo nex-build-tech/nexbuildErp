@@ -23,6 +23,7 @@ import {
 import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
+  generateCostSheetPrintHtml,
   getActiveCompanyLogo,
   getActiveCompanyName,
   KINGS_EMBLEM_SVG,
@@ -246,7 +247,20 @@ export default function RealtyCostSheetsPage() {
   const handleOpenPrintModal = async (id: number) => {
     try {
       const res = await axios.get(`/realty/inventory/cost-sheets/${id}`);
-      setActiveSheetDetails(res.data?.data || res.data);
+      const payload = res.data?.data || res.data;
+      if (payload?.costSheet) {
+        if (typeof payload.costSheet.lines === "string") {
+          try {
+            payload.costSheet.lines = JSON.parse(payload.costSheet.lines);
+          } catch {}
+        }
+        if (typeof payload.costSheet.totals === "string") {
+          try {
+            payload.costSheet.totals = JSON.parse(payload.costSheet.totals);
+          } catch {}
+        }
+      }
+      setActiveSheetDetails(payload);
       setPrintModalOpen(true);
     } catch (err: any) {
       alert(`Could not load cost sheet: ${err.message}`);
@@ -501,7 +515,14 @@ export default function RealtyCostSheetsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
                     {costSheetsPagination.paginatedItems.map((cs) => {
-                      const totals = cs.totals || {};
+                      let totals = cs.totals || {};
+                      if (typeof totals === "string") {
+                        try {
+                          totals = JSON.parse(totals);
+                        } catch {
+                          totals = {};
+                        }
+                      }
                       return (
                         <tr key={cs.id} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
                           <td className="py-2.5 px-3 font-mono text-slate-400">#{cs.id}</td>
@@ -887,12 +908,15 @@ export default function RealtyCostSheetsPage() {
                   <Button
                     color="primary"
                     onClick={() => {
-                      const elem = document.getElementById("cost-sheet-print-document");
-                      if (elem) {
-                        printHtmlDocument(`Cost-Sheet-${activeSheetDetails.costSheet.id}`, elem.innerHTML);
-                      } else {
-                        window.print();
-                      }
+                      printHtmlDocument(
+                        `Cost-Sheet-${activeSheetDetails.costSheet.id}`,
+                        generateCostSheetPrintHtml({
+                          costSheet: activeSheetDetails.costSheet,
+                          company: activeSheetDetails.company,
+                          site: activeSheetDetails.site,
+                          projectSettings: activeSheetDetails.projectSettings,
+                        }),
+                      );
                     }}
                     className="text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold"
                   >
@@ -909,10 +933,10 @@ export default function RealtyCostSheetsPage() {
                 {/* Letterhead Header */}
                 <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
                   <div className="flex items-center gap-3">
-                    {getActiveCompanyLogo() ? (
+                    {getActiveCompanyLogo(activeSheetDetails.company) ? (
                       <img
-                        src={getActiveCompanyLogo()!}
-                        alt={getActiveCompanyName()}
+                        src={getActiveCompanyLogo(activeSheetDetails.company)!}
+                        alt={getActiveCompanyName(activeSheetDetails.company)}
                         className="max-h-12 max-w-[160px] object-contain shrink-0"
                       />
                     ) : (
@@ -923,7 +947,7 @@ export default function RealtyCostSheetsPage() {
                     )}
                     <div>
                       <h1 className="text-xl font-extrabold uppercase tracking-wide text-slate-900">
-                        {getActiveCompanyName()}
+                        {getActiveCompanyName(activeSheetDetails.company)}
                       </h1>
                       <p className="text-slate-600 font-medium text-[11px] mt-0.5">
                         Site: {activeSheetDetails.site?.name || "Kings Heights Tower A & B"}
@@ -985,137 +1009,207 @@ export default function RealtyCostSheetsPage() {
                 </div>
 
                 {/* Pricing Breakdown Table */}
-                <div className="space-y-2">
-                  <h3 className="font-bold uppercase text-[11px] text-slate-700 tracking-wider">
-                    I. Agreement Value &amp; Components
-                  </h3>
-                  <table className="w-full text-left border text-xs">
-                    <thead className="bg-slate-100 font-bold border-b text-slate-700">
-                      <tr>
-                        <th className="p-2">Component</th>
-                        <th className="p-2 text-right">Calculation Basis</th>
-                        <th className="p-2 text-right">Amount (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y font-mono">
-                      <tr>
-                        <td className="p-2 font-sans">Base Carpet Cost</td>
-                        <td className="p-2 text-right text-slate-500">
-                          {activeSheetDetails.costSheet.lines?.carpetArea} sqft @ ₹
-                          {activeSheetDetails.costSheet.lines?.baseRate?.toLocaleString("en-IN")}
-                        </td>
-                        <td className="p-2 text-right font-bold">
-                          ₹{activeSheetDetails.costSheet.lines?.basicCost?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                      {activeSheetDetails.costSheet.lines?.floorRiseAmt > 0 && (
-                        <tr>
-                          <td className="p-2 font-sans">Floor Rise Escalation</td>
-                          <td className="p-2 text-right text-slate-500">
-                            {activeSheetDetails.costSheet.lines?.floorRiseApplicableFloors} floors @ +₹
-                            {activeSheetDetails.costSheet.lines?.floorRiseRate}
-                          </td>
-                          <td className="p-2 text-right font-bold text-primary-600">
-                            +₹{activeSheetDetails.costSheet.lines?.floorRiseAmt?.toLocaleString("en-IN")}
-                          </td>
-                        </tr>
-                      )}
-                      {activeSheetDetails.costSheet.lines?.plcAmt > 0 && (
-                        <tr>
-                          <td className="p-2 font-sans">Preferential Location Charge (PLC)</td>
-                          <td className="p-2 text-right text-slate-500">Prime Garden View</td>
-                          <td className="p-2 text-right font-bold">
-                            +₹{activeSheetDetails.costSheet.lines?.plcAmt?.toLocaleString("en-IN")}
-                          </td>
-                        </tr>
-                      )}
-                      {activeSheetDetails.costSheet.lines?.discountAmt > 0 && (
-                        <tr className="bg-amber-50/50">
-                          <td className="p-2 font-sans text-amber-900 font-bold">
-                            Special Discount ({activeSheetDetails.costSheet.lines?.discountPct}%)
-                          </td>
-                          <td className="p-2 text-right text-amber-700">Concession</td>
-                          <td className="p-2 text-right font-bold text-amber-700">
-                            -₹{activeSheetDetails.costSheet.lines?.discountAmt?.toLocaleString("en-IN")}
-                          </td>
-                        </tr>
-                      )}
-                      <tr className="bg-slate-100 font-bold text-slate-900">
-                        <td className="p-2 uppercase">Net Agreement Value (A)</td>
-                        <td className="p-2 text-right"></td>
-                        <td className="p-2 text-right text-sm">
-                          ₹{activeSheetDetails.costSheet.lines?.netAgreementValue?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                {(() => {
+                  const lines = activeSheetDetails.costSheet.lines || {};
+                  const totals = activeSheetDetails.costSheet.totals || {};
+                  const carpetArea = lines.carpetArea ?? parseFloat(activeSheetDetails.costSheet.unit?.carpetArea || "0");
+                  const baseRate = lines.baseRate ?? parseFloat(activeSheetDetails.costSheet.rate || "0");
+                  const basicCost = lines.basicCost ?? totals.basicCost ?? 0;
+                  const floorRiseAmt = lines.floorRiseAmt ?? totals.floorRiseAmt ?? 0;
+                  const plcAmt = lines.plcAmt ?? totals.plcAmt ?? 0;
+                  const discountAmt = lines.discountAmt ?? totals.discountAmt ?? 0;
+                  const netAgreementValue = lines.netAgreementValue ?? totals.netAgreementValue ?? 0;
+                  const gstPct = lines.gstPct ?? 5.0;
+                  const gstAmt = lines.gstAmt ?? 0;
+                  const stampDutyPct = lines.stampDutyPct ?? 6.0;
+                  const stampDutyAmt = lines.stampDutyAmt ?? 0;
+                  const metroCessPct = lines.metroCessPct ?? 1.0;
+                  const metroCessAmt = lines.metroCessAmt ?? 0;
+                  const registrationPct = lines.registrationPct ?? 1.0;
+                  const registrationAmt = lines.registrationAmt ?? 0;
+                  const statutoryTaxesTotal = lines.statutoryTaxesTotal ?? totals.statutoryTaxesTotal ?? 0;
+                  const parkingCharges = lines.parkingCharges ?? totals.parkingCharges ?? 0;
+                  const otherChargesBreakdown = Array.isArray(lines.otherChargesBreakdown)
+                    ? lines.otherChargesBreakdown
+                    : [];
+                  const grandTotalInclGst = lines.grandTotalInclGst ?? totals.grandTotalInclGst ?? 0;
 
-                {/* Statutory Taxes */}
-                <div className="space-y-2">
-                  <h3 className="font-bold uppercase text-[11px] text-slate-700 tracking-wider">
-                    II. Statutory Taxes &amp; Registration (Government Levies)
-                  </h3>
-                  <table className="w-full text-left border text-xs">
-                    <thead className="bg-slate-100 font-bold border-b text-slate-700">
-                      <tr>
-                        <th className="p-2">Levy</th>
-                        <th className="p-2 text-right">Applicable Rate</th>
-                        <th className="p-2 text-right">Amount (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y font-mono">
-                      <tr>
-                        <td className="p-2 font-sans">GST on Under-Construction Property</td>
-                        <td className="p-2 text-right text-slate-500">5.0% on Net Agreement</td>
-                        <td className="p-2 text-right font-bold">
-                          ₹{activeSheetDetails.costSheet.lines?.gstAmt?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="p-2 font-sans">Stamp Duty (Govt of Maharashtra)</td>
-                        <td className="p-2 text-right text-slate-500">6.0% on Net Agreement</td>
-                        <td className="p-2 text-right font-bold">
-                          ₹{activeSheetDetails.costSheet.lines?.stampDutyAmt?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="p-2 font-sans">Metro Cess</td>
-                        <td className="p-2 text-right text-slate-500">1.0% on Net Agreement</td>
-                        <td className="p-2 text-right font-bold">
-                          ₹{activeSheetDetails.costSheet.lines?.metroCessAmt?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="p-2 font-sans">Registration Charges</td>
-                        <td className="p-2 text-right text-slate-500">1% capped at ₹30,000</td>
-                        <td className="p-2 text-right font-bold">
-                          ₹{activeSheetDetails.costSheet.lines?.registrationAmt?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                      <tr className="bg-slate-100 font-bold text-slate-900">
-                        <td className="p-2 uppercase">Total Statutory Levies (B)</td>
-                        <td className="p-2 text-right"></td>
-                        <td className="p-2 text-right text-sm">
-                          ₹{activeSheetDetails.costSheet.lines?.statutoryTaxesTotal?.toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                  return (
+                    <>
+                      <div className="space-y-2">
+                        <h3 className="font-bold uppercase text-[11px] text-slate-700 tracking-wider">
+                          I. Agreement Value &amp; Components
+                        </h3>
+                        <table className="w-full text-left border text-xs">
+                          <thead className="bg-slate-100 font-bold border-b text-slate-700">
+                            <tr>
+                              <th className="p-2">Component</th>
+                              <th className="p-2 text-right">Calculation Basis</th>
+                              <th className="p-2 text-right">Amount (₹)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y font-mono">
+                            <tr>
+                              <td className="p-2 font-sans">Base Carpet Cost</td>
+                              <td className="p-2 text-right text-slate-500">
+                                {Number(carpetArea).toLocaleString("en-IN")} sqft @ ₹
+                                {Number(baseRate).toLocaleString("en-IN")}
+                              </td>
+                              <td className="p-2 text-right font-bold">
+                                ₹{Number(basicCost).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                            {floorRiseAmt > 0 && (
+                              <tr>
+                                <td className="p-2 font-sans">Floor Rise Escalation</td>
+                                <td className="p-2 text-right text-slate-500">
+                                  {lines.floorRiseApplicableFloors ?? 0} floors @ +₹
+                                  {Number(lines.floorRiseRate ?? 0).toLocaleString("en-IN")}
+                                </td>
+                                <td className="p-2 text-right font-bold text-primary-600">
+                                  +₹{Number(floorRiseAmt).toLocaleString("en-IN")}
+                                </td>
+                              </tr>
+                            )}
+                            {plcAmt > 0 && (
+                              <tr>
+                                <td className="p-2 font-sans">Preferential Location Charge (PLC)</td>
+                                <td className="p-2 text-right text-slate-500">Prime Location / View</td>
+                                <td className="p-2 text-right font-bold">
+                                  +₹{Number(plcAmt).toLocaleString("en-IN")}
+                                </td>
+                              </tr>
+                            )}
+                            {discountAmt > 0 && (
+                              <tr className="bg-amber-50/50">
+                                <td className="p-2 font-sans text-amber-900 font-bold">
+                                  Special Discount ({lines.discountPct ?? 0}%)
+                                </td>
+                                <td className="p-2 text-right text-amber-700">Concession</td>
+                                <td className="p-2 text-right font-bold text-amber-700">
+                                  -₹{Number(discountAmt).toLocaleString("en-IN")}
+                                </td>
+                              </tr>
+                            )}
+                            <tr className="bg-slate-100 font-bold text-slate-900">
+                              <td className="p-2 uppercase">Net Agreement Value (A)</td>
+                              <td className="p-2 text-right"></td>
+                              <td className="p-2 text-right text-sm">
+                                ₹{Number(netAgreementValue).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
 
-                {/* Grand Total All-Inclusive */}
-                <div className="p-4 bg-emerald-50 border-2 border-emerald-500 rounded-xl flex items-center justify-between text-emerald-900 font-bold">
-                  <div>
-                    <span className="text-xs uppercase tracking-wider block">Grand All-Inclusive Total (A + B + Extra Charges)</span>
-                    <span className="text-xs font-normal text-emerald-700">
-                      Includes Agreement Value, GST, Stamp Duty, Metro Cess, Registration, and Society Charges.
-                    </span>
-                  </div>
-                  <div className="font-mono text-2xl text-emerald-800 font-extrabold">
-                    ₹{activeSheetDetails.costSheet.lines?.grandTotalInclGst?.toLocaleString("en-IN")}
-                  </div>
-                </div>
+                      {/* Statutory Taxes */}
+                      <div className="space-y-2">
+                        <h3 className="font-bold uppercase text-[11px] text-slate-700 tracking-wider">
+                          II. Statutory Taxes &amp; Registration (Government Levies)
+                        </h3>
+                        <table className="w-full text-left border text-xs">
+                          <thead className="bg-slate-100 font-bold border-b text-slate-700">
+                            <tr>
+                              <th className="p-2">Levy</th>
+                              <th className="p-2 text-right">Applicable Rate</th>
+                              <th className="p-2 text-right">Amount (₹)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y font-mono">
+                            <tr>
+                              <td className="p-2 font-sans">GST on Under-Construction Property</td>
+                              <td className="p-2 text-right text-slate-500">{gstPct}% on Net Agreement</td>
+                              <td className="p-2 text-right font-bold">
+                                ₹{Number(gstAmt).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="p-2 font-sans">Stamp Duty (Govt of Maharashtra)</td>
+                              <td className="p-2 text-right text-slate-500">{stampDutyPct}% on Net Agreement</td>
+                              <td className="p-2 text-right font-bold">
+                                ₹{Number(stampDutyAmt).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="p-2 font-sans">Metro Cess</td>
+                              <td className="p-2 text-right text-slate-500">{metroCessPct}% on Net Agreement</td>
+                              <td className="p-2 text-right font-bold">
+                                ₹{Number(metroCessAmt).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="p-2 font-sans">Registration Charges</td>
+                              <td className="p-2 text-right text-slate-500">{registrationPct}% capped at ₹30,000</td>
+                              <td className="p-2 text-right font-bold">
+                                ₹{Number(registrationAmt).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                            <tr className="bg-slate-100 font-bold text-slate-900">
+                              <td className="p-2 uppercase">Total Statutory Levies (B)</td>
+                              <td className="p-2 text-right"></td>
+                              <td className="p-2 text-right text-sm">
+                                ₹{Number(statutoryTaxesTotal).toLocaleString("en-IN")}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Parking & Extra Charge Heads */}
+                      {(parkingCharges > 0 || otherChargesBreakdown.length > 0) && (
+                        <div className="space-y-2">
+                          <h3 className="font-bold uppercase text-[11px] text-slate-700 tracking-wider">
+                            III. Parking &amp; Additional Society / Development Charges
+                          </h3>
+                          <table className="w-full text-left border text-xs">
+                            <thead className="bg-slate-100 font-bold border-b text-slate-700">
+                              <tr>
+                                <th className="p-2">Charge Head</th>
+                                <th className="p-2 text-right">GST</th>
+                                <th className="p-2 text-right">Total (₹)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y font-mono">
+                              {parkingCharges > 0 && (
+                                <tr>
+                                  <td className="p-2 font-sans">Covered / Stilt Car Parking</td>
+                                  <td className="p-2 text-right text-slate-500">Included</td>
+                                  <td className="p-2 text-right font-bold">
+                                    ₹{Number(parkingCharges).toLocaleString("en-IN")}
+                                  </td>
+                                </tr>
+                              )}
+                              {otherChargesBreakdown.map((ch: any) => (
+                                <tr key={ch.code || ch.name}>
+                                  <td className="p-2 font-sans">{ch.name}</td>
+                                  <td className="p-2 text-right text-slate-500">
+                                    {ch.gstAmount > 0 ? `₹${Number(ch.gstAmount).toLocaleString("en-IN")} (${ch.gstRate}%)` : "Exempt"}
+                                  </td>
+                                  <td className="p-2 text-right font-bold">
+                                    ₹{Number(ch.totalAmount ?? ch.baseAmount ?? 0).toLocaleString("en-IN")}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {/* Grand Total All-Inclusive */}
+                      <div className="p-4 bg-emerald-50 border-2 border-emerald-500 rounded-xl flex items-center justify-between text-emerald-900 font-bold">
+                        <div>
+                          <span className="text-xs uppercase tracking-wider block">Grand All-Inclusive Total (A + B + Extra Charges)</span>
+                          <span className="text-xs font-normal text-emerald-700">
+                            Includes Agreement Value, GST, Stamp Duty, Metro Cess, Registration, and Society Charges.
+                          </span>
+                        </div>
+                        <div className="font-mono text-2xl text-emerald-800 font-extrabold">
+                          ₹{Number(grandTotalInclGst).toLocaleString("en-IN")}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {/* Bank Details & Terms */}
                 <div className="border-t pt-4 text-[11px] text-slate-500 space-y-1">

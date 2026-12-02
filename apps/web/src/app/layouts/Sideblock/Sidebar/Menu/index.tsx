@@ -13,10 +13,26 @@ import { isRouteActive } from "@/utils/isRouteActive";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Group } from "./Group";
 
+import { NavigationTree } from "@/@types/navigation";
+
+function groupMatchesPath(group: NavigationTree, pathname: string): boolean {
+  if (group.path && isRouteActive(group.path, pathname)) return true;
+  return (
+    group.childs?.some((item) => {
+      if (item.path && isRouteActive(item.path, pathname)) return true;
+      return (
+        item.childs?.some(
+          (sub) => sub.path && isRouteActive(sub.path, pathname),
+        ) ?? false
+      );
+    }) ?? false
+  );
+}
+
 // ----------------------------------------------------------------------
 
 export function Menu() {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const ref = useRef<HTMLDivElement | null>(null);
   const { user, tenant } = useAuthContext();
 
@@ -24,6 +40,22 @@ export function Menu() {
   const filteredNav = useMemo(() => {
     return getNavigationForRole(user?.role, tenant?.modules);
   }, [user?.role, tenant?.modules]);
+
+  const activeGroupId = useMemo(() => {
+    const stateGroupId = (state as { navGroupId?: string } | null)?.navGroupId;
+    let storedGroupId: string | null = null;
+    try {
+      storedGroupId = sessionStorage.getItem("builderp_active_nav_group");
+    } catch {}
+    const preferredId = stateGroupId || storedGroupId;
+    if (preferredId) {
+      const preferred = filteredNav.find((g) => g.id === preferredId);
+      if (preferred && groupMatchesPath(preferred, pathname)) {
+        return preferred.id;
+      }
+    }
+    return filteredNav.find((g) => groupMatchesPath(g, pathname))?.id ?? null;
+  }, [filteredNav, pathname, state]);
 
   const activeGroup = filteredNav.find((item) => {
     if (item.path) return isRouteActive(item.path, pathname);
@@ -54,7 +86,7 @@ export function Menu() {
     >
       <Accordion value={expanded} onChange={setExpanded} className="space-y-1">
         {filteredNav.map((nav) => (
-          <Group key={nav.id} data={nav} />
+          <Group key={nav.id} data={nav} isActiveGroup={nav.id === activeGroupId} />
         ))}
       </Accordion>
     </SimpleBar>

@@ -19,7 +19,8 @@ import { PrimePanel } from "./PrimePanel";
 export type SegmentPath = string | undefined;
 
 export function Sidebar() {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const navGroupId = (state as { navGroupId?: string } | null)?.navGroupId;
   const { name, lgAndDown } = useBreakpointsContext();
   const { isExpanded, close } = useSidebarContext();
   const { user, tenant } = useAuthContext();
@@ -44,14 +45,17 @@ export function Sidebar() {
   }, [activeSegmentPath, filteredNav]);
 
   useDidUpdate(() => {
-    const activePath = filteredNav.find((item) =>
-      isRouteActive(item.path, pathname),
-    )?.path;
+    const matchedByGroup = navGroupId
+      ? filteredNav.find((item) => item.id === navGroupId)?.path
+      : undefined;
+    const activePath =
+      matchedByGroup ||
+      filteredNav.find((item) => isRouteActive(item.path, pathname))?.path;
 
     if (activePath) {
       setActiveSegmentPath(activePath);
     }
-  }, [pathname, filteredNav]);
+  }, [pathname, filteredNav, navGroupId]);
 
   useDidUpdate(() => {
     if (lgAndDown && isExpanded) close();

@@ -479,8 +479,20 @@ export default function RealtyBookingDetailPage() {
               </h1>
               {getStatusBadge(booking.status)}
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Booking <span className="font-mono font-semibold text-slate-800 dark:text-dark-200">#{booking.bookingNo}</span> • Unit <span className="font-semibold text-primary-600">{booking.unit?.unitNo}</span> ({booking.unit?.carpetArea} sqft) • {data.site?.name || booking.site?.name || "Project"} • Booked on {booking.bookingDate ? new Date(booking.bookingDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"} {booking.bookingDate && `(${dayjs(booking.bookingDate).fromNow()})`}
+            <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Booking <span className="font-mono font-semibold text-slate-800 dark:text-dark-200">#{booking.bookingNo}</span> • Unit <span className="font-semibold text-primary-600">{booking.unit?.unitNo}</span> ({booking.unit?.carpetArea} sqft) • {data.site?.name || booking.site?.name || "Project"} • Booked on {booking.bookingDate ? new Date(booking.bookingDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"} {booking.bookingDate && `(${dayjs(booking.bookingDate).fromNow()})`}
+              </span>
+              {(booking.lead || booking.leadId) && (
+                <Link
+                  to={`/realty/leads/${booking.lead?.id || booking.leadId}`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold hover:underline"
+                  title="Open Source Lead Profile"
+                >
+                  Source Lead: #{booking.lead?.id || booking.leadId}
+                  {booking.lead?.name ? ` • ${booking.lead.name}` : ""}
+                </Link>
+              )}
             </p>
           </div>
 

@@ -57,6 +57,9 @@ interface BookingListItem {
   applicantMobile: string | null;
   applicantEmail: string | null;
   applicantPan: string | null;
+  leadId?: number | null;
+  leadName?: string | null;
+  leadMobile?: string | null;
   approvalRemarks?: string | null;
   approvalStatus?: string | null;
   approvalActedAt?: string | null;
@@ -624,9 +627,18 @@ export default function RealtyBookingsPage() {
                         <div className="font-medium text-slate-900 dark:text-dark-100">
                           {b.applicantFirstName} {b.applicantLastName}
                         </div>
-                        <div className="text-[10px] text-slate-400 flex items-center gap-2">
+                        <div className="text-[10px] text-slate-400 flex items-center gap-2 flex-wrap">
                           <span>{b.applicantMobile || "-"}</span>
                           {b.applicantPan && <span className="font-mono bg-slate-100 dark:bg-dark-700 px-1 rounded">{b.applicantPan}</span>}
+                          {b.leadId && (
+                            <Link
+                              to={`/realty/leads/${b.leadId}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-medium hover:underline"
+                              title="View Source Lead"
+                            >
+                              Lead #{b.leadId}{b.leadName ? ` • ${b.leadName}` : ""}
+                            </Link>
+                          )}
                         </div>
                       </td>
                       <td className="py-3 px-3">

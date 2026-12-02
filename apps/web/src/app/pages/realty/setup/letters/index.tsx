@@ -7,9 +7,7 @@ import { useCompanySite } from "../../_shared/CompanySiteFilter";
 import {
   printHtmlDocument,
   buildStandardLetterheadHtml,
-  getActiveCompanyLogo,
   getActiveCompanyName,
-  KINGS_EMBLEM_SVG,
 } from "../../_shared/realtyPrintUtils";
 import {
   DocumentTextIcon,
@@ -62,6 +60,14 @@ interface MergeFieldItem {
   label: string;
   category: "Customer" | "Unit & Project" | "Financial" | "Company & Dates";
   sampleValue: string;
+}
+
+interface PresetTemplateItem {
+  type: LetterTemplateType;
+  name: string;
+  subject: string;
+  bodyHtml: string;
+  isDefault: boolean;
 }
 
 const TEMPLATE_TYPE_META: Record<
@@ -125,8 +131,14 @@ export default function RealtySetupLettersPage() {
 
   const [templates, setTemplates] = useState<LetterTemplateItem[]>([]);
   const [mergeFields, setMergeFields] = useState<MergeFieldItem[]>(FALLBACK_MERGE_FIELDS);
+  const [presets, setPresets] = useState<PresetTemplateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+
+  // Generate Standard Templates Modal
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [generateSiteId, setGenerateSiteId] = useState<string>("");
+  const [selectedPresetTypes, setSelectedPresetTypes] = useState<string[]>([]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -174,6 +186,7 @@ export default function RealtySetupLettersPage() {
   useEffect(() => {
     fetchTemplates();
     fetchMergeFields();
+    fetchPresets();
   }, []);
 
   useEffect(() => {
@@ -213,24 +226,76 @@ export default function RealtySetupLettersPage() {
     }
   };
 
-  const handleSeedDefaults = async () => {
+  const fetchPresets = async () => {
+    try {
+      const res = await axios.get("/realty/setup/letter-templates/presets");
+      const raw = res.data?.data !== undefined ? res.data.data : res.data;
+      if (Array.isArray(raw)) {
+        setPresets(raw);
+      }
+    } catch {
+      // Optional
+    }
+  };
+
+  const openGenerateModal = () => {
+    const existingGlobalTypes = new Set(
+      templates.filter((t) => !t.siteId).map((t) => t.type),
+    );
+    const missingTypes = presets
+      .filter((p) => !existingGlobalTypes.has(p.type))
+      .map((p) => p.type);
+    setGenerateSiteId("");
+    setSelectedPresetTypes(
+      missingTypes.length > 0 ? missingTypes : presets.map((p) => p.type),
+    );
+    setGenerateOpen(true);
+  };
+
+  const handleGenerateStandard = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     try {
       setSeeding(true);
-      const res = await axios.post("/realty/setup/letter-templates/seed-defaults");
+      const res = await axios.post("/realty/setup/letter-templates/seed-defaults", {
+        types: selectedPresetTypes.length > 0 ? selectedPresetTypes : undefined,
+        siteId: generateSiteId ? Number(generateSiteId) : null,
+      });
       const payload = res.data?.data !== undefined ? res.data.data : res.data;
       setToast({
         type: "success",
-        text: payload?.message || "Standard RERA letter templates seeded.",
+        text: payload?.message || "Standard RERA letter templates generated.",
       });
+      setGenerateOpen(false);
       await fetchTemplates();
     } catch (err: any) {
       setToast({
         type: "error",
-        text: err?.response?.data?.message || "Failed to seed default templates.",
+        text: err?.response?.data?.message || "Failed to generate standard templates.",
       });
     } finally {
       setSeeding(false);
     }
+  };
+
+  const handleLoadPresetIntoEditor = () => {
+    const preset = presets.find((p) => p.type === form.type);
+    if (!preset) {
+      setToast({
+        type: "error",
+        text: `No standard preset available for "${TEMPLATE_TYPE_META[form.type]?.label || form.type}".`,
+      });
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name.trim() ? prev.name : preset.name,
+      subject: preset.subject,
+      bodyHtml: preset.bodyHtml,
+    }));
+    setToast({
+      type: "success",
+      text: `Loaded standard "${preset.name}" content — you can now customize it.`,
+    });
   };
 
   const handleOpenCreate = () => {
@@ -416,12 +481,13 @@ export default function RealtySetupLettersPage() {
     });
   };
 
-  const handlePrintSample = (tpl: LetterTemplateItem) => {
-    const resolvedSubject = resolveWithSamples(
-      tpl.subject || `${TEMPLATE_TYPE_META[tpl.type]?.label || tpl.type} — Unit {{unit_no}}`,
-      mergeFields,
-    );
-    const resolvedBody = resolveWithSamples(tpl.bodyHtml || "", mergeFields);
+  const buildTemplateDocumentHtml = (tpl: LetterTemplateItem, useSamples: boolean) => {
+    const rawSubject =
+      tpl.subject || `${TEMPLATE_TYPE_META[tpl.type]?.label || tpl.type} — Unit {{unit_no}}`;
+    const subjectText = useSamples ? resolveWithSamples(rawSubject, mergeFields) : rawSubject;
+    const bodyContent = useSamples
+      ? resolveWithSamples(tpl.bodyHtml || "", mergeFields)
+      : tpl.bodyHtml || "<p><em>No body content configured.</em></p>";
 
     const letterhead = buildStandardLetterheadHtml({
       title: TEMPLATE_TYPE_META[tpl.type]?.label?.toUpperCase() || "OFFICIAL LETTER",
@@ -431,22 +497,22 @@ export default function RealtySetupLettersPage() {
       siteName: tpl.siteName || undefined,
     });
 
-    const html = `
+    return `
       ${letterhead}
-      <div style="margin-bottom: 14px; font-size: 11px;">
+      <div style="margin-bottom: 14px; font-size: 11px; color: #0f172a;">
         <div><strong>To,</strong></div>
-        <div style="font-weight: 700; font-size: 12px;">Rajesh Kumar Sharma</div>
-        <div>Unit No: B-1402 | Booking Ref: BK-2026-0142</div>
+        <div style="font-weight: 700; font-size: 12px;">${useSamples ? "Rajesh Kumar Sharma" : "{{customer_name}}"}</div>
+        <div>Unit No: ${useSamples ? "B-1402" : "{{unit_no}}"} | Booking Ref: ${useSamples ? "BK-2026-0142" : "{{booking_no}}"}</div>
       </div>
-      <div style="font-size: 12px; font-weight: 700; text-decoration: underline; margin-bottom: 12px;">
-        Subject: ${resolvedSubject}
+      <div style="font-size: 12px; font-weight: 700; text-decoration: underline; margin-bottom: 12px; color: #0f172a;">
+        Subject: ${subjectText}
       </div>
       <div style="font-size: 11px; line-height: 1.6; color: #1e293b; margin-bottom: 24px;">
-        ${resolvedBody}
+        ${bodyContent}
       </div>
       <div style="display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #cbd5e1; padding-top: 12px; font-size: 10px; color: #475569;">
         <div>
-          <div style="font-weight: 700;">${getActiveCompanyName()}</div>
+          <div style="font-weight: 700; color: #0f172a;">${getActiveCompanyName()}</div>
           <div>Customer Relationship Management</div>
         </div>
         <div style="text-align: center; width: 160px;">
@@ -455,8 +521,13 @@ export default function RealtySetupLettersPage() {
         </div>
       </div>
     `;
+  };
 
-    printHtmlDocument(`Template-Preview-${tpl.name}`, html);
+  const handlePrintSample = (tpl: LetterTemplateItem) => {
+    printHtmlDocument(
+      `Template-Preview-${tpl.name}`,
+      buildTemplateDocumentHtml(tpl, previewSampleMode),
+    );
   };
 
   const filteredTemplates = useMemo(() => {
@@ -533,9 +604,9 @@ export default function RealtySetupLettersPage() {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            <Button variant="outlined" onClick={handleSeedDefaults} disabled={seeding}>
+            <Button variant="outlined" onClick={openGenerateModal} disabled={seeding}>
               <SparklesIcon className="size-4 mr-1.5" />
-              {seeding ? "Seeding..." : "Seed RERA Defaults"}
+              Generate Standard Templates
             </Button>
             <Button color="primary" onClick={handleOpenCreate}>
               <PlusIcon className="size-4 mr-1.5" /> New Template
@@ -647,11 +718,11 @@ export default function RealtySetupLettersPage() {
                       </div>
                       {templates.length === 0 && (
                         <div className="flex items-center justify-center gap-2 pt-1">
-                          <Button variant="outlined" onClick={handleSeedDefaults} disabled={seeding}>
+                          <Button color="primary" onClick={openGenerateModal} disabled={seeding}>
                             <SparklesIcon className="size-4 mr-1.5" />
-                            Seed RERA Default Templates
+                            Generate Standard Templates
                           </Button>
-                          <Button color="primary" onClick={handleOpenCreate}>
+                          <Button variant="outlined" onClick={handleOpenCreate}>
                             <PlusIcon className="size-4 mr-1.5" /> Create Custom Template
                           </Button>
                         </div>
@@ -830,9 +901,22 @@ export default function RealtySetupLettersPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 uppercase mb-1">
-                        Category *
-                      </label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 uppercase">
+                          Category *
+                        </label>
+                        {presets.some((p) => p.type === form.type) && (
+                          <button
+                            type="button"
+                            onClick={handleLoadPresetIntoEditor}
+                            className="text-[11px] font-semibold text-primary-600 hover:underline flex items-center gap-1"
+                            title="Load standard RERA subject & body for this category"
+                          >
+                            <SparklesIcon className="size-3" />
+                            Load Standard
+                          </button>
+                        )}
+                      </div>
                       <select
                         value={form.type}
                         onChange={(e) =>
@@ -1070,36 +1154,17 @@ export default function RealtySetupLettersPage() {
       {/* MODAL 2: A4 Letterhead Preview */}
       {previewTemplate && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-start border-b pb-4 mb-4 gap-3">
-              <div className="flex items-center gap-3">
-                {getActiveCompanyLogo() ? (
-                  <img
-                    src={getActiveCompanyLogo()!}
-                    alt={getActiveCompanyName()}
-                    className="max-h-11 max-w-[150px] object-contain shrink-0"
-                  />
-                ) : (
-                  <div
-                    className="shrink-0"
-                    dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
-                  />
-                )}
-                <div>
-                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900 uppercase">
-                    {getActiveCompanyName()}
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {previewTemplate.siteName || "Kings Heights"} | Template Preview
-                  </p>
-                </div>
+          <div className="bg-slate-100 dark:bg-dark-900 rounded-xl shadow-2xl max-w-3xl w-full text-slate-900 max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-dark-700">
+            <div className="flex justify-between items-center px-6 py-3.5 bg-white dark:bg-dark-800 border-b border-slate-200 dark:border-dark-700 gap-3">
+              <div className="text-sm font-bold text-slate-800 dark:text-dark-100 truncate">
+                A4 Print Preview — {previewTemplate.name}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setPreviewSampleMode((v) => !v)}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+                  className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-dark-600 text-slate-700 dark:text-dark-200 hover:bg-slate-50 dark:hover:bg-dark-700"
                 >
                   {previewSampleMode ? "Show Raw Tags" : "Show Sample Data"}
                 </button>
@@ -1114,51 +1179,20 @@ export default function RealtySetupLettersPage() {
                 <button
                   type="button"
                   onClick={() => setPreviewTemplate(null)}
-                  className="text-slate-400 hover:text-slate-600"
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-dark-200"
                 >
                   <XMarkIcon className="size-5" />
                 </button>
               </div>
             </div>
 
-            <div className="text-right text-xs mb-4 text-slate-500">
-              <p>
-                <b>Date:</b> {new Date().toLocaleDateString("en-IN")}
-              </p>
-              <p>
-                <b>Ref:</b> LTR-SAMPLE-001
-              </p>
-            </div>
-
-            <div className="text-sm font-bold text-slate-900 underline mb-4">
-              Subject:{" "}
-              {previewSampleMode
-                ? resolveWithSamples(
-                    previewTemplate.subject ||
-                      `${TEMPLATE_TYPE_META[previewTemplate.type]?.label} — Unit {{unit_no}}`,
-                    mergeFields,
-                  )
-                : previewTemplate.subject || "(Auto-generated subject)"}
-            </div>
-
-            <div
-              className="text-xs text-slate-700 leading-relaxed space-y-3 mb-8"
-              dangerouslySetInnerHTML={{
-                __html: previewSampleMode
-                  ? resolveWithSamples(previewTemplate.bodyHtml || "", mergeFields)
-                  : previewTemplate.bodyHtml || "<p><em>No body content configured.</em></p>",
-              }}
-            />
-
-            <div className="flex justify-between items-end pt-6 border-t text-xs text-slate-600">
-              <div>
-                <p className="font-semibold">{getActiveCompanyName()}</p>
-                <p className="text-[11px] text-slate-500">Customer Relationship Management</p>
-              </div>
-              <div className="text-center">
-                <div className="w-36 border-b border-slate-400 mb-1" />
-                <p>Authorized Signatory</p>
-              </div>
+            <div className="p-6 overflow-y-auto flex-1">
+              <div
+                className="bg-white text-slate-900 rounded-lg shadow-sm border border-slate-200 p-8 mx-auto"
+                dangerouslySetInnerHTML={{
+                  __html: buildTemplateDocumentHtml(previewTemplate, previewSampleMode),
+                }}
+              />
             </div>
           </div>
         </div>
@@ -1190,6 +1224,140 @@ export default function RealtySetupLettersPage() {
                 {deleting ? "Deleting..." : "Delete Template"}
               </Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Generate Standard Templates */}
+      {generateOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-dark-900 rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 dark:border-dark-700 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-dark-700">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
+                  <SparklesIcon className="size-5 text-primary-600" />
+                  Generate Standard RERA Templates
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-dark-400 mt-0.5">
+                  Auto-create ready-to-use templates with merge fields. You can edit and customize any generated template afterwards.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGenerateOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <XMarkIcon className="size-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleGenerateStandard} className="flex-1 overflow-y-auto p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 uppercase mb-1">
+                  Target Scope
+                </label>
+                <select
+                  value={generateSiteId}
+                  onChange={(e) => setGenerateSiteId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+                >
+                  <option value="">All Projects (Global Standard Templates)</option>
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} (Project-Specific)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-dark-300 uppercase">
+                    Select Standard Templates ({selectedPresetTypes.length} selected)
+                  </span>
+                  <div className="flex items-center gap-3 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPresetTypes(presets.map((p) => p.type))}
+                      className="text-primary-600 hover:underline font-medium"
+                    >
+                      Select All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPresetTypes([])}
+                      className="text-slate-500 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-200 dark:divide-dark-700 border border-slate-200 dark:border-dark-700 rounded-xl overflow-hidden">
+                  {presets.map((preset) => {
+                    const targetSite = generateSiteId ? Number(generateSiteId) : null;
+                    const alreadyExists = templates.some(
+                      (t) => t.type === preset.type && (t.siteId || null) === targetSite,
+                    );
+                    const checked = selectedPresetTypes.includes(preset.type);
+                    const meta = TEMPLATE_TYPE_META[preset.type];
+
+                    return (
+                      <label
+                        key={preset.type}
+                        className="flex items-start gap-3 p-3 hover:bg-slate-50 dark:hover:bg-dark-800/50 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedPresetTypes((prev) => [...prev, preset.type]);
+                            } else {
+                              setSelectedPresetTypes((prev) =>
+                                prev.filter((t) => t !== preset.type),
+                              );
+                            }
+                          }}
+                          className="mt-1 rounded border-slate-300 text-primary-600"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-semibold text-slate-900 dark:text-dark-100">
+                              {preset.name}
+                            </span>
+                            <Badge variant="soft" color={meta?.color || "neutral"} className="text-[10px]">
+                              {meta?.label || preset.type}
+                            </Badge>
+                            {alreadyExists && (
+                              <Badge variant="outlined" color="neutral" className="text-[10px]">
+                                Already Exists (will skip)
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-dark-400 truncate mt-0.5">
+                            {preset.subject}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-dark-700">
+                <Button variant="outlined" type="button" onClick={() => setGenerateOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  color="primary"
+                  type="submit"
+                  disabled={seeding || selectedPresetTypes.length === 0}
+                >
+                  {seeding ? "Generating..." : "Generate Selected Templates"}
+                </Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

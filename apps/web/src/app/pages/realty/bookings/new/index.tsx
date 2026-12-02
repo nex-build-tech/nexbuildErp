@@ -71,6 +71,7 @@ export default function RealtyNewBookingPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const querySiteId = searchParams.get("siteId");
+  const queryLeadId = searchParams.get("leadId");
 
   // Wizard Step (1 to 7)
   const [currentStep, setCurrentStep] = useState(1);
@@ -88,9 +89,13 @@ export default function RealtyNewBookingPage() {
   const [schemes, setSchemes] = useState<SchemeOption[]>([]);
   const [parkingSlots, setParkingSlots] = useState<ParkingOption[]>([]);
 
-  // Step 1: Unit & Scheme
+  // Step 1: Unit, Scheme & Optional Lead Reference
   const [selectedUnitId, setSelectedUnitId] = useState<number | "">("");
   const [selectedSchemeId, setSelectedSchemeId] = useState<number | "">("");
+  const [leads, setLeads] = useState<Array<{ id: number; name: string; mobile?: string; email?: string; stage?: string }>>([]);
+  const [selectedLeadId, setSelectedLeadId] = useState<number | "">(
+    queryLeadId ? Number(queryLeadId) : ""
+  );
 
   // Live Cost Sheet Preview
   const [previewCalc, setPreviewCalc] = useState<any>(null);
@@ -205,6 +210,45 @@ export default function RealtyNewBookingPage() {
     };
   }, [querySiteId]);
 
+  // 1b. If navigated with ?leadId=..., fetch Lead details and prefill project + primary applicant
+  useEffect(() => {
+    if (!queryLeadId) return;
+    let isMounted = true;
+    const prefillFromLead = async () => {
+      try {
+        const res = await axios.get(`/realty/crm/leads/${queryLeadId}`);
+        if (!isMounted) return;
+        const payload = res.data?.data || res.data;
+        const leadObj = payload?.lead || payload;
+        if (!leadObj || !leadObj.id) return;
+
+        setSelectedLeadId(Number(leadObj.id));
+        if (leadObj.siteId && !querySiteId) {
+          setSelectedProjectId(Number(leadObj.siteId));
+        }
+
+        const parts = (leadObj.name || "").trim().split(/\s+/);
+        const fName = parts[0] || "";
+        const lName = parts.slice(1).join(" ") || "";
+
+        setApplicant((prev) => ({
+          ...prev,
+          firstName: prev.firstName || fName,
+          lastName: prev.lastName || lName,
+          mobile: prev.mobile || leadObj.mobile || "",
+          email: prev.email || leadObj.email || "",
+          city: prev.city || leadObj.city || "",
+        }));
+      } catch (err) {
+        console.error("Failed to prefill booking from lead", err);
+      }
+    };
+    prefillFromLead();
+    return () => {
+      isMounted = false;
+    };
+  }, [queryLeadId, querySiteId]);
+
   // 2. Fetch Units, Schemes, and Parking Slots whenever selectedProjectId changes
   useEffect(() => {
     if (!selectedProjectId) {
@@ -226,15 +270,19 @@ export default function RealtyNewBookingPage() {
         setSelectedParkingSlotId("");
         setPreviewCalc(null);
 
-        const [unitsRes, schemesRes, parkingsRes] = await Promise.all([
+        const [unitsRes, schemesRes, parkingsRes, leadsRes] = await Promise.all([
           axios.get(`/realty/setup/units?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
           axios.get(`/realty/setup/schemes?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
           axios.get(`/realty/setup/parking-slots?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
+          axios.get(`/realty/crm/leads?siteId=${selectedProjectId}`).catch(() => ({ data: [] })),
         ]);
 
         const uData = unitsRes.data?.data || unitsRes.data || [];
         const sData = schemesRes.data?.data || schemesRes.data || [];
         const pData = parkingsRes.data?.data || parkingsRes.data || [];
+        const lData = leadsRes.data?.data || leadsRes.data || [];
+        const leadList = Array.isArray(lData) ? lData : (Array.isArray(lData?.items) ? lData.items : []);
+        setLeads(leadList);
 
         // filter available or held units
         const availUnits = (Array.isArray(uData) ? uData : []).filter(
@@ -392,6 +440,7 @@ export default function RealtyNewBookingPage() {
         siteId: Number(selectedProjectId),
         unitId: Number(selectedUnitId),
         schemeId: Number(selectedSchemeId),
+        leadId: selectedLeadId ? Number(selectedLeadId) : undefined,
         bookingDate,
         discountPct: discountPct || 0,
         flatDiscountAmt: flatDiscountAmt || 0,
@@ -663,6 +712,46 @@ export default function RealtyNewBookingPage() {
                     </div>
                   </div>
                 )}
+              </div>
+
+              <div className="md:col-span-2 pt-2 border-t border-slate-100 dark:border-dark-700">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1 flex items-center justify-between">
+                  <span>Link Prospect Lead Reference (Optional)</span>
+                  <span className="text-[11px] font-normal text-slate-400">
+                    Tracks booking attribution &amp; auto-fills applicant details
+                  </span>
+                </label>
+                <select
+                  value={selectedLeadId}
+                  onChange={(e) => {
+                    const val = e.target.value ? Number(e.target.value) : "";
+                    setSelectedLeadId(val);
+                    if (val) {
+                      const matchedLead = leads.find((l) => l.id === val);
+                      if (matchedLead) {
+                        const parts = (matchedLead.name || "").trim().split(/\s+/);
+                        const fName = parts[0] || "";
+                        const lName = parts.slice(1).join(" ") || "";
+                        setApplicant((prev) => ({
+                          ...prev,
+                          firstName: prev.firstName || fName,
+                          lastName: prev.lastName || lName,
+                          mobile: prev.mobile || matchedLead.mobile || "",
+                          email: prev.email || matchedLead.email || "",
+                        }));
+                      }
+                    }
+                  }}
+                  disabled={!selectedProjectId}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100 disabled:opacity-60"
+                >
+                  <option value="">-- Direct / Walk-in Booking (No Lead Linked) --</option>
+                  {leads.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      #{l.id} — {l.name} {l.mobile ? `(${l.mobile})` : ""} [{(l.stage || "new").toUpperCase()}]
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

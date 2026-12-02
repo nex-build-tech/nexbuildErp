@@ -606,14 +606,21 @@ export class SetupController {
     return this.setupService.getLetterMergeFields();
   }
 
+  @Get('letter-templates/presets')
+  @ApiOperation({ summary: 'Get standard RERA letter template presets' })
+  getLetterTemplatePresets() {
+    return this.setupService.getLetterTemplatePresets();
+  }
+
   @Post('letter-templates/seed-defaults')
   @Permissions(PERMISSIONS.REALTY_LETTER_MANAGE)
-  @ApiOperation({ summary: 'Seed standard RERA-compliant letter templates for missing categories' })
+  @ApiOperation({ summary: 'Generate standard RERA-compliant letter templates for missing categories' })
   seedDefaultLetterTemplates(
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: any,
+    @Body() body?: { types?: string[]; siteId?: number | null },
   ) {
-    return this.setupService.seedDefaultLetterTemplates(tenant.id, user?.id);
+    return this.setupService.seedDefaultLetterTemplates(tenant.id, user?.id, body);
   }
 
   @Get('letter-templates')

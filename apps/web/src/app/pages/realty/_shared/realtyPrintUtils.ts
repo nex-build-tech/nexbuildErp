@@ -526,19 +526,23 @@ export function generateDemandPrintHtml(options: {
   siteName?: string;
 }): string {
   const { demand } = options;
+  const effCompany = demand.company || options.company;
+  const effSiteName = demand.siteName || options.siteName;
   const headerHtml = buildStandardLetterheadHtml({
     title: 'DEMAND INTIMATION NOTICE',
     subTitle: `Stage Milestone: ${demand.stageName || 'Construction Stage'}`,
     refNo: demand.demandNo || `DM-${demand.id}`,
     date: demand.demandDate ? new Date(demand.demandDate).toLocaleDateString('en-IN') : undefined,
-    company: options.company,
-    siteName: options.siteName,
+    company: effCompany,
+    siteName: effSiteName,
   });
 
   const dueDate = demand.dueDate ? new Date(demand.dueDate).toLocaleDateString('en-IN') : 'Within 15 days';
-  const principalAmount = parseFloat(demand.principalAmount || demand.amount || '0') || 0;
-  const gstAmount = parseFloat(demand.gstAmount || demand.gstAmt || '0') || 0;
-  const totalDue = principalAmount + gstAmount;
+  const principalAmount = parseFloat(demand.principalAmount || demand.amount || demand.principal || '0') || 0;
+  const gstAmount = parseFloat(demand.gstAmount || demand.gstAmt || demand.gst || '0') || 0;
+  const totalDue = parseFloat(demand.totalAmount || demand.total || '0') || (principalAmount + gstAmount);
+  const paidAmount = parseFloat(demand.paidAmount || '0') || 0;
+  const netBalanceDue = Math.max(0, totalDue - paidAmount);
 
   return `
     ${headerHtml}
@@ -593,6 +597,16 @@ export function generateDemandPrintHtml(options: {
           <td style="padding: 7px 10px; border: 1px solid #cbd5e1; color: #0f172a; font-size: 12px;">TOTAL INSTALLMENT DEMAND PAYABLE:</td>
           <td style="padding: 7px 10px; border: 1px solid #cbd5e1; text-align: right; color: #0f172a; font-size: 12.5px; font-family: monospace;">${formatINR(totalDue)}</td>
         </tr>
+        ${paidAmount > 0 ? `
+          <tr>
+            <td style="padding: 5px 10px; border: 1px solid #cbd5e1; color: #15803d; font-weight: 600;">Less: Amount Already Received / Adjusted:</td>
+            <td style="padding: 5px 10px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700; color: #15803d;">- ${formatINR(paidAmount)}</td>
+          </tr>
+          <tr style="background-color: #f0fdf4; font-weight: 800;">
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1; color: #166534; font-size: 12px;">NET BALANCE PAYABLE:</td>
+            <td style="padding: 7px 10px; border: 1px solid #cbd5e1; text-align: right; color: #166534; font-size: 12.5px; font-family: monospace;">${formatINR(netBalanceDue)}</td>
+          </tr>
+        ` : ''}
       </tbody>
     </table>
 
@@ -622,6 +636,267 @@ export function generateDemandPrintHtml(options: {
           For ${options.company?.legalName || options.company?.name || 'Kings Builders & Developers'}
         </div>
         <div style="font-size: 9.5px; color: #64748b;">Authorized Signatory</div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * ═════════════════════════════════════════════════════════════════════════
+ * 5. COST SHEET QUOTATION HTML GENERATOR (A4 ALIGNED)
+ * ═════════════════════════════════════════════════════════════════════════
+ */
+export function generateCostSheetPrintHtml(options: {
+  costSheet: any;
+  company?: RealtyCompanyDetails | null;
+  site?: { name?: string | null } | null;
+  projectSettings?: { reraNo?: string | null; bankDetailsText?: string | null } | null;
+}): string {
+  const cs = options.costSheet || {};
+  const lines = typeof cs.lines === 'string' ? (() => { try { return JSON.parse(cs.lines); } catch { return {}; } })() : (cs.lines || {});
+  const totals = typeof cs.totals === 'string' ? (() => { try { return JSON.parse(cs.totals); } catch { return {}; } })() : (cs.totals || {});
+
+  const effCompany = resolveEffectiveCompany({
+    ...(options.company || {}),
+    reraNo: options.projectSettings?.reraNo || options.company?.reraNo || undefined,
+  });
+
+  const headerHtml = buildStandardLetterheadHtml({
+    title: 'OFFICIAL QUOTATION',
+    subTitle: `Cost Sheet #${cs.id || ''}`,
+    refNo: `CS-${String(cs.id || 0).padStart(4, '0')}`,
+    date: cs.createdAt ? new Date(cs.createdAt).toLocaleDateString('en-IN') : undefined,
+    company: effCompany,
+    siteName: options.site?.name || undefined,
+  });
+
+  const unit = cs.unit || {};
+  const lead = cs.lead || {};
+  const carpetArea = Number(lines.carpetArea ?? parseFloat(unit.carpetArea || '0') ?? 0);
+  const baseRate = Number(lines.baseRate ?? parseFloat(cs.rate || '0') ?? 0);
+  const basicCost = Number(lines.basicCost ?? totals.basicCost ?? 0);
+  const floorRiseAmt = Number(lines.floorRiseAmt ?? totals.floorRiseAmt ?? 0);
+  const plcAmt = Number(lines.plcAmt ?? totals.plcAmt ?? 0);
+  const discountAmt = Number(lines.discountAmt ?? totals.discountAmt ?? 0);
+  const netAgreementValue = Number(lines.netAgreementValue ?? totals.netAgreementValue ?? 0);
+
+  const gstPct = Number(lines.gstPct ?? 5.0);
+  const gstAmt = Number(lines.gstAmt ?? 0);
+  const stampDutyPct = Number(lines.stampDutyPct ?? 6.0);
+  const stampDutyAmt = Number(lines.stampDutyAmt ?? 0);
+  const metroCessPct = Number(lines.metroCessPct ?? 1.0);
+  const metroCessAmt = Number(lines.metroCessAmt ?? 0);
+  const registrationPct = Number(lines.registrationPct ?? 1.0);
+  const registrationAmt = Number(lines.registrationAmt ?? 0);
+  const statutoryTaxesTotal = Number(lines.statutoryTaxesTotal ?? totals.statutoryTaxesTotal ?? 0);
+
+  const parkingCharges = Number(lines.parkingCharges ?? totals.parkingCharges ?? 0);
+  const otherChargesBreakdown: any[] = Array.isArray(lines.otherChargesBreakdown) ? lines.otherChargesBreakdown : [];
+  const grandTotalInclGst = Number(lines.grandTotalInclGst ?? totals.grandTotalInclGst ?? 0);
+
+  const validTillStr = cs.validTill
+    ? new Date(cs.validTill).toLocaleDateString('en-IN')
+    : '15 Days';
+
+  const bankText =
+    options.projectSettings?.bankDetailsText ||
+    (effCompany.bankAccountNo
+      ? `${effCompany.legalName || effCompany.name} - ${effCompany.bankName || 'HDFC Bank'} A/C: ${effCompany.bankAccountNo}, IFSC: ${effCompany.bankIfsc || 'N/A'}, Branch: ${effCompany.bankBranch || 'N/A'}`
+      : 'Kings Real Estate LLP - HDFC Bank A/C: 50200084729104, IFSC: HDFC0000128, Branch: Worli Mumbai');
+
+  return `
+    ${headerHtml}
+
+    <!-- Unit & Prospect Summary -->
+    <div style="display: flex; justify-content: space-between; gap: 16px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; background-color: #f8fafc; margin-bottom: 16px;">
+      <div style="flex: 1;">
+        <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px;">Property Details</div>
+        <div style="font-family: monospace; font-size: 13.5px; font-weight: 800; color: #0f172a;">Unit No: ${unit.unitNo || 'N/A'}</div>
+        <div style="font-size: 10.5px; color: #334155; margin-top: 2px;">
+          Type: ${unit.unitType?.name || 'Standard'} (Floor ${unit.floor?.levelNo ?? 0})
+        </div>
+        <div style="font-family: monospace; font-size: 10.5px; color: #1e293b; margin-top: 2px;">
+          Carpet Area: ${carpetArea.toFixed(0)} sq ft
+        </div>
+      </div>
+      <div style="flex: 1; border-left: 1px solid #e2e8f0; padding-left: 16px;">
+        <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px;">Client &amp; Quotation Term</div>
+        <div style="font-size: 12.5px; font-weight: 700; color: #0f172a;">${lead.name || 'Prospective Homebuyer'}</div>
+        <div style="font-size: 10.5px; color: #334155; margin-top: 2px;">Mobile: ${lead.mobile || 'N/A'}</div>
+        <div style="font-family: monospace; font-size: 10px; color: #b45309; margin-top: 2px; font-weight: 600;">
+          Valid Till: ${validTillStr}
+        </div>
+      </div>
+    </div>
+
+    <!-- Section I: Agreement Value -->
+    <div style="margin-bottom: 14px;">
+      <div style="font-weight: 800; font-size: 10.5px; color: #1e293b; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 5px;">
+        I. Agreement Value &amp; Components
+      </div>
+      <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: left; width: 44%;">Component</th>
+            <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; width: 32%;">Calculation Basis</th>
+            <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; width: 24%;">Amount (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Base Carpet Cost</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">
+              ${carpetArea.toLocaleString('en-IN')} sqft @ ₹${baseRate.toLocaleString('en-IN')}
+            </td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">
+              ${formatINR(basicCost)}
+            </td>
+          </tr>
+          ${floorRiseAmt > 0 ? `
+            <tr>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Floor Rise Escalation</td>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">
+                ${lines.floorRiseApplicableFloors ?? 0} floors @ +₹${Number(lines.floorRiseRate ?? 0).toLocaleString('en-IN')}
+              </td>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700; color: #1d4ed8;">
+                +${formatINR(floorRiseAmt)}
+              </td>
+            </tr>
+          ` : ''}
+          ${plcAmt > 0 ? `
+            <tr>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Preferential Location Charge (PLC)</td>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">Prime Location / View</td>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">
+                +${formatINR(plcAmt)}
+              </td>
+            </tr>
+          ` : ''}
+          ${discountAmt > 0 ? `
+            <tr style="background-color: #fffbeb;">
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; font-weight: 700; color: #92400e;">Special Discount (${lines.discountPct ?? 0}%)</td>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; color: #b45309;">Concession</td>
+              <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700; color: #b45309;">
+                -${formatINR(discountAmt)}
+              </td>
+            </tr>
+          ` : ''}
+          <tr style="background-color: #f1f5f9; font-weight: 800;">
+            <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-transform: uppercase; color: #0f172a;">Net Agreement Value (A)</td>
+            <td style="padding: 6px 8px; border: 1px solid #cbd5e1;"></td>
+            <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-size: 11.5px; color: #0f172a;">
+              ${formatINR(netAgreementValue)}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Section II: Statutory Taxes -->
+    <div style="margin-bottom: 14px;">
+      <div style="font-weight: 800; font-size: 10.5px; color: #1e293b; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 5px;">
+        II. Statutory Taxes &amp; Registration (Government Levies)
+      </div>
+      <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: left; width: 44%;">Levy</th>
+            <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; width: 32%;">Applicable Rate</th>
+            <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; width: 24%;">Amount (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">GST on Under-Construction Property</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">${gstPct}% on Net Agreement</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">${formatINR(gstAmt)}</td>
+          </tr>
+          <tr>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Stamp Duty (Govt of Maharashtra)</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">${stampDutyPct}% on Net Agreement</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">${formatINR(stampDutyAmt)}</td>
+          </tr>
+          <tr>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Metro Cess</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">${metroCessPct}% on Net Agreement</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">${formatINR(metroCessAmt)}</td>
+          </tr>
+          <tr>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Registration Charges</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">${registrationPct}% capped at ₹30,000</td>
+            <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">${formatINR(registrationAmt)}</td>
+          </tr>
+          <tr style="background-color: #f1f5f9; font-weight: 800;">
+            <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-transform: uppercase; color: #0f172a;">Total Statutory Levies (B)</td>
+            <td style="padding: 6px 8px; border: 1px solid #cbd5e1;"></td>
+            <td style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-size: 11.5px; color: #0f172a;">
+              ${formatINR(statutoryTaxesTotal)}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    ${(parkingCharges > 0 || otherChargesBreakdown.length > 0) ? `
+      <!-- Section III: Parking & Extra Charges -->
+      <div style="margin-bottom: 14px;">
+        <div style="font-weight: 800; font-size: 10.5px; color: #1e293b; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 5px;">
+          III. Parking &amp; Additional Society / Development Charges
+        </div>
+        <table style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr style="background-color: #f1f5f9;">
+              <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: left; width: 44%;">Charge Head</th>
+              <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; width: 32%;">GST</th>
+              <th style="padding: 6px 8px; border: 1px solid #cbd5e1; text-align: right; width: 24%;">Total (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${parkingCharges > 0 ? `
+              <tr>
+                <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">Covered / Stilt Car Parking</td>
+                <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">Included</td>
+                <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">${formatINR(parkingCharges)}</td>
+              </tr>
+            ` : ''}
+            ${otherChargesBreakdown.map((ch: any) => `
+              <tr>
+                <td style="padding: 5px 8px; border: 1px solid #cbd5e1;">${ch.name}</td>
+                <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; color: #475569;">
+                  ${ch.gstAmount > 0 ? `${formatINR(ch.gstAmount)} (${ch.gstRate}%)` : 'Exempt'}
+                </td>
+                <td style="padding: 5px 8px; border: 1px solid #cbd5e1; text-align: right; font-family: monospace; font-weight: 700;">
+                  ${formatINR(ch.totalAmount ?? ch.baseAmount ?? 0)}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : ''}
+
+    <!-- Grand All-Inclusive Total -->
+    <div style="display: flex; justify-content: space-between; align-items: center; background-color: #ecfdf5; border: 2px solid #10b981; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px;">
+      <div>
+        <div style="font-size: 10.5px; font-weight: 800; color: #064e3b; text-transform: uppercase; letter-spacing: 0.4px;">
+          Grand All-Inclusive Total (A + B + Extra Charges)
+        </div>
+        <div style="font-size: 9.5px; color: #047857; margin-top: 2px;">
+          Includes Agreement Value, GST, Stamp Duty, Metro Cess, Registration, and Society Charges.
+        </div>
+      </div>
+      <div style="font-family: monospace; font-size: 18px; font-weight: 800; color: #065f46; flex-shrink: 0; margin-left: 16px;">
+        ${formatINR(grandTotalInclGst)}
+      </div>
+    </div>
+
+    <!-- Bank Details & Terms -->
+    <div style="border-top: 1px solid #cbd5e1; padding-top: 10px; font-size: 10px; color: #475569;">
+      <div style="font-weight: 700; color: #1e293b; margin-bottom: 2px;">Bank Account Details for Cheques / RTGS / NEFT:</div>
+      <div style="font-family: monospace; color: #0f172a; margin-bottom: 6px;">${bankText}</div>
+      <div style="font-size: 9px; color: #64748b; line-height: 1.4;">
+        * This cost sheet is an estimate and quotation. Final prices, statutory taxes, and charges are subject to the formal Agreement for Sale.
+        TDS u/s 194-IA (1%) to be deducted by the buyer and deposited with the Income Tax Department.
       </div>
     </div>
   `;

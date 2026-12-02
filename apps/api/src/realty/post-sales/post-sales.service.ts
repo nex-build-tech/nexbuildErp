@@ -460,6 +460,19 @@ export class PostSalesService implements OnModuleInit {
 
     const bookingId = bookingResult.insertId;
 
+    // 9b. Mark linked Lead as 'booked' if leadId was provided
+    if (dto.leadId) {
+      await this.db.db
+        .update(schema.reLeads)
+        .set({ stage: 'booked', updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.reLeads.id, Number(dto.leadId)),
+            eq(schema.reLeads.tenantId, tenantId),
+          ),
+        );
+    }
+
     // 10. Update Unit Status
     await this.db.db
       .update(schema.reUnits)
@@ -672,6 +685,10 @@ export class PostSalesService implements OnModuleInit {
         discountPct: schema.reBookings.discountPct,
         schemeId: schema.reBookings.schemeId,
         schemeName: schema.reSchemes.name,
+        leadId: schema.reBookings.leadId,
+        leadName: schema.reLeads.name,
+        leadMobile: schema.reLeads.mobile,
+        leadStage: schema.reLeads.stage,
         applicantFirstName: schema.reBookingApplicants.firstName,
         applicantLastName: schema.reBookingApplicants.lastName,
         applicantMobile: schema.reBookingApplicants.mobile,
@@ -684,6 +701,7 @@ export class PostSalesService implements OnModuleInit {
       .from(schema.reBookings)
       .innerJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
       .leftJoin(schema.reSchemes, eq(schema.reBookings.schemeId, schema.reSchemes.id))
+      .leftJoin(schema.reLeads, eq(schema.reBookings.leadId, schema.reLeads.id))
       .leftJoin(
         schema.reBookingApplicants,
         and(
@@ -709,7 +727,9 @@ export class PostSalesService implements OnModuleInit {
           r.unitNo.toLowerCase().includes(q) ||
           (r.applicantFirstName || '').toLowerCase().includes(q) ||
           (r.applicantLastName || '').toLowerCase().includes(q) ||
-          (r.applicantMobile || '').includes(q)
+          (r.applicantMobile || '').includes(q) ||
+          (r.leadName || '').toLowerCase().includes(q) ||
+          (r.leadMobile || '').includes(q)
       );
     }
 
@@ -1153,18 +1173,31 @@ export class PostSalesService implements OnModuleInit {
   }
 
   async getEligibleBookingsForStage(tenantId: number, stageId: number) {
+    const existingDemands = await this.db.db
+      .select({ bookingId: schema.reDemands.bookingId })
+      .from(schema.reDemands)
+      .where(
+        and(
+          eq(schema.reDemands.tenantId, tenantId),
+          eq(schema.reDemands.payStageId, stageId),
+        ),
+      );
+    const alreadyDemandedBookingIds = new Set(existingDemands.map((d) => d.bookingId));
+
     const rows = await this.db.db
       .select({
         scheduleId: schema.rePaymentSchedule.id,
         bookingId: schema.rePaymentSchedule.bookingId,
         bookingNo: schema.reBookings.bookingNo,
         bookingStatus: schema.reBookings.status,
+        agreementValue: schema.reBookings.agreementValue,
         unitId: schema.reBookings.unitId,
         unitNo: schema.reUnits.unitNo,
         carpetArea: schema.reUnits.carpetArea,
         stagePct: schema.rePaymentSchedule.pct,
         principalAmount: schema.rePaymentSchedule.amount,
         gstAmt: schema.rePaymentSchedule.gstAmt,
+        paidAmount: schema.rePaymentSchedule.paidAmount,
         scheduleStatus: schema.rePaymentSchedule.status,
         applicantFirstName: schema.reBookingApplicants.firstName,
         applicantLastName: schema.reBookingApplicants.lastName,
@@ -1184,21 +1217,33 @@ export class PostSalesService implements OnModuleInit {
         and(
           eq(schema.rePaymentSchedule.tenantId, tenantId),
           eq(schema.rePaymentSchedule.payStageId, stageId),
-          inArray(schema.reBookings.status, ['booked', 'agreement_done', 'registered']),
-          eq(schema.rePaymentSchedule.status, 'not_due')
+          inArray(schema.reBookings.status, ['booked', 'agreement_done', 'registered', 'possession']),
+          ne(schema.rePaymentSchedule.status, 'paid')
         )
       );
 
-    return rows.map((r) => {
-      const principal = parseFloat(r.principalAmount) || 0;
-      const gst = parseFloat(r.gstAmt) || 0;
-      return {
-        ...r,
-        principal,
-        gst,
-        totalDue: Math.round((principal + gst) * 100) / 100,
-      };
-    });
+    return rows
+      .filter((r) => !alreadyDemandedBookingIds.has(r.bookingId))
+      .map((r) => {
+        const principal = parseFloat(r.principalAmount) || 0;
+        const gst = parseFloat(r.gstAmt) || 0;
+        const totalDue = Math.round((principal + gst) * 100) / 100;
+        const customerName = r.applicantFirstName
+          ? `${r.applicantFirstName} ${r.applicantLastName || ''}`.trim()
+          : 'Valued Customer';
+        return {
+          ...r,
+          customerName,
+          agreementValue: parseFloat(r.agreementValue || '0') || 0,
+          stagePercentage: parseFloat(r.stagePct || '0') || 0,
+          stageAmount: principal,
+          gstAmount: gst,
+          totalDemand: totalDue,
+          principal,
+          gst,
+          totalDue,
+        };
+      });
   }
 
   async bulkGenerateDemands(tenantId: number, userId: number, dto: BulkGenerateDemandsDto) {
@@ -1338,10 +1383,27 @@ export class PostSalesService implements OnModuleInit {
         unitId: schema.reBookings.unitId,
         unitNo: schema.reUnits.unitNo,
         siteId: schema.reUnits.siteId,
+        siteName: schema.sites.name,
+        companyId: schema.sites.companyId,
+        companyName: schema.companies.name,
+        companyLegalName: schema.companies.legalName,
+        companyCin: schema.companies.cin,
+        companyGstin: schema.companies.gstin,
+        companyPan: schema.companies.pan,
+        companyAddress: schema.companies.address,
+        companyPhone: schema.companies.phone,
+        companyEmail: schema.companies.email,
+        companyBankName: schema.companies.bankName,
+        companyBankAccountNo: schema.companies.bankAccountNo,
+        companyBankIfsc: schema.companies.bankIfsc,
+        companyBankBranch: schema.companies.bankBranch,
+        companyLogoUrl: schema.companies.logoUrl,
+        companyIconUrl: schema.companies.iconUrl,
         carpetArea: schema.reUnits.carpetArea,
         stageId: schema.reDemands.payStageId,
         stageCode: schema.rePayStages.code,
         stageName: schema.rePayStages.name,
+        paidAmount: schema.rePaymentSchedule.paidAmount,
         applicantFirstName: schema.reBookingApplicants.firstName,
         applicantLastName: schema.reBookingApplicants.lastName,
         applicantMobile: schema.reBookingApplicants.mobile,
@@ -1349,7 +1411,16 @@ export class PostSalesService implements OnModuleInit {
       .from(schema.reDemands)
       .innerJoin(schema.reBookings, eq(schema.reDemands.bookingId, schema.reBookings.id))
       .innerJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
+      .leftJoin(schema.sites, eq(schema.reUnits.siteId, schema.sites.id))
+      .leftJoin(schema.companies, eq(schema.sites.companyId, schema.companies.id))
       .leftJoin(schema.rePayStages, eq(schema.reDemands.payStageId, schema.rePayStages.id))
+      .leftJoin(
+        schema.rePaymentSchedule,
+        and(
+          eq(schema.rePaymentSchedule.bookingId, schema.reDemands.bookingId),
+          eq(schema.rePaymentSchedule.payStageId, schema.reDemands.payStageId),
+        ),
+      )
       .leftJoin(
         schema.reBookingApplicants,
         and(
@@ -1360,20 +1431,53 @@ export class PostSalesService implements OnModuleInit {
       .where(and(...conditions))
       .orderBy(desc(schema.reDemands.createdAt));
 
+    const mapped = rows.map((r) => {
+      const customerName = r.applicantFirstName
+        ? `${r.applicantFirstName} ${r.applicantLastName || ''}`.trim()
+        : 'Allottee';
+      const company = r.companyId
+        ? {
+            id: r.companyId,
+            name: r.companyName,
+            legalName: r.companyLegalName,
+            cin: r.companyCin,
+            gstin: r.companyGstin,
+            pan: r.companyPan,
+            address: r.companyAddress,
+            phone: r.companyPhone,
+            email: r.companyEmail,
+            bankName: r.companyBankName,
+            bankAccountNo: r.companyBankAccountNo,
+            bankIfsc: r.companyBankIfsc,
+            bankBranch: r.companyBankBranch,
+            logoUrl: r.companyLogoUrl,
+            iconUrl: r.companyIconUrl,
+          }
+        : null;
+      return {
+        ...r,
+        customerName,
+        amount: r.principal,
+        gstAmount: r.gst,
+        totalAmount: r.total,
+        paidAmount: r.paidAmount || '0',
+        company,
+      };
+    });
+
     if (query?.search && query.search.trim()) {
       const q = query.search.toLowerCase().trim();
-      return rows.filter(
+      return mapped.filter(
         (r) =>
           r.demandNo.toLowerCase().includes(q) ||
           r.bookingNo.toLowerCase().includes(q) ||
           r.unitNo.toLowerCase().includes(q) ||
-          (r.applicantFirstName || '').toLowerCase().includes(q) ||
-          (r.applicantLastName || '').toLowerCase().includes(q) ||
+          r.customerName.toLowerCase().includes(q) ||
           (r.applicantMobile || '').includes(q)
       );
     }
 
-    return rows;
+    return mapped;
   }
 
   async getDemandDetail(tenantId: number, demandId: number) {
@@ -2216,16 +2320,27 @@ export class PostSalesService implements OnModuleInit {
         issuedAt: schema.reLettersIssued.issuedAt,
         sentVia: schema.reLettersIssued.sentVia,
         bookingNo: schema.reBookings.bookingNo,
+        bookingDate: schema.reBookings.bookingDate,
+        agreementValue: schema.reBookings.agreementValue,
+        siteName: schema.sites.name,
         unitNo: schema.reUnits.unitNo,
+        carpetArea: schema.reUnits.carpetArea,
+        wingName: schema.reWings.name,
         applicantFirstName: schema.reBookingApplicants.firstName,
         applicantLastName: schema.reBookingApplicants.lastName,
+        applicantEmail: schema.reBookingApplicants.email,
+        applicantMobile: schema.reBookingApplicants.mobile,
+        applicantAddress: schema.reBookingApplicants.correspondenceAddress,
         templateName: schema.reLetterTemplates.name,
         templateType: schema.reLetterTemplates.type,
+        templateSubject: schema.reLetterTemplates.subject,
         bodyHtml: schema.reLetterTemplates.bodyHtml,
       })
       .from(schema.reLettersIssued)
       .innerJoin(schema.reBookings, eq(schema.reLettersIssued.bookingId, schema.reBookings.id))
       .leftJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
+      .leftJoin(schema.sites, eq(schema.reUnits.siteId, schema.sites.id))
+      .leftJoin(schema.reWings, eq(schema.reUnits.wingId, schema.reWings.id))
       .leftJoin(schema.reLetterTemplates, eq(schema.reLettersIssued.templateId, schema.reLetterTemplates.id))
       .leftJoin(
         schema.reBookingApplicants,
@@ -2243,19 +2358,63 @@ export class PostSalesService implements OnModuleInit {
         : 'Valued Customer';
       const uNo = r.unitNo || 'N/A';
       const tName = r.templateName || (r.templateType ? r.templateType.toUpperCase() : 'Notice');
+      const letterNo = `LTR-${String(r.id).padStart(5, '0')}`;
+      const issueDateIso = r.issuedAt ? new Date(r.issuedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+      const formattedDate = r.issuedAt
+        ? new Date(r.issuedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const formattedBookingDate = r.bookingDate
+        ? new Date(r.bookingDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : formattedDate;
+
+      const mergeValues: Record<string, string> = {
+        customer_name: custName,
+        co_applicant_name: 'N/A',
+        customer_email: r.applicantEmail || '',
+        customer_mobile: r.applicantMobile || '',
+        customer_address: r.applicantAddress || '',
+        project_name: r.siteName || 'Kings Heights',
+        wing_name: r.wingName || 'Tower A',
+        floor_no: '',
+        unit_no: uNo,
+        unit_type: '',
+        carpet_area: r.carpetArea ? `${r.carpetArea} sq.ft.` : '',
+        rera_reg_no: 'P51800045678',
+        booking_no: r.bookingNo || '',
+        booking_date: formattedBookingDate,
+        agreement_value: parseFloat(r.agreementValue || '0').toLocaleString('en-IN'),
+        total_received: '0',
+        outstanding_amount: '0',
+        stage_name: 'Milestone Installment',
+        due_date: formattedDate,
+        bank_name: 'Lending Bank',
+        company_name: 'Kings Builders & Developers',
+        date: formattedDate,
+        letter_no: letterNo,
+      };
+
+      const resolvedSubject = r.templateSubject
+        ? resolveLetterMergeFields(r.templateSubject, mergeValues)
+        : `${tName} - Unit ${uNo}`;
+      const resolvedContent = r.bodyHtml
+        ? resolveLetterMergeFields(r.bodyHtml, mergeValues)
+        : '';
+
       return {
         id: r.id,
-        letterNo: `LTR-${String(r.id).padStart(5, '0')}`,
+        letterNo,
         bookingId: r.bookingId,
         bookingNo: r.bookingNo,
         unitNo: uNo,
+        siteName: r.siteName || null,
         customerName: custName,
+        templateId: r.templateId,
         templateType: r.templateType || 'allotment',
         templateName: tName,
-        issueDate: r.issuedAt ? new Date(r.issuedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        issueDate: issueDateIso,
         sentVia: r.sentVia || 'email',
-        subject: `${tName} - Unit ${uNo}`,
-        content: r.bodyHtml || '',
+        subject: resolvedSubject,
+        content: resolvedContent,
       };
     });
   }

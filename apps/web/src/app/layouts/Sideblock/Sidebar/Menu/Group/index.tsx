@@ -17,8 +17,15 @@ import { getMenuTitle } from "@/utils/getMenuTitle";
 
 // ----------------------------------------------------------------------
 
-export function Group({ data }: { data: NavigationTree }) {
-  const { pathname } = useLocation();
+export function Group({
+  data,
+  isActiveGroup: isActiveGroupProp,
+}: {
+  data: NavigationTree;
+  isActiveGroup?: boolean;
+}) {
+  const { pathname, state } = useLocation();
+  const navGroupId = (state as { navGroupId?: string } | null)?.navGroupId;
   const { cardSkin } = useThemeContext();
 
   invariant(
@@ -27,6 +34,8 @@ export function Group({ data }: { data: NavigationTree }) {
   );
 
   const isGroupActive = useMemo(() => {
+    if (isActiveGroupProp !== undefined) return isActiveGroupProp;
+    if (navGroupId && navGroupId !== data.id) return false;
     if (data.path && isRouteActive(data.path, pathname)) return true;
     return (
       data.childs?.some((item) => {
@@ -36,7 +45,7 @@ export function Group({ data }: { data: NavigationTree }) {
         );
       }) ?? false
     );
-  }, [data, pathname]);
+  }, [data, pathname, navGroupId, isActiveGroupProp]);
 
   const [isOpened, { toggle, open }] = useDisclosure(isGroupActive);
 
@@ -84,7 +93,12 @@ export function Group({ data }: { data: NavigationTree }) {
               item.childs && item.childs.length > 0 ? (
                 <CollapsibleItem key={item.id || item.path} data={item} />
               ) : (
-                <MenuItem key={item.id || item.path} data={item} />
+                <MenuItem
+                  key={item.id || item.path}
+                  data={item}
+                  groupId={data.id}
+                  isGroupActive={isGroupActive}
+                />
               ),
             )}
           </div>

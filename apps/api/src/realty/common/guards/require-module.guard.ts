@@ -56,7 +56,8 @@ export class RequireModuleGuard implements CanActivate {
       )
       .limit(1);
 
-    if (!row || !row.enabled) {
+    // Only block if the module was explicitly disabled for this tenant
+    if (row && !row.enabled) {
       throw new ForbiddenException(
         `Module '${moduleCode}' is not enabled for this tenant.`,
       );

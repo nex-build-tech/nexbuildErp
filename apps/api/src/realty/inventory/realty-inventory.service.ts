@@ -576,6 +576,18 @@ export class RealtyInventoryService {
     };
   }
 
+  private parseJsonField<T = any>(val: any): T | null {
+    if (val === null || val === undefined) return null;
+    if (typeof val === 'string') {
+      try {
+        return JSON.parse(val) as T;
+      } catch {
+        return null;
+      }
+    }
+    return val as T;
+  }
+
   async listCostSheets(
     tenantId: number,
     query?: {
@@ -644,7 +656,11 @@ export class RealtyInventoryService {
       .where(and(...conditions))
       .orderBy(desc(schema.reCostSheets.createdAt));
 
-    return items;
+    return items.map((item) => ({
+      ...item,
+      lines: this.parseJsonField(item.lines),
+      totals: this.parseJsonField(item.totals),
+    }));
   }
 
   async getCostSheetById(tenantId: number, costSheetId: number) {
@@ -704,9 +720,55 @@ export class RealtyInventoryService {
       where: eq(schema.sites.id, siteId),
     });
 
+    const company = site?.companyId
+      ? await this.db.db.query.companies.findFirst({
+          where: eq(schema.companies.id, site.companyId),
+        })
+      : null;
+
+    let parsedLines = this.parseJsonField(sheet.lines);
+    let parsedTotals = this.parseJsonField(sheet.totals);
+
+    // Fallback: if lines was missing, unparsed, or empty, dynamically compute from unit & project settings
+    if (
+      unit &&
+      (!parsedLines ||
+        typeof parsedLines !== 'object' ||
+        parsedLines.carpetArea === undefined ||
+        parsedLines.netAgreementValue === undefined)
+    ) {
+      try {
+        const recalc = await this.previewCostSheetCalculation(tenantId, {
+          siteId,
+          unitId: unit.id,
+          schemeId: sheet.schemeId ?? undefined,
+          discountPct: sheet.discountPct ? parseFloat(sheet.discountPct) : 0,
+        });
+        parsedLines = recalc.calculation;
+        if (!parsedTotals || typeof parsedTotals !== 'object') {
+          parsedTotals = {
+            basicCost: recalc.calculation.basicCost,
+            floorRiseAmt: recalc.calculation.floorRiseAmt,
+            plcAmt: recalc.calculation.plcAmt,
+            grossAgreementValue: recalc.calculation.grossAgreementValue,
+            discountAmt: recalc.calculation.discountAmt,
+            netAgreementValue: recalc.calculation.netAgreementValue,
+            statutoryTaxesTotal: recalc.calculation.statutoryTaxesTotal,
+            parkingCharges: recalc.calculation.parkingCharges,
+            otherChargesGrandTotal: recalc.calculation.otherChargesGrandTotal,
+            grandTotalInclGst: recalc.calculation.grandTotalInclGst,
+          };
+        }
+      } catch {
+        // Keep parsed values if recalculation fails
+      }
+    }
+
     return {
       costSheet: {
         ...sheet,
+        lines: parsedLines,
+        totals: parsedTotals,
         unit: unit ? { ...unit, floor, unitType } : null,
         lead,
         scheme,
@@ -714,6 +776,7 @@ export class RealtyInventoryService {
       projectSettings: settings,
       tenant,
       site,
+      company,
     };
   }
 

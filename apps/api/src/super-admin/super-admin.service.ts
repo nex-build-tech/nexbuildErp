@@ -212,6 +212,16 @@ export class SuperAdminService {
       throw new BadRequestException('Failed to create tenant.');
     }
 
+    // 1b. Enable REALTY_SALES module by default for the new tenant
+    await this.databaseService.db
+      .insert(tenantModules)
+      .values({
+        tenantId: created.id,
+        moduleCode: 'REALTY_SALES',
+        enabled: true,
+      })
+      .onDuplicateKeyUpdate({ set: { enabled: true } });
+
     // 2. Provision default roles for this new tenant
     const defaultRoles = [
       { code: 'boss', name: 'Owner / Boss', description: 'Complete executive control' },

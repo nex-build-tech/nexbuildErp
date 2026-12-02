@@ -44,6 +44,7 @@ export interface CreateLeadDto {
   budgetMax?: number | undefined;
   configPref?: string | undefined; // '1BHK', '2BHK', '3BHK'
   purpose?: string | undefined; // 'end_use', 'investment'
+  temperature?: 'hot' | 'warm' | 'cold' | undefined;
   sourceId?: number | undefined;
   campaignId?: number | undefined;
   cpId?: number | undefined;
@@ -316,7 +317,15 @@ export class CrmService {
       };
     }
 
-    const { score, temperature } = this.calculateLeadScore(dto);
+    const calculated = this.calculateLeadScore(dto);
+    const temperature = dto.temperature || calculated.temperature;
+    const score = dto.temperature
+      ? dto.temperature === 'hot'
+        ? Math.max(calculated.score, 75)
+        : dto.temperature === 'warm'
+          ? Math.min(Math.max(calculated.score, 40), 59)
+          : Math.min(calculated.score, 30)
+      : calculated.score;
     const { presalesOwnerId } = await this.assignLeadToOwner(tenantId, dto.budgetMax);
 
     const [insertResult] = await this.db.db.insert(schema.reLeads).values({

@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
@@ -7,9 +8,6 @@ import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
   generateLetterPrintHtml,
-  getActiveCompanyLogo,
-  getActiveCompanyName,
-  KINGS_EMBLEM_SVG,
 } from "../_shared/realtyPrintUtils";
 import {
   EnvelopeIcon,
@@ -19,6 +17,8 @@ import {
   EyeIcon,
   XMarkIcon,
   CheckCircleIcon,
+  MagnifyingGlassIcon,
+  Cog6ToothIcon,
 } from "@heroicons/react/24/outline";
 
 interface BookingOption {
@@ -29,11 +29,24 @@ interface BookingOption {
   agreementValue: number;
 }
 
+interface DynamicTemplateOption {
+  id: number;
+  siteId?: number | null;
+  type: string;
+  name: string;
+  subject?: string | null;
+  bodyHtml?: string | null;
+  isDefault?: boolean;
+}
+
 interface LetterItem {
   id: number;
   letterNo: string;
   bookingId: number;
+  templateId?: number;
   templateType: string;
+  templateName?: string;
+  siteName?: string | null;
   issueDate: string;
   sentVia?: string | null;
   subject?: string | null;
@@ -43,17 +56,43 @@ interface LetterItem {
   customerName?: string;
 }
 
+const TEMPLATE_BADGE_MAP: Record<
+  string,
+  { label: string; color: "success" | "primary" | "warning" | "error" | "info" | "neutral" }
+> = {
+  allotment: { label: "Allotment Letter", color: "success" },
+  demand: { label: "Demand Notice", color: "primary" },
+  welcome: { label: "Welcome Kit", color: "info" },
+  agreement_intimation: { label: "Agreement Intimation", color: "primary" },
+  possession: { label: "Possession Offer", color: "success" },
+  noc: { label: "Bank NOC", color: "info" },
+  reminder: { label: "Payment Reminder", color: "warning" },
+  interest: { label: "Interest Notice", color: "warning" },
+  cancellation: { label: "Cancellation Warning", color: "error" },
+  other: { label: "General Notice", color: "neutral" },
+};
+
 export default function RealtyCustomerLettersPage() {
   const siteFilter = useCompanySite();
   const [letters, setLetters] = useState<LetterItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [bookingOptions, setBookingOptions] = useState<BookingOption[]>([]);
+  const [templates, setTemplates] = useState<DynamicTemplateOption[]>([]);
+
+  // Search & Filters (All-fields searchable)
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [channelFilter, setChannelFilter] = useState("all");
 
   // Issue Letter Modal
   const [showIssueModal, setShowIssueModal] = useState(false);
+  const [bookingSearch, setBookingSearch] = useState("");
   const [selectedBookingId, setSelectedBookingId] = useState<number | "">("");
-  const [templateType, setTemplateType] = useState("allotment");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<number | "">("");
   const [channel, setChannel] = useState("whatsapp_email");
+  const [customSubject, setCustomSubject] = useState("");
+  const [customBody, setCustomBody] = useState("");
+  const [customizeContent, setCustomizeContent] = useState(false);
   const [issuing, setIssuing] = useState(false);
 
   // View Letter Modal
@@ -65,7 +104,7 @@ export default function RealtyCustomerLettersPage() {
   const fetchLetters = async () => {
     try {
       setLoading(true);
-      const params: any = {};
+      const params: Record<string, any> = {};
       if (siteFilter.selectedSiteId) {
         params.siteId = siteFilter.selectedSiteId;
       } else if (siteFilter.selectedCompanyId !== "all") {
@@ -84,7 +123,7 @@ export default function RealtyCustomerLettersPage() {
 
   const fetchBookings = async () => {
     try {
-      const params: any = {};
+      const params: Record<string, any> = {};
       if (siteFilter.selectedSiteId) {
         params.siteId = siteFilter.selectedSiteId;
       } else if (siteFilter.selectedCompanyId !== "all") {
@@ -108,10 +147,79 @@ export default function RealtyCustomerLettersPage() {
     }
   };
 
+  const fetchTemplates = async () => {
+    try {
+      const res = await axios.get("/realty/post-sales/letters/templates");
+      const raw = res.data?.data !== undefined ? res.data.data : res.data;
+      const list: DynamicTemplateOption[] = Array.isArray(raw) ? raw : [];
+      setTemplates(list);
+      if (list.length > 0 && !selectedTemplateId) {
+        setSelectedTemplateId(list[0].id);
+      }
+    } catch (err) {
+      console.error("Failed to load letter templates:", err);
+    }
+  };
+
   useEffect(() => {
     fetchLetters();
     fetchBookings();
+    fetchTemplates();
   }, [siteFilter.selectedSiteId, siteFilter.selectedCompanyId]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const availableTemplates = useMemo(() => {
+    return templates.filter(
+      (t) =>
+        !t.siteId ||
+        !siteFilter.selectedSiteId ||
+        Number(t.siteId) === Number(siteFilter.selectedSiteId),
+    );
+  }, [templates, siteFilter.selectedSiteId]);
+
+  const selectedTemplate = useMemo(
+    () => availableTemplates.find((t) => t.id === Number(selectedTemplateId)) || null,
+    [availableTemplates, selectedTemplateId],
+  );
+
+  const filteredBookings = useMemo(() => {
+    if (!bookingSearch.trim()) return bookingOptions;
+    const q = bookingSearch.toLowerCase();
+    return bookingOptions.filter(
+      (b) =>
+        b.bookingNo?.toLowerCase().includes(q) ||
+        b.unitNo?.toLowerCase().includes(q) ||
+        b.customerName?.toLowerCase().includes(q),
+    );
+  }, [bookingOptions, bookingSearch]);
+
+  const handleOpenIssueModal = () => {
+    setBookingSearch("");
+    setCustomizeContent(false);
+    setCustomSubject("");
+    setCustomBody("");
+    if (availableTemplates.length > 0) {
+      const first = availableTemplates[0];
+      setSelectedTemplateId(first.id);
+      setCustomSubject(first.subject || "");
+      setCustomBody(first.bodyHtml || "");
+    }
+    setShowIssueModal(true);
+  };
+
+  const handleTemplateChange = (tplId: number) => {
+    setSelectedTemplateId(tplId);
+    const tpl = availableTemplates.find((t) => t.id === tplId);
+    if (tpl) {
+      setCustomSubject(tpl.subject || "");
+      setCustomBody(tpl.bodyHtml || "");
+    }
+  };
 
   const handleIssueLetter = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,16 +227,26 @@ export default function RealtyCustomerLettersPage() {
       setToast({ type: "error", text: "Please select a booking." });
       return;
     }
+    if (!selectedTemplate) {
+      setToast({ type: "error", text: "Please select a letter template." });
+      return;
+    }
 
     try {
       setIssuing(true);
       await axios.post("/realty/post-sales/letters/issue", {
         bookingId: Number(selectedBookingId),
-        templateType,
+        templateId: selectedTemplate.id,
+        templateType: selectedTemplate.type,
         channel,
+        ...(customizeContent && customSubject.trim() ? { customSubject: customSubject.trim() } : {}),
+        ...(customizeContent && customBody.trim() ? { customBody } : {}),
       });
 
-      setToast({ type: "success", text: `Letter of type "${templateType}" issued and queued for dispatch!` });
+      setToast({
+        type: "success",
+        text: `"${selectedTemplate.name}" issued and queued for dispatch!`,
+      });
       setShowIssueModal(false);
       setSelectedBookingId("");
       fetchLetters();
@@ -142,29 +260,60 @@ export default function RealtyCustomerLettersPage() {
     }
   };
 
-  const getTemplateBadge = (type: string) => {
-    switch (type) {
-      case "allotment":
-        return <Badge variant="soft" color="success">Allotment Letter</Badge>;
-      case "demand":
-        return <Badge variant="soft" color="primary">Demand Notice</Badge>;
-      case "reminder1":
-        return <Badge variant="soft" color="warning">Reminder 1 (Gentle)</Badge>;
-      case "reminder2":
-        return <Badge variant="soft" color="warning">Reminder 2 (Urgent)</Badge>;
-      case "reminder3":
-        return <Badge variant="soft" color="error">Final Cancellation Notice</Badge>;
-      case "possession":
-        return <Badge variant="soft" color="success">Possession Intimation</Badge>;
-      case "bank_noc":
-        return <Badge variant="outlined" color="primary">Bank NOC / Tripartite</Badge>;
-      default:
-        return <Badge variant="soft" color="neutral">{type}</Badge>;
+  const getTemplateBadge = (type: string, templateName?: string) => {
+    const meta = TEMPLATE_BADGE_MAP[type];
+    if (meta) {
+      return (
+        <Badge variant="soft" color={meta.color}>
+          {templateName || meta.label}
+        </Badge>
+      );
     }
+    return (
+      <Badge variant="soft" color="neutral">
+        {templateName || type}
+      </Badge>
+    );
   };
 
-  const letterList = Array.isArray(letters) ? letters : [];
-  const lettersPagination = usePagination(letterList, 20);
+  // Search across ALL fields
+  const filteredLetters = useMemo(() => {
+    const list = Array.isArray(letters) ? letters : [];
+    return list.filter((ltr) => {
+      if (typeFilter !== "all" && ltr.templateType !== typeFilter) return false;
+      if (channelFilter !== "all" && (ltr.sentVia || "email") !== channelFilter) return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const formattedDate = ltr.issueDate
+          ? new Date(ltr.issueDate).toLocaleDateString("en-IN")
+          : "";
+        const searchableText = [
+          ltr.letterNo,
+          `LTR-${ltr.id}`,
+          ltr.bookingNo,
+          ltr.unitNo,
+          ltr.customerName,
+          ltr.templateType,
+          ltr.templateName,
+          ltr.siteName,
+          ltr.subject,
+          ltr.content,
+          ltr.sentVia,
+          ltr.issueDate,
+          formattedDate,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+
+        if (!searchableText.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [letters, searchQuery, typeFilter, channelFilter]);
+
+  const lettersPagination = usePagination(filteredLetters, 20);
 
   return (
     <Page title="Customer Communication & Letters">
@@ -185,8 +334,13 @@ export default function RealtyCustomerLettersPage() {
               selectedSiteId={siteFilter.selectedSiteId}
               onCompanyChange={siteFilter.setSelectedCompanyId}
               onSiteChange={siteFilter.setSelectedSiteId}
-              loading={siteFilter.loading}
             />
+            <Link to="/realty/setup/letters">
+              <Button variant="outlined" className="text-xs py-2 px-3 flex items-center gap-1.5">
+                <Cog6ToothIcon className="size-4" />
+                Templates
+              </Button>
+            </Link>
             <Button
               variant="outlined"
               onClick={fetchLetters}
@@ -198,7 +352,7 @@ export default function RealtyCustomerLettersPage() {
             </Button>
             <Button
               color="primary"
-              onClick={() => setShowIssueModal(true)}
+              onClick={handleOpenIssueModal}
               className="text-xs py-2 px-3 flex items-center gap-1.5"
             >
               <PlusIcon className="size-4" />
@@ -225,13 +379,72 @@ export default function RealtyCustomerLettersPage() {
           </div>
         )}
 
+        {/* All-Fields Search & Filter Bar */}
+        <Card className="p-4 border">
+          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+            <div className="relative flex-1 max-w-lg">
+              <MagnifyingGlassIcon className="size-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search across all fields: Letter #, Booking, Unit, Customer, Subject, Date, Channel..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+              >
+                <option value="all">All Categories</option>
+                {Object.entries(TEMPLATE_BADGE_MAP).map(([key, meta]) => (
+                  <option key={key} value={key}>
+                    {meta.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value)}
+                className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
+              >
+                <option value="all">All Channels</option>
+                <option value="whatsapp_email">WhatsApp &amp; Email</option>
+                <option value="email">Email Only</option>
+                <option value="whatsapp">WhatsApp Only</option>
+                <option value="print">Physical Print</option>
+              </select>
+
+              {(searchQuery || typeFilter !== "all" || channelFilter !== "all") && (
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setTypeFilter("all");
+                    setChannelFilter("all");
+                  }}
+                  className="text-xs py-2 px-3"
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+
         {/* Letters Issued Table */}
         <Card className="overflow-hidden">
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <h3 className="text-base font-semibold text-slate-900 dark:text-white">
               Issued Customer Letters &amp; Notices
             </h3>
-            <span className="text-xs text-slate-500">{letterList.length} documents generated</span>
+            <span className="text-xs text-slate-500">
+              {filteredLetters.length} of {letters.length} document(s)
+            </span>
           </div>
 
           <div className="overflow-x-auto">
@@ -239,29 +452,38 @@ export default function RealtyCustomerLettersPage() {
               <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase font-semibold text-slate-700 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3">Letter #</th>
-                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Template / Type</th>
                   <th className="px-4 py-3">Booking / Unit</th>
                   <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Subject</th>
                   <th className="px-4 py-3">Issue Date</th>
                   <th className="px-4 py-3">Dispatched Via</th>
                   <th className="px-4 py-3 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {letterList.length === 0 ? (
+                {loading ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                      No customer letters have been issued yet. Click "Issue New Letter" to generate allotment, reminder, or NOC letters.
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                      Loading issued letters...
+                    </td>
+                  </tr>
+                ) : filteredLetters.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                      {letters.length === 0
+                        ? 'No customer letters have been issued yet. Click "Issue New Letter" to generate allotment, reminder, or NOC letters.'
+                        : "No issued letters match your search or filter criteria."}
                     </td>
                   </tr>
                 ) : (
                   lettersPagination.pagedItems.map((ltr) => (
                     <tr key={ltr.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                         {ltr.letterNo || `LTR-${ltr.id}`}
                       </td>
                       <td className="px-4 py-3">
-                        {getTemplateBadge(ltr.templateType)}
+                        {getTemplateBadge(ltr.templateType, ltr.templateName)}
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-slate-900 dark:text-white">
@@ -272,7 +494,12 @@ export default function RealtyCustomerLettersPage() {
                       <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
                         {ltr.customerName || "Customer"}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 max-w-xs">
+                        <div className="truncate text-xs text-slate-600 dark:text-slate-300">
+                          {ltr.subject || "-"}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
                         {new Date(ltr.issueDate).toLocaleDateString("en-IN")}
                       </td>
                       <td className="px-4 py-3">
@@ -292,7 +519,13 @@ export default function RealtyCustomerLettersPage() {
                           <button
                             title="Print Document"
                             onClick={() => {
-                              printHtmlDocument(`Letter-${ltr.letterNo || ltr.id}`, generateLetterPrintHtml({ letter: ltr }));
+                              printHtmlDocument(
+                                `Letter-${ltr.letterNo || ltr.id}`,
+                                generateLetterPrintHtml({
+                                  letter: ltr,
+                                  siteName: ltr.siteName || undefined,
+                                }),
+                              );
                             }}
                             className="p-1.5 text-blue-600 hover:text-blue-800 dark:hover:text-blue-400 rounded hover:bg-blue-50 dark:hover:bg-blue-950"
                           >
@@ -309,15 +542,18 @@ export default function RealtyCustomerLettersPage() {
           <TablePagination pagination={lettersPagination} />
         </Card>
 
-        {/* MODAL 1: Issue Letter */}
+        {/* MODAL 1: Issue Letter (Dynamic Templates + Searchable Bookings) */}
         {showIssueModal && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl max-w-xl w-full p-6 border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto">
+            <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl max-w-2xl w-full p-6 border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                 <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                   Issue Customer Letter / Statutory Notice
                 </h3>
-                <button onClick={() => setShowIssueModal(false)} className="text-slate-400 hover:text-slate-600">
+                <button
+                  onClick={() => setShowIssueModal(false)}
+                  className="text-slate-400 hover:text-slate-600"
+                >
                   <XMarkIcon className="size-5" />
                 </button>
               </div>
@@ -327,14 +563,26 @@ export default function RealtyCustomerLettersPage() {
                   <label className="text-xs font-semibold text-slate-500 uppercase">
                     Select Booking Account *
                   </label>
+                  <div className="relative mt-1 mb-1.5">
+                    <MagnifyingGlassIcon className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Filter bookings by booking #, unit #, or customer name..."
+                      value={bookingSearch}
+                      onChange={(e) => setBookingSearch(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-white"
+                    />
+                  </div>
                   <select
                     required
                     value={selectedBookingId}
                     onChange={(e) => setSelectedBookingId(Number(e.target.value))}
-                    className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   >
-                    <option value="">-- Choose active customer booking --</option>
-                    {bookingOptions.map((b) => (
+                    <option value="">
+                      -- Choose active customer booking ({filteredBookings.length}) --
+                    </option>
+                    {filteredBookings.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.bookingNo} - Unit {b.unitNo} ({b.customerName})
                       </option>
@@ -343,24 +591,46 @@ export default function RealtyCustomerLettersPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase">Letter Template *</label>
-                  <select
-                    value={templateType}
-                    onChange={(e) => setTemplateType(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    <option value="allotment">Allotment Letter (RERA Form 1)</option>
-                    <option value="demand">Demand Notice</option>
-                    <option value="reminder1">Payment Reminder 1 (Gentle)</option>
-                    <option value="reminder2">Payment Reminder 2 (Urgent / Interest Notice)</option>
-                    <option value="reminder3">Payment Reminder 3 (Final 15-Day Cancellation Warning)</option>
-                    <option value="possession">Possession Intimation &amp; Handover Offer</option>
-                    <option value="bank_noc">Bank Tripartite Agreement / Home Loan NOC</option>
-                  </select>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-500 uppercase">
+                      Letter Template *
+                    </label>
+                    <Link
+                      to="/realty/setup/letters"
+                      className="text-[11px] font-semibold text-primary-600 hover:underline"
+                    >
+                      Manage / Customize Templates →
+                    </Link>
+                  </div>
+                  {availableTemplates.length === 0 ? (
+                    <div className="mt-1 p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                      No active templates found.{" "}
+                      <Link to="/realty/setup/letters" className="font-bold underline">
+                        Generate standard templates in Setup → Letter Templates
+                      </Link>
+                      .
+                    </div>
+                  ) : (
+                    <select
+                      required
+                      value={selectedTemplateId}
+                      onChange={(e) => handleTemplateChange(Number(e.target.value))}
+                      className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    >
+                      {availableTemplates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({TEMPLATE_BADGE_MAP[t.type]?.label || t.type})
+                          {t.isDefault ? " ★" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase">Dispatch Channel</label>
+                  <label className="text-xs font-semibold text-slate-500 uppercase">
+                    Dispatch Channel
+                  </label>
                   <select
                     value={channel}
                     onChange={(e) => setChannel(e.target.value)}
@@ -373,18 +643,57 @@ export default function RealtyCustomerLettersPage() {
                   </select>
                 </div>
 
-                <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900/40 text-xs text-blue-900 dark:text-blue-200 space-y-1">
-                  <p className="font-semibold">Merge Field Tags Auto-Resolved:</p>
-                  <p className="text-[11px] text-blue-800 dark:text-blue-300">
-                    {"{customer_name}"}, {"{unit_no}"}, {"{wing_name}"}, {"{agreement_value}"}, {"{amount_due}"}, {"{due_date}"}, {"{rera_reg_no}"}
-                  </p>
-                </div>
+                {selectedTemplate && (
+                  <div className="space-y-2 pt-1">
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={customizeContent}
+                        onChange={(e) => setCustomizeContent(e.target.checked)}
+                        className="rounded border-slate-300 text-primary-600"
+                      />
+                      Customize subject or body for this letter only
+                    </label>
+
+                    {customizeContent ? (
+                      <div className="space-y-2 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40">
+                        <input
+                          type="text"
+                          value={customSubject}
+                          onChange={(e) => setCustomSubject(e.target.value)}
+                          placeholder="Custom Subject"
+                          className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                        <textarea
+                          rows={5}
+                          value={customBody}
+                          onChange={(e) => setCustomBody(e.target.value)}
+                          className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    ) : (
+                      <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900/40 text-xs text-blue-900 dark:text-blue-200 space-y-1">
+                        <p className="font-semibold">
+                          Subject: {selectedTemplate.subject || "Auto-generated"}
+                        </p>
+                        <p className="text-[11px] text-blue-800 dark:text-blue-300">
+                          Merge fields ({"{{customer_name}}"}, {"{{unit_no}}"}, {"{{agreement_value}}"},{" "}
+                          {"{{outstanding_amount}}"}, {"{{date}}"}, etc.) will be auto-resolved from the selected booking.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
                   <Button variant="outlined" type="button" onClick={() => setShowIssueModal(false)}>
                     Cancel
                   </Button>
-                  <Button color="primary" type="submit" disabled={issuing}>
+                  <Button
+                    color="primary"
+                    type="submit"
+                    disabled={issuing || availableTemplates.length === 0}
+                  >
                     {issuing ? "Generating..." : "Generate & Dispatch Letter"}
                   </Button>
                 </div>
@@ -393,40 +702,25 @@ export default function RealtyCustomerLettersPage() {
           </div>
         )}
 
-        {/* MODAL 2: View / Print Letter */}
+        {/* MODAL 2: View / Print Letter (1:1 WYSIWYG with Print A4) */}
         {viewingLetter && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-start border-b pb-4 mb-4">
-                <div className="flex items-center gap-3">
-                  {getActiveCompanyLogo() ? (
-                    <img
-                      src={getActiveCompanyLogo()!}
-                      alt={getActiveCompanyName()}
-                      className="max-h-11 max-w-[150px] object-contain shrink-0"
-                    />
-                  ) : (
-                    <div
-                      className="shrink-0"
-                      dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
-                    />
-                  )}
-                  <div>
-                    <h2 className="text-lg font-extrabold tracking-tight text-slate-900 uppercase">
-                      {getActiveCompanyName()}
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Kings Heights Tower A &amp; B, Pune - 411038 | MahaRERA: P52100012345
-                    </p>
-                  </div>
+            <div className="bg-slate-100 dark:bg-dark-900 rounded-xl shadow-2xl max-w-3xl w-full text-slate-900 max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-dark-700">
+              <div className="flex justify-between items-center px-6 py-3.5 bg-white dark:bg-dark-800 border-b border-slate-200 dark:border-dark-700 gap-3">
+                <div className="text-sm font-bold text-slate-800 dark:text-dark-100 truncate">
+                  {viewingLetter.letterNo || `LTR-${viewingLetter.id}`} —{" "}
+                  {viewingLetter.customerName || "Customer"}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <Button
                     variant="outlined"
                     onClick={() =>
                       printHtmlDocument(
                         `Letter-${viewingLetter.letterNo || viewingLetter.id}`,
-                        generateLetterPrintHtml({ letter: viewingLetter })
+                        generateLetterPrintHtml({
+                          letter: viewingLetter,
+                          siteName: viewingLetter.siteName || undefined,
+                        }),
                       )
                     }
                     className="text-xs py-1.5 px-3 flex items-center gap-1 bg-primary-50 text-primary-700 border-primary-300"
@@ -434,53 +728,25 @@ export default function RealtyCustomerLettersPage() {
                     <PrinterIcon className="size-4" />
                     Print (Clean A4)
                   </Button>
-                  <button onClick={() => setViewingLetter(null)} className="text-slate-400 hover:text-slate-600">
+                  <button
+                    onClick={() => setViewingLetter(null)}
+                    className="text-slate-400 hover:text-slate-600 dark:hover:text-dark-200"
+                  >
                     <XMarkIcon className="size-5" />
                   </button>
                 </div>
               </div>
 
-              <div className="text-right text-xs mb-4 text-slate-500">
-                <p><b>Date:</b> {new Date(viewingLetter.issueDate).toLocaleDateString("en-IN")}</p>
-                <p><b>Ref:</b> {viewingLetter.letterNo || `LTR-${viewingLetter.id}`}</p>
-              </div>
-
-              <div className="text-xs mb-6">
-                <p className="font-semibold">To,</p>
-                <p className="font-bold text-sm text-slate-900">{viewingLetter.customerName || "Allottee"}</p>
-                <p>Unit No: {viewingLetter.unitNo || "-"}</p>
-                <p>Booking ID: {viewingLetter.bookingNo || "-"}</p>
-              </div>
-
-              <div className="text-sm font-bold text-slate-900 underline mb-4">
-                {viewingLetter.subject || `SUBJECT: ${viewingLetter.templateType.toUpperCase()} - UNIT ${viewingLetter.unitNo}`}
-              </div>
-
-              <div className="text-xs text-slate-700 leading-relaxed space-y-3 mb-8">
-                <p>Dear Sir / Madam,</p>
-                <p>
-                  {viewingLetter.content || (
-                    <>
-                      This is in reference to your allotment of Unit No. <b>{viewingLetter.unitNo}</b> at Kings Heights Tower A &amp; B, Pune.
-                      We hereby confirm that all records and statutory milestones are documented with developer compliance.
-                      Please feel free to contact your dedicated CRM executive for any clarifications.
-                    </>
-                  )}
-                </p>
-                <p>
-                  Thanking you and assuring you of our highest commitments at all times.
-                </p>
-              </div>
-
-              <div className="flex justify-between items-end pt-6 border-t text-xs text-slate-600">
-                <div>
-                  <p className="font-semibold">Kings Builders &amp; Developers</p>
-                  <p className="text-[11px] text-slate-500">Customer Relationship Management</p>
-                </div>
-                <div className="text-center">
-                  <div className="w-36 border-b border-slate-400 mb-1" />
-                  <p>Authorized Signatory</p>
-                </div>
+              <div className="p-6 overflow-y-auto flex-1">
+                <div
+                  className="bg-white text-slate-900 rounded-lg shadow-sm border border-slate-200 p-8 mx-auto"
+                  dangerouslySetInnerHTML={{
+                    __html: generateLetterPrintHtml({
+                      letter: viewingLetter,
+                      siteName: viewingLetter.siteName || undefined,
+                    }),
+                  }}
+                />
               </div>
             </div>
           </div>

@@ -1744,6 +1744,10 @@ export class SetupService implements OnModuleInit {
     return LETTER_MERGE_FIELDS;
   }
 
+  getLetterTemplatePresets() {
+    return DEFAULT_LETTER_TEMPLATES;
+  }
+
   async getLetterTemplates(
     tenantId: number,
     filters?: {
@@ -1934,21 +1938,42 @@ export class SetupService implements OnModuleInit {
     );
   }
 
-  async seedDefaultLetterTemplates(tenantId: number, userId?: number) {
+  async seedDefaultLetterTemplates(
+    tenantId: number,
+    userId?: number,
+    options?: { types?: string[]; siteId?: number | null },
+  ) {
+    const targetSiteId = options?.siteId ? Number(options.siteId) : null;
+    const scopeCondition = targetSiteId
+      ? eq(reLetterTemplates.siteId, targetSiteId)
+      : isNull(reLetterTemplates.siteId);
+
     const existing = await this.dbService.db
       .select({ type: reLetterTemplates.type })
       .from(reLetterTemplates)
-      .where(and(eq(reLetterTemplates.tenantId, tenantId), isNull(reLetterTemplates.deletedAt)));
+      .where(
+        and(
+          eq(reLetterTemplates.tenantId, tenantId),
+          scopeCondition,
+          isNull(reLetterTemplates.deletedAt),
+        ),
+      );
 
     const existingTypes = new Set(existing.map((e) => e.type));
-    const toInsert = DEFAULT_LETTER_TEMPLATES.filter((t) => !existingTypes.has(t.type));
+    const requestedTypes =
+      options?.types && options.types.length > 0 ? new Set(options.types) : null;
+
+    const toInsert = DEFAULT_LETTER_TEMPLATES.filter((t) => {
+      if (requestedTypes && !requestedTypes.has(t.type)) return false;
+      return !existingTypes.has(t.type);
+    });
 
     let seededCount = 0;
     for (const tpl of toInsert) {
       await this.dbService.db.insert(reLetterTemplates).values({
         uuid: uuidv4(),
         tenantId,
-        siteId: null,
+        siteId: targetSiteId,
         type: tpl.type,
         name: tpl.name,
         subject: tpl.subject,
@@ -1960,13 +1985,17 @@ export class SetupService implements OnModuleInit {
       seededCount++;
     }
 
+    const totalConsidered = requestedTypes
+      ? DEFAULT_LETTER_TEMPLATES.filter((t) => requestedTypes.has(t.type)).length
+      : DEFAULT_LETTER_TEMPLATES.length;
+
     return {
       seeded: seededCount,
-      skipped: DEFAULT_LETTER_TEMPLATES.length - seededCount,
+      skipped: Math.max(0, totalConsidered - seededCount),
       message:
         seededCount > 0
-          ? `Seeded ${seededCount} standard RERA letter template(s).`
-          : 'All standard letter template categories already exist.',
+          ? `Generated ${seededCount} standard RERA letter template(s). You can now edit or customize any of them.`
+          : 'All selected standard template categories already exist for this scope.',
     };
   }
 

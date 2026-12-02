@@ -459,7 +459,11 @@ export default function LeadDetailPage() {
                   variant="outlined"
                   color="neutral"
                   className="w-full justify-start text-xs"
-                  onClick={() => navigate(`/realty/bookings?action=new&leadId=${lead.id}`)}
+                  onClick={() =>
+                    navigate(
+                      `/realty/bookings/new?leadId=${lead.id}${lead.siteId ? `&siteId=${lead.siteId}` : ""}`,
+                    )
+                  }
                 >
                   <DocumentTextIcon className="w-4 h-4 mr-2 text-primary-500" />
                   Convert to Booking
