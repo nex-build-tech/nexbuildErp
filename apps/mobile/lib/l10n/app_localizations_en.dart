@@ -218,7 +218,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get primaryLocation => 'Primary';
 
   @override
-  String get boundDevice => 'Bound to this device (Samsung Galaxy M34)';
+  String get boundDevice => 'Bound to this verified device';
 
   @override
   String get offlineMode => 'Offline Mode';
@@ -259,4 +259,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get understood => 'Understood';
+
+  @override
+  String get leavesTitle => 'Leaves, Holidays & Requests';
+
+  @override
+  String get applyLeave => 'Apply Leave';
+
+  @override
+  String get gpsAccuracyWeak => 'Weak GPS signal accuracy';
+
+  @override
+  String get cameraLiveReady => 'Live Camera · GPS Watermark';
 }

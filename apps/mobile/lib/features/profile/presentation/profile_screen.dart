@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -51,6 +52,39 @@ class ProfileScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xs),
               EmploymentInfoCard(employee: profile.employee),
+              const SizedBox(height: AppSpacing.lg),
+              const SectionHeader(
+                title: 'Leaves & Requests',
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Card(
+                elevation: 0,
+                margin: EdgeInsets.zero,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppSpacing.borderRadiusCard,
+                  side: BorderSide(color: AppColors.cardBorder),
+                ),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.calendar_month_rounded,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    'Leaves, Holidays & Approvals',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'View quotas, apply leave & check regularizations',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/leaves'),
+                ),
+              ),
               const SizedBox(height: AppSpacing.lg),
               SectionHeader(
                 title: l10n?.appSettings ?? 'App Settings',

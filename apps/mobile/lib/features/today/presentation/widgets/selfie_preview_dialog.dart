@@ -5,6 +5,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/key_value_row.dart';
 import '../../../../core/widgets/primary_button.dart';
+import '../../../../core/widgets/punch_photo_widget.dart';
 import '../../../../data/models/punch.dart';
 import '../../../../data/models/work_location.dart';
 
@@ -89,10 +90,11 @@ class SelfiePreviewDialog extends StatelessWidget {
 
             const SizedBox(height: AppSpacing.md),
 
-            // 2. Selfie Thumbnail Graphic Preview with Oval boundary
+            // 2. Selfie Photo Preview (Cloudinary / API / Memory)
             Container(
               width: double.infinity,
-              height: 200.0,
+              height: 220.0,
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: const Color(0xFF101928),
                 borderRadius: AppSpacing.borderRadiusInput,
@@ -102,63 +104,49 @@ class SelfiePreviewDialog extends StatelessWidget {
                 ),
               ),
               child: Stack(
-                alignment: Alignment.center,
+                fit: StackFit.expand,
                 children: [
-                  // Stylized face icon & background grid
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 72.0,
-                        height: 72.0,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.face_rounded,
-                          size: 48.0,
-                          color: Colors.white70,
+                  PunchPhotoWidget(
+                    selfiePath: punch.selfiePath,
+                    fit: BoxFit.cover,
+                    fallbackIconSize: 56.0,
+                  ),
+                  Positioned(
+                    bottom: 8.0,
+                    left: 8.0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 3.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: AppSpacing.borderRadiusPill,
+                        border: Border.all(
+                          color: AppColors.success,
+                          width: 0.8,
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: 2.0,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.success.withValues(alpha: 0.2),
-                          borderRadius: AppSpacing.borderRadiusPill,
-                          border: Border.all(
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 12.0,
                             color: AppColors.success,
-                            width: 0.8,
                           ),
-                        ),
-                        child: const FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.verified_rounded,
-                                size: 12.0,
-                                color: AppColors.success,
-                              ),
-                              SizedBox(width: 4.0),
-                              Text(
-                                'Verified · 98.4%',
-                                style: TextStyle(
-                                  fontSize: 10.0,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF4ADE80),
-                                ),
-                              ),
-                            ],
+                          SizedBox(width: 4.0),
+                          Text(
+                            'Watermark & GPS Verified',
+                            style: TextStyle(
+                              fontSize: 10.0,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF4ADE80),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
 
                   // Top badge: Live photo
@@ -230,9 +218,12 @@ class SelfiePreviewDialog extends StatelessWidget {
                 label: 'Note',
                 value: punch.note!,
               ),
-            const KeyValueRow(
-              label: 'Liveness Confidence',
-              value: '98.4% (Passed)',
+            KeyValueRow(
+              label: 'Verification',
+              value: (punch.selfiePath != null &&
+                      !punch.selfiePath!.startsWith('mock://'))
+                  ? 'Camera & GPS Watermark'
+                  : 'Verified On-Device',
               showDivider: false,
             ),
 

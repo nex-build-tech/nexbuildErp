@@ -14,8 +14,10 @@ class Employee {
     required this.shiftStart,
     required this.shiftEnd,
     required this.phone,
-    this.reportingManager = 'Vikram Shinde (Project Manager)',
+    this.reportingManager = 'Site Admin',
     this.deviceBound = true,
+    this.tenantName = 'NexBuild ERP',
+    this.deviceLabel,
   });
 
   final String id;
@@ -29,6 +31,8 @@ class Employee {
   final String phone;
   final String reportingManager;
   final bool deviceBound;
+  final String tenantName;
+  final String? deviceLabel;
 
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -50,6 +54,8 @@ class Employee {
     String? phone,
     String? reportingManager,
     bool? deviceBound,
+    String? tenantName,
+    String? deviceLabel,
   }) {
     return Employee(
       id: id ?? this.id,
@@ -63,6 +69,8 @@ class Employee {
       phone: phone ?? this.phone,
       reportingManager: reportingManager ?? this.reportingManager,
       deviceBound: deviceBound ?? this.deviceBound,
+      tenantName: tenantName ?? this.tenantName,
+      deviceLabel: deviceLabel ?? this.deviceLabel,
     );
   }
 }

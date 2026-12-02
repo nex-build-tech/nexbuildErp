@@ -92,13 +92,18 @@ class HomeDashboardState {
   final double? lastLongitude;
   final double? gpsAccuracyMeters;
 
+  bool get isAccuracyTooLow =>
+      gpsAccuracyMeters != null &&
+      gpsAccuracyMeters! > selectedLocation.maxAccuracyMeters;
+
   bool get isAttendanceBlocked =>
       isProfileIncomplete ||
       !hasAssignedSites ||
       siteMissingCoordinates ||
       locationError != null ||
       !isInsideGeofence ||
-      isMockLocationDetected;
+      isMockLocationDetected ||
+      isAccuracyTooLow;
 
   bool get isNearBoundary =>
       !siteMissingCoordinates &&
@@ -452,15 +457,19 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
         isMocked = repo.lastLocationResult!.isMocked;
       }
 
-      final dist = GeoUtils.distanceInMeters(
+      final exactDist = GeoUtils.distanceInMeters(
         position.latitude,
         position.longitude,
         location.latitude,
         location.longitude,
-      ).round();
+      );
+      final dist = exactDist.round();
+      final hasApprovedOverride = repo is ApiAttendanceRepository &&
+          repo.activeOverrideUuid != null &&
+          repo.activeOverrideSiteId == location.id;
 
       return (
-        isInside: dist <= location.radiusMeters,
+        isInside: hasApprovedOverride || exactDist <= location.radiusMeters,
         distanceMeters: dist,
         missingCoords: false,
         error: null,
@@ -613,6 +622,12 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
       return;
     }
 
+    if (_repository is ApiAttendanceRepository && !state.isInsideGeofence) {
+      try {
+        await _repository.getPunchesForDay(DateTime.now());
+      } catch (_) {}
+    }
+
     final geoCheck = await _evaluateGeofence(state.selectedLocation);
     if (_isDisposed) return;
 
@@ -634,8 +649,49 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
     );
   }
 
-  /// Static approval request bottom sheet submission
-  Future<void> submitApprovalRequest(String reason) async {
+  String? get activeOverrideUuid {
+    final repo = _repository;
+    if (repo is ApiAttendanceRepository &&
+        repo.activeOverrideSiteId == state.selectedLocation.id) {
+      return repo.activeOverrideUuid;
+    }
+    return null;
+  }
+
+  /// Submits outside-geofence approval request to backend (or simulates in demo mode).
+  Future<void> submitApprovalRequest(
+    String reason, {
+    PunchType punchType = PunchType.punchIn,
+  }) async {
+    final repo = _repository;
+    if (repo is ApiAttendanceRepository) {
+      final siteId = int.tryParse(state.selectedLocation.id);
+      if (siteId == null) {
+        throw StateError('Invalid site selected for override request.');
+      }
+      final lat = state.lastLatitude ?? state.selectedLocation.latitude;
+      final lng = state.lastLongitude ?? state.selectedLocation.longitude;
+      final created = await repo.apiClient.createOverrideRequest(
+        siteId: siteId,
+        punchType: punchType == PunchType.punchOut ? 'check_out' : 'check_in',
+        latitude: lat,
+        longitude: lng,
+        gpsAccuracyMeters: state.gpsAccuracyMeters,
+        reason: reason.trim(),
+      );
+      if (created['status'] == 'approved' && created['uuid'] != null) {
+        repo.activeOverrideUuid = created['uuid']?.toString();
+        repo.activeOverrideSiteId = state.selectedLocation.id;
+        state = state.copyWith(
+          isApprovalSubmitted: true,
+          isInsideGeofence: true,
+        );
+        return;
+      }
+      state = state.copyWith(isApprovalSubmitted: true);
+      return;
+    }
+
     state = state.copyWith(isApprovalSubmitted: true);
     await Future<void>.delayed(const Duration(milliseconds: 400));
   }

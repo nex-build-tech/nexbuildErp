@@ -67,6 +67,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!success || !mounted) return;
 
     final authState = ref.read(authProvider);
+    if (authState.hasPendingErpOtp) {
+      context.go('/otp');
+      return;
+    }
     if (!authState.profileCompleted) {
       context.go('/profile-setup');
     } else if (authState.hasCompletedPermissions) {

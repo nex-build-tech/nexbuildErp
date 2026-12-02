@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/primary_button.dart';
+import '../../providers/home_dashboard_provider.dart';
 
-class RequestApprovalSheet extends StatefulWidget {
+class RequestApprovalSheet extends ConsumerStatefulWidget {
   const RequestApprovalSheet({
     required this.currentSiteName,
     required this.distanceMeters,
@@ -35,13 +37,16 @@ class RequestApprovalSheet extends StatefulWidget {
   }
 
   @override
-  State<RequestApprovalSheet> createState() => _RequestApprovalSheetState();
+  ConsumerState<RequestApprovalSheet> createState() =>
+      _RequestApprovalSheetState();
 }
 
-class _RequestApprovalSheetState extends State<RequestApprovalSheet> {
+class _RequestApprovalSheetState extends ConsumerState<RequestApprovalSheet> {
   final TextEditingController _reasonController = TextEditingController();
   String _selectedReason = 'Material yard visit';
   bool _isSubmitted = false;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   final List<String> _commonReasons = const [
     'Material yard visit',
@@ -55,6 +60,32 @@ class _RequestApprovalSheetState extends State<RequestApprovalSheet> {
   void dispose() {
     _reasonController.dispose();
     super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final extra = _reasonController.text.trim();
+    final combinedReason =
+        extra.isEmpty ? _selectedReason : '$_selectedReason — $extra';
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+    try {
+      await ref
+          .read(homeDashboardProvider.notifier)
+          .submitApprovalRequest(combinedReason);
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _isSubmitted = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = e.toString();
+      });
+    }
   }
 
   @override
@@ -188,11 +219,25 @@ class _RequestApprovalSheetState extends State<RequestApprovalSheet> {
             ),
             const SizedBox(height: AppSpacing.xl),
 
+            if (_errorMessage != null) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: const BoxDecoration(
+                  color: AppColors.errorContainer,
+                  borderRadius: AppSpacing.borderRadiusInput,
+                ),
+                child: Text(
+                  _errorMessage!,
+                  style: const TextStyle(color: AppColors.error, fontSize: 12.5),
+                ),
+              ),
+            ],
             PrimaryButton(
               text: 'Submit Request',
-              onPressed: () {
-                setState(() => _isSubmitted = true);
-              },
+              isLoading: _isSubmitting,
+              onPressed: _submit,
             ),
           ],
         ],

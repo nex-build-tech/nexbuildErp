@@ -499,7 +499,7 @@ abstract class AppLocalizations {
   /// No description provided for @boundDevice.
   ///
   /// In en, this message translates to:
-  /// **'Bound to this device (Samsung Galaxy M34)'**
+  /// **'Bound to this verified device'**
   String get boundDevice;
 
   /// No description provided for @offlineMode.
@@ -573,6 +573,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Understood'**
   String get understood;
+
+  /// No description provided for @leavesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaves, Holidays & Requests'**
+  String get leavesTitle;
+
+  /// No description provided for @applyLeave.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply Leave'**
+  String get applyLeave;
+
+  /// No description provided for @gpsAccuracyWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak GPS signal accuracy'**
+  String get gpsAccuracyWeak;
+
+  /// No description provided for @cameraLiveReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Live Camera · GPS Watermark'**
+  String get cameraLiveReady;
 }
 
 class _AppLocalizationsDelegate

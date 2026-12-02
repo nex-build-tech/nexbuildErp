@@ -27,12 +27,14 @@ class LocationResult {
     required this.longitude,
     required this.accuracyMeters,
     this.isMocked = false,
+    this.capturedAt,
   });
 
   final double latitude;
   final double longitude;
   final double accuracyMeters;
   final bool isMocked;
+  final DateTime? capturedAt;
 }
 
 abstract class LocationService {
@@ -40,6 +42,8 @@ abstract class LocationService {
 }
 
 class GeolocatorLocationService implements LocationService {
+  static const int maxLocationAgeSeconds = 60;
+
   static Future<void> ensurePermissionPrompted() async {
     try {
       final permission = await Geolocator.checkPermission();
@@ -67,6 +71,24 @@ class GeolocatorLocationService implements LocationService {
     }
   }
 
+  LocationResult _mapPosition(Position position) {
+    final ts = position.timestamp;
+    final ageSec = DateTime.now().toUtc().difference(ts.toUtc()).inSeconds;
+    if (ageSec > maxLocationAgeSeconds) {
+      throw const LocationException(
+        'GPS reading is too old. Please move slightly outdoors and tap Retry GPS.',
+        isTimeout: true,
+      );
+    }
+    return LocationResult(
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracyMeters: position.accuracy,
+      isMocked: position.isMocked,
+      capturedAt: ts.toUtc(),
+    );
+  }
+
   @override
   Future<LocationResult> getCurrentLocation() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -91,7 +113,7 @@ class GeolocatorLocationService implements LocationService {
 
     if (permission == LocationPermission.deniedForever) {
       throw const LocationException(
-        'Location permission permanently denied. Open Android App Settings to enable Location access.',
+        'Location permission permanently denied. Open App Settings to enable Location access.',
         isPermissionDenied: true,
         isPermanentlyDenied: true,
       );
@@ -112,12 +134,9 @@ class GeolocatorLocationService implements LocationService {
                 timeLimit: Duration(seconds: 15),
               ),
       );
-      return LocationResult(
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracyMeters: position.accuracy,
-        isMocked: position.isMocked,
-      );
+      return _mapPosition(position);
+    } on LocationException {
+      rethrow;
     } on PermissionDeniedException {
       throw const LocationException(
         'Location permission denied. Allow GPS access to verify your site geofence.',
@@ -129,8 +148,6 @@ class GeolocatorLocationService implements LocationService {
         isServiceDisabled: true,
       );
     } catch (primaryError) {
-      // On Android devices without Play Services or when FusedLocation stalls,
-      // retry once using Android's LocationManager before checking a fresh fix.
       if (isAndroid) {
         try {
           final fallbackPosition = await Geolocator.getCurrentPosition(
@@ -140,12 +157,7 @@ class GeolocatorLocationService implements LocationService {
               timeLimit: const Duration(seconds: 12),
             ),
           );
-          return LocationResult(
-            latitude: fallbackPosition.latitude,
-            longitude: fallbackPosition.longitude,
-            accuracyMeters: fallbackPosition.accuracy,
-            isMocked: fallbackPosition.isMocked,
-          );
+          return _mapPosition(fallbackPosition);
         } on PermissionDeniedException {
           throw const LocationException(
             'Location permission denied. Allow GPS access to verify your site geofence.',
@@ -162,13 +174,9 @@ class GeolocatorLocationService implements LocationService {
           final lastKnown = await Geolocator.getLastKnownPosition();
           if (lastKnown != null &&
               !lastKnown.isMocked &&
-              DateTime.now().difference(lastKnown.timestamp).inSeconds <= 90) {
-            return LocationResult(
-              latitude: lastKnown.latitude,
-              longitude: lastKnown.longitude,
-              accuracyMeters: lastKnown.accuracy,
-              isMocked: lastKnown.isMocked,
-            );
+              DateTime.now().toUtc().difference(lastKnown.timestamp.toUtc()).inSeconds <=
+                  maxLocationAgeSeconds) {
+            return _mapPosition(lastKnown);
           }
         } catch (_) {}
       }

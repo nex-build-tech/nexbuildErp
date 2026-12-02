@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/services/device_metadata_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/utils/geo_utils.dart';
 import '../../../data/models/punch.dart';
@@ -8,14 +9,30 @@ import '../../../data/repositories/api_attendance_repository.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../home/providers/home_dashboard_provider.dart';
 import '../services/camera_service.dart';
+import '../services/face_liveness_service.dart';
 import '../services/watermark_service.dart';
 
 final cameraServiceProvider = Provider<CameraService>((ref) {
   final auth = ref.watch(authProvider);
-  if (auth.isLiveErpSession || kReleaseMode) {
-    return DeviceCameraService();
-  }
-  return MockCameraService();
+  final service = (auth.isLiveErpSession || kReleaseMode)
+      ? DeviceCameraService()
+      : MockCameraService();
+  ref.onDispose(() {
+    service.dispose();
+  });
+  return service;
+});
+
+final faceLivenessServiceProvider = Provider<FaceLivenessService>((ref) {
+  final service = FaceLivenessService();
+  ref.onDispose(() {
+    service.dispose();
+  });
+  return service;
+});
+
+final deviceMetadataServiceProvider = Provider<DeviceMetadataService>((ref) {
+  return DeviceMetadataService();
 });
 
 class PunchState {
@@ -29,6 +46,9 @@ class PunchState {
     this.lastCreatedPunch,
     this.lastLocation,
     this.lastDistanceMeters,
+    this.lastAccuracyMeters,
+    this.lastLivenessVerified = false,
+    this.lastDeviceLabel,
     this.lastSessionNumber = 1,
     this.watermarkedPreviewBytes,
     this.watermarkedDataUrl,
@@ -36,6 +56,14 @@ class PunchState {
     this.capturedLatitude,
     this.capturedLongitude,
     this.capturedDistanceMeters,
+    this.capturedAccuracyMeters,
+    this.capturedGpsAt,
+    this.livenessVerified = false,
+    this.capturedClientRequestId,
+    this.capturedDeviceId,
+    this.capturedDeviceLabel,
+    this.capturedAppVersion,
+    this.capturedOverrideUuid,
   });
 
   final bool isVerifying;
@@ -47,6 +75,9 @@ class PunchState {
   final Punch? lastCreatedPunch;
   final WorkLocation? lastLocation;
   final int? lastDistanceMeters;
+  final double? lastAccuracyMeters;
+  final bool lastLivenessVerified;
+  final String? lastDeviceLabel;
   final int lastSessionNumber;
 
   final Uint8List? watermarkedPreviewBytes;
@@ -55,6 +86,14 @@ class PunchState {
   final double? capturedLatitude;
   final double? capturedLongitude;
   final int? capturedDistanceMeters;
+  final double? capturedAccuracyMeters;
+  final DateTime? capturedGpsAt;
+  final bool livenessVerified;
+  final String? capturedClientRequestId;
+  final String? capturedDeviceId;
+  final String? capturedDeviceLabel;
+  final String? capturedAppVersion;
+  final String? capturedOverrideUuid;
 
   bool get hasWatermarkedPreview =>
       watermarkedPreviewBytes != null && watermarkedDataUrl != null;
@@ -70,6 +109,9 @@ class PunchState {
     Punch? lastCreatedPunch,
     WorkLocation? lastLocation,
     int? lastDistanceMeters,
+    double? lastAccuracyMeters,
+    bool? lastLivenessVerified,
+    String? lastDeviceLabel,
     int? lastSessionNumber,
     Uint8List? watermarkedPreviewBytes,
     String? watermarkedDataUrl,
@@ -77,6 +119,14 @@ class PunchState {
     double? capturedLatitude,
     double? capturedLongitude,
     int? capturedDistanceMeters,
+    double? capturedAccuracyMeters,
+    DateTime? capturedGpsAt,
+    bool? livenessVerified,
+    String? capturedClientRequestId,
+    String? capturedDeviceId,
+    String? capturedDeviceLabel,
+    String? capturedAppVersion,
+    String? capturedOverrideUuid,
     bool clearPreview = false,
   }) {
     return PunchState(
@@ -94,6 +144,9 @@ class PunchState {
       lastCreatedPunch: lastCreatedPunch ?? this.lastCreatedPunch,
       lastLocation: lastLocation ?? this.lastLocation,
       lastDistanceMeters: lastDistanceMeters ?? this.lastDistanceMeters,
+      lastAccuracyMeters: lastAccuracyMeters ?? this.lastAccuracyMeters,
+      lastLivenessVerified: lastLivenessVerified ?? this.lastLivenessVerified,
+      lastDeviceLabel: lastDeviceLabel ?? this.lastDeviceLabel,
       lastSessionNumber: lastSessionNumber ?? this.lastSessionNumber,
       watermarkedPreviewBytes: clearPreview
           ? null
@@ -111,6 +164,27 @@ class PunchState {
       capturedDistanceMeters: clearPreview
           ? null
           : (capturedDistanceMeters ?? this.capturedDistanceMeters),
+      capturedAccuracyMeters: clearPreview
+          ? null
+          : (capturedAccuracyMeters ?? this.capturedAccuracyMeters),
+      capturedGpsAt:
+          clearPreview ? null : (capturedGpsAt ?? this.capturedGpsAt),
+      livenessVerified:
+          clearPreview ? false : (livenessVerified ?? this.livenessVerified),
+      capturedClientRequestId: clearPreview
+          ? null
+          : (capturedClientRequestId ?? this.capturedClientRequestId),
+      capturedDeviceId:
+          clearPreview ? null : (capturedDeviceId ?? this.capturedDeviceId),
+      capturedDeviceLabel: clearPreview
+          ? null
+          : (capturedDeviceLabel ?? this.capturedDeviceLabel),
+      capturedAppVersion: clearPreview
+          ? null
+          : (capturedAppVersion ?? this.capturedAppVersion),
+      capturedOverrideUuid: clearPreview
+          ? null
+          : (capturedOverrideUuid ?? this.capturedOverrideUuid),
     );
   }
 }
@@ -214,12 +288,37 @@ class PunchNotifier extends Notifier<PunchState> {
     try {
       final repo = ref.read(attendanceRepositoryProvider);
       final pos = await repo.getCurrentPosition();
-      if (repo is ApiAttendanceRepository &&
-          repo.lastLocationResult?.isMocked == true) {
+      final locResult =
+          repo is ApiAttendanceRepository ? repo.lastLocationResult : null;
+      if (locResult?.isMocked == true) {
         state = state.copyWith(
           isCapturing: false,
           failureReason:
               'Mock GPS location detected. Disable fake GPS apps before marking attendance.',
+        );
+        return false;
+      }
+
+      if (locResult != null &&
+          locResult.accuracyMeters > location.maxAccuracyMeters) {
+        state = state.copyWith(
+          isCapturing: false,
+          failureReason:
+              'GPS accuracy (±${locResult.accuracyMeters.round()} m) exceeds the ${location.maxAccuracyMeters.round()} m limit. Move outdoors and retry.',
+        );
+        return false;
+      }
+
+      if (locResult?.capturedAt != null &&
+          DateTime.now()
+                  .toUtc()
+                  .difference(locResult!.capturedAt!.toUtc())
+                  .inSeconds >
+              60) {
+        state = state.copyWith(
+          isCapturing: false,
+          failureReason:
+              'GPS location reading is older than 60s. Tap Try Again to capture a fresh GPS fix.',
         );
         return false;
       }
@@ -231,7 +330,13 @@ class PunchNotifier extends Notifier<PunchState> {
         location.longitude,
       );
 
-      if (dist > location.radiusMeters) {
+      final hasOverride = repo is ApiAttendanceRepository &&
+          repo.activeOverrideUuid != null &&
+          repo.activeOverrideSiteId == location.id;
+      final overrideUuid =
+          hasOverride ? repo.activeOverrideUuid : null;
+
+      if (!hasOverride && dist > location.radiusMeters) {
         state = state.copyWith(
           isCapturing: false,
           failureReason:
@@ -247,6 +352,21 @@ class PunchNotifier extends Notifier<PunchState> {
         return false;
       }
 
+      final liveness = ref.read(faceLivenessServiceProvider);
+      final faceValidation = await liveness.validateCapturedBytes(rawBytes);
+      if (!faceValidation.valid) {
+        state = state.copyWith(
+          isCapturing: false,
+          failureReason: faceValidation.failureReason ??
+              'No clear face detected in selfie. Keep your face inside the oval and retake.',
+        );
+        return false;
+      }
+
+      final meta = await ref.read(deviceMetadataServiceProvider).load();
+      final clientReqId =
+          '${auth.userId ?? 0}_${DateTime.now().toUtc().microsecondsSinceEpoch}';
+
       final watermarked = await WatermarkService.applyWatermark(
         rawBytes,
         WatermarkPayload(
@@ -255,7 +375,9 @@ class PunchNotifier extends Notifier<PunchState> {
           latitude: pos.latitude,
           longitude: pos.longitude,
           distanceMeters: dist,
+          accuracyMeters: locResult?.accuracyMeters,
           staffName: staffName,
+          tenantName: auth.tenantName,
           capturedAt: DateTime.now(),
         ),
       );
@@ -268,6 +390,14 @@ class PunchNotifier extends Notifier<PunchState> {
         capturedLatitude: pos.latitude,
         capturedLongitude: pos.longitude,
         capturedDistanceMeters: dist.round(),
+        capturedAccuracyMeters: locResult?.accuracyMeters,
+        capturedGpsAt: locResult?.capturedAt ?? DateTime.now().toUtc(),
+        livenessVerified: faceValidation.livenessVerified,
+        capturedClientRequestId: clientReqId,
+        capturedDeviceId: meta.deviceId,
+        capturedDeviceLabel: '${meta.deviceModel} · v${meta.appVersion}',
+        capturedAppVersion: meta.appVersion,
+        capturedOverrideUuid: overrideUuid,
         clearFailure: true,
       );
       return true;
@@ -317,15 +447,33 @@ class PunchNotifier extends Notifier<PunchState> {
 
     try {
       final repo = ref.read(attendanceRepositoryProvider);
-      final punch = await repo.submitPunch(
-        locationId: location.id,
-        punchType: punchType,
-        latitude: lat,
-        longitude: lng,
-        distanceFromCenterM: dist.toDouble(),
-        selfiePath: dataUrl,
-        note: note,
-      );
+      final punch = repo is ApiAttendanceRepository
+          ? await repo.submitPunch(
+              locationId: location.id,
+              punchType: punchType,
+              latitude: lat,
+              longitude: lng,
+              distanceFromCenterM: dist.toDouble(),
+              selfiePath: dataUrl,
+              note: note,
+              gpsAccuracyMeters: state.capturedAccuracyMeters,
+              gpsCapturedAt: state.capturedGpsAt,
+              isMockLocation: false,
+              livenessVerified: state.livenessVerified,
+              clientRequestId: state.capturedClientRequestId,
+              deviceId: state.capturedDeviceId,
+              appVersion: state.capturedAppVersion,
+              overrideRequestUuid: state.capturedOverrideUuid,
+            )
+          : await repo.submitPunch(
+              locationId: location.id,
+              punchType: punchType,
+              latitude: lat,
+              longitude: lng,
+              distanceFromCenterM: dist.toDouble(),
+              selfiePath: dataUrl,
+              note: note,
+            );
 
       await ref.read(homeDashboardProvider.notifier).refreshDashboard();
       final todayPunches = await repo.getPunchesForDay(DateTime.now());
@@ -337,6 +485,9 @@ class PunchNotifier extends Notifier<PunchState> {
         lastCreatedPunch: punch,
         lastLocation: location,
         lastDistanceMeters: dist,
+        lastAccuracyMeters: state.capturedAccuracyMeters,
+        lastLivenessVerified: state.livenessVerified,
+        lastDeviceLabel: state.capturedDeviceLabel,
         lastSessionNumber: inCount > 0 ? inCount : 1,
         clearPreview: true,
         clearFailure: true,

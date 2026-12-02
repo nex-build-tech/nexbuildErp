@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "899342832705",
+    "project_id": "nexbuilderp",
+    "storage_bucket": "nexbuilderp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:899342832705:android:0e31288ff1740768fb62c0",
+        "android_client_info": {
+          "package_name": "com.trueshift.trueshift"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBfUKVJDfUWdzLeHmNFAI1ZzSNwrjWDAkQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

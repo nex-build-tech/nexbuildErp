@@ -94,7 +94,11 @@ class DayDetailScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.edit_calendar_rounded),
             tooltip: 'Request Regularization',
-            onPressed: () => RegularizationRequestSheet.show(context, date: date),
+            onPressed: () => RegularizationRequestSheet.show(
+              context,
+              date: date,
+              siteId: locations.isNotEmpty ? locations.first.id : null,
+            ),
           ),
         ],
       ),
@@ -168,6 +172,7 @@ class DayDetailScreen extends StatelessWidget {
                         onPressed: () => RegularizationRequestSheet.show(
                           context,
                           date: date,
+                          siteId: locations.isNotEmpty ? locations.first.id : null,
                         ),
                       ),
                     ],
@@ -270,6 +275,7 @@ class DayDetailScreen extends StatelessWidget {
                         onPressed: () => RegularizationRequestSheet.show(
                           context,
                           date: date,
+                          siteId: locations.isNotEmpty ? locations.first.id : null,
                         ),
                         child: const Text('Regularize'),
                       ),

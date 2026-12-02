@@ -26,6 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>TrueShift needs camera access to capture a live attendance selfie with GPS verification.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>TrueShift needs your GPS location when marking attendance to verify you are within your assigned work site radius.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

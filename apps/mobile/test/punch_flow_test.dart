@@ -32,9 +32,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
 
-    // On Permissions screen -> Tap Continue to Home
+    // On Permissions screen -> Tap Allow Permissions & Continue
     expect(find.text('Permissions required'), findsOneWidget);
-    await tester.tap(find.text('Continue to Home'));
+    await tester.tap(find.text('Allow Permissions & Continue'));
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
 
@@ -118,13 +118,13 @@ void main() {
     expect(find.text('Location'), findsOneWidget);
     expect(find.text('Green Valley – Tower B'), findsOneWidget);
     expect(find.text('GPS'), findsOneWidget);
-    expect(find.text('18.5204° N, 73.8567° E (accuracy ±8m)'), findsOneWidget);
+    expect(find.textContaining('Demo mode'), findsOneWidget);
     expect(find.text('Geofence'), findsOneWidget);
     expect(find.textContaining('42 m from centre (Allowed: 200 m)'), findsOneWidget);
     expect(find.text('Verification'), findsOneWidget);
-    expect(find.text('Face verified (confidence 98.4%)'), findsOneWidget);
+    expect(find.text('Demo Verification'), findsOneWidget);
     expect(find.text('Device'), findsOneWidget);
-    expect(find.text('Samsung Galaxy M34 · Android 14'), findsOneWidget);
+    expect(find.text('Demo Device'), findsOneWidget);
 
     // Amber Reminder Banner
     expect(

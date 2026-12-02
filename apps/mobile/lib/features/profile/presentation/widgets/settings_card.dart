@@ -105,6 +105,14 @@ class SettingsCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
+              Switch.adaptive(
+                value: settings.isReminderEnabled,
+                activeTrackColor: AppColors.primary,
+                onChanged: (enabled) {
+                  ref.read(settingsProvider.notifier).toggleReminder(enabled);
+                },
+              ),
+              const SizedBox(width: AppSpacing.xs),
               Material(
                 color: Colors.transparent,
                 child: InkWell(

@@ -73,8 +73,8 @@ void main() {
       // Verify modal dialog appeared
       expect(find.text('Punch In Selfie'), findsOneWidget);
       expect(find.text('LIVE'), findsOneWidget);
-      expect(find.text('Verified · 98.4%'), findsOneWidget);
-      expect(find.text('98.4% (Passed)'), findsOneWidget);
+      expect(find.text('Watermark & GPS Verified'), findsOneWidget);
+      expect(find.text('Verified On-Device'), findsOneWidget);
       expect(find.text('Close'), findsOneWidget);
 
       // Close modal

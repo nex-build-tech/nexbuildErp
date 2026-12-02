@@ -3,6 +3,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
+import '../../../../core/widgets/punch_photo_widget.dart';
 import '../../../../data/models/punch.dart';
 import '../../../../data/models/work_location.dart';
 import 'selfie_preview_dialog.dart';
@@ -257,6 +258,7 @@ class TimelinePunchItem extends StatelessWidget {
                             Container(
                               width: 44.0,
                               height: 44.0,
+                              clipBehavior: Clip.antiAlias,
                               decoration: BoxDecoration(
                                 color: const Color(0xFF101928),
                                 borderRadius: AppSpacing.borderRadiusInput,
@@ -265,12 +267,9 @@ class TimelinePunchItem extends StatelessWidget {
                                   width: 1.5,
                                 ),
                               ),
-                              child: const Center(
-                                child: Icon(
-                                  Icons.face_rounded,
-                                  size: 24.0,
-                                  color: Colors.white70,
-                                ),
+                              child: PunchPhotoWidget(
+                                selfiePath: punch.selfiePath,
+                                fallbackIconSize: 22.0,
                               ),
                             ),
                             Container(

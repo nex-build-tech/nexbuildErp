@@ -1,3 +1,4 @@
+import '../../core/config/attendance_config.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/location_service.dart';
 import '../../core/utils/attendance_logic.dart';
@@ -18,12 +19,13 @@ class ApiAttendanceRepository implements AttendanceRepository {
   final LocationService locationService;
   final Employee employee;
 
-  ErpApiClient get _apiClient => apiClient;
-  LocationService get _locationService => locationService;
-  Employee get _employee => employee;
-
   LocationResult? _lastLocationResult;
   LocationResult? get lastLocationResult => _lastLocationResult;
+
+  String? activeOverrideUuid;
+  String? activeOverrideSiteId;
+  AttendanceConfig _activeConfig = const AttendanceConfig();
+  AttendanceConfig get activeConfig => _activeConfig;
 
   @override
   bool get isMockOutsideRadius => false;
@@ -35,12 +37,21 @@ class ApiAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<Employee> getCurrentEmployee() async {
-    return _employee;
+    return _employeeWithShift();
+  }
+
+  Employee _employeeWithShift() {
+    return employee;
   }
 
   @override
   Future<List<WorkLocation>> getAssignedLocations() async {
-    final data = await _apiClient.getAssignedSites();
+    final data = await apiClient.getAssignedSites();
+    final shiftRaw = data['shift'];
+    if (shiftRaw is Map<String, dynamic>) {
+      _parseShiftIntoConfig(shiftRaw);
+    }
+
     final rawSites = data['sites'];
     if (rawSites is! List) return const [];
 
@@ -50,8 +61,13 @@ class ApiAttendanceRepository implements AttendanceRepository {
       if (item is! Map<String, dynamic>) continue;
       final lat = double.tryParse(item['latitude']?.toString() ?? '');
       final lng = double.tryParse(item['longitude']?.toString() ?? '');
-      final hasCoords = item['hasCoordinates'] == true && lat != null && lng != null;
-      final radius = double.tryParse(item['geofenceRadius']?.toString() ?? '') ?? 200.0;
+      final hasCoords =
+          item['hasCoordinates'] == true && lat != null && lng != null;
+      final radius =
+          double.tryParse(item['geofenceRadius']?.toString() ?? '') ?? 200.0;
+      final maxAcc =
+          double.tryParse(item['maxAccuracyMeters']?.toString() ?? '') ?? 30.0;
+      final allowOffline = item['allowOfflinePunch'] == true;
 
       parsed.add(
         WorkLocation(
@@ -64,6 +80,8 @@ class ApiAttendanceRepository implements AttendanceRepository {
           radiusMeters: radius,
           isPrimary: false,
           hasCoordinates: hasCoords,
+          maxAccuracyMeters: maxAcc,
+          allowOfflinePunch: allowOffline,
         ),
       );
     }
@@ -81,29 +99,67 @@ class ApiAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<List<Punch>> getPunchesForDay(DateTime date) async {
-    final data = await _apiClient.getLogs();
+    final dateKey =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final monthKey =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}';
+
+    // Try self-scoped /my-summary first for consistent shift + IST grouping
+    try {
+      final summary = await apiClient.getMySummary(monthKey);
+      if (summary['shift'] is Map<String, dynamic>) {
+        _parseShiftIntoConfig(summary['shift'] as Map<String, dynamic>);
+      }
+      final activeOvr = summary['activeOverride'];
+      if (activeOvr is Map<String, dynamic>) {
+        activeOverrideUuid = activeOvr['uuid']?.toString();
+        activeOverrideSiteId = activeOvr['siteId']?.toString();
+      } else {
+        activeOverrideUuid = null;
+        activeOverrideSiteId = null;
+      }
+      if (summary['days'] is List) {
+        for (final d in summary['days'] as List) {
+          if (d is Map<String, dynamic> && d['date']?.toString() == dateKey) {
+            final rawPunches = d['punches'];
+            if (rawPunches is List) {
+              return rawPunches
+                  .whereType<Map<String, dynamic>>()
+                  .map((p) {
+                final ts =
+                    DateTime.tryParse(p['punchedAt']?.toString() ?? '')
+                            ?.toLocal() ??
+                        date;
+                return _mapLogToPunch(p, ts);
+              }).toList()
+                ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    final uid = int.tryParse(employee.id);
+    final data = await apiClient.getLogs(month: monthKey, userId: uid);
     final rawLogs = data['logs'];
     if (rawLogs is! List) return const [];
-
-    final targetYear = date.year;
-    final targetMonth = date.month;
-    final targetDay = date.day;
 
     final punches = <Punch>[];
     for (final row in rawLogs) {
       if (row is! Map<String, dynamic>) continue;
-      if (_employee.id.isNotEmpty &&
-          _employee.id != '0' &&
+      if (employee.id.isNotEmpty &&
+          employee.id != '0' &&
           row['userId'] != null &&
-          row['userId'].toString() != _employee.id) {
+          row['userId'].toString() != employee.id) {
         continue;
       }
 
-      final punchedAt = DateTime.tryParse(row['punchedAt']?.toString() ?? '')?.toLocal();
+      final punchedAt =
+          DateTime.tryParse(row['punchedAt']?.toString() ?? '')?.toLocal();
       if (punchedAt == null) continue;
-      if (punchedAt.year != targetYear ||
-          punchedAt.month != targetMonth ||
-          punchedAt.day != targetDay) {
+      if (punchedAt.year != date.year ||
+          punchedAt.month != date.month ||
+          punchedAt.day != date.day) {
         continue;
       }
 
@@ -116,39 +172,103 @@ class ApiAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<List<DaySummary>> getMonthSummary(int year, int month) async {
-    final data = await _apiClient.getLogs();
+    final monthKey = '$year-${month.toString().padLeft(2, '0')}';
+
+    try {
+      final summary = await apiClient.getMySummary(monthKey);
+      if (summary['shift'] is Map<String, dynamic>) {
+        _parseShiftIntoConfig(summary['shift'] as Map<String, dynamic>);
+      }
+      final activeOvr = summary['activeOverride'];
+      if (activeOvr is Map<String, dynamic>) {
+        activeOverrideUuid = activeOvr['uuid']?.toString();
+        activeOverrideSiteId = activeOvr['siteId']?.toString();
+      } else {
+        activeOverrideUuid = null;
+        activeOverrideSiteId = null;
+      }
+
+      if (summary['days'] is List) {
+        final daysList = summary['days'] as List;
+        final mapped = <DaySummary>[];
+        for (final item in daysList) {
+          if (item is! Map<String, dynamic>) continue;
+          final dayDt = DateTime.tryParse(item['date']?.toString() ?? '');
+          if (dayDt == null) continue;
+          final rawPunches = item['punches'] is List
+              ? (item['punches'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map((p) {
+                  final ts =
+                      DateTime.tryParse(p['punchedAt']?.toString() ?? '')
+                              ?.toLocal() ??
+                          dayDt;
+                  return _mapLogToPunch(p, ts);
+                }).toList()
+              : <Punch>[];
+          final sessions = AttendanceLogic.buildSessions(
+            rawPunches,
+            now: dayDt.year == DateTime.now().year &&
+                    dayDt.month == DateTime.now().month &&
+                    dayDt.day == DateTime.now().day
+                ? DateTime.now()
+                : DateTime(dayDt.year, dayDt.month, dayDt.day, 23, 59),
+          );
+          mapped.add(
+            DaySummary(
+              date: dayDt,
+              sessions: sessions,
+              totalWorked: Duration(
+                minutes: int.tryParse(item['workedMinutes']?.toString() ?? '') ??
+                    0,
+              ),
+              totalBreak: Duration(
+                minutes: int.tryParse(item['breakMinutes']?.toString() ?? '') ??
+                    0,
+              ),
+              status: _parseDayStatus(item['status']?.toString()),
+              isLate: item['isLate'] == true,
+            ),
+          );
+        }
+        return mapped;
+      }
+    } catch (_) {}
+
+    // Fallback: self-filtered logs + AttendanceLogic per day
+    final uid = int.tryParse(employee.id);
+    final data = await apiClient.getLogs(month: monthKey, userId: uid);
     final rawLogs = data['logs'];
     if (rawLogs is! List) return const [];
 
     final byDay = <int, List<Punch>>{};
     for (final row in rawLogs) {
       if (row is! Map<String, dynamic>) continue;
-      final punchedAt = DateTime.tryParse(row['punchedAt']?.toString() ?? '')?.toLocal();
-      if (punchedAt == null || punchedAt.year != year || punchedAt.month != month) {
+      if (employee.id.isNotEmpty &&
+          employee.id != '0' &&
+          row['userId'] != null &&
+          row['userId'].toString() != employee.id) {
         continue;
       }
-      byDay.putIfAbsent(punchedAt.day, () => []).add(_mapLogToPunch(row, punchedAt));
+      final punchedAt =
+          DateTime.tryParse(row['punchedAt']?.toString() ?? '')?.toLocal();
+      if (punchedAt == null ||
+          punchedAt.year != year ||
+          punchedAt.month != month) {
+        continue;
+      }
+      byDay
+          .putIfAbsent(punchedAt.day, () => [])
+          .add(_mapLogToPunch(row, punchedAt));
     }
 
     final summaries = <DaySummary>[];
-    for (final entry in byDay.entries) {
-      final dayPunches = entry.value..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-      final sessions = AttendanceLogic.buildSessions(dayPunches);
-      var totalWorked = Duration.zero;
-      for (final s in sessions) {
-        totalWorked += s.duration;
-      }
-      final status = totalWorked.inHours >= 8
-          ? DayStatus.present
-          : (totalWorked.inHours >= 4 ? DayStatus.halfDay : DayStatus.absent);
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    for (var day = 1; day <= daysInMonth; day++) {
+      final date = DateTime(year, month, day);
+      final dayPunches = byDay[day] ?? const [];
       summaries.add(
-        DaySummary(
-          date: DateTime(year, month, entry.key),
-          sessions: sessions,
-          totalWorked: totalWorked,
-          totalBreak: Duration.zero,
-          status: status,
-        ),
+        AttendanceLogic.calculateDaySummary(dayPunches, _activeConfig, date),
       );
     }
     return summaries;
@@ -156,7 +276,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<({double latitude, double longitude})> getCurrentPosition() async {
-    final loc = await _locationService.getCurrentLocation();
+    final loc = await locationService.getCurrentLocation();
     _lastLocationResult = loc;
     return (latitude: loc.latitude, longitude: loc.longitude);
   }
@@ -170,6 +290,14 @@ class ApiAttendanceRepository implements AttendanceRepository {
     required double distanceFromCenterM,
     String? selfiePath,
     String? note,
+    double? gpsAccuracyMeters,
+    DateTime? gpsCapturedAt,
+    bool? isMockLocation,
+    bool? livenessVerified,
+    String? clientRequestId,
+    String? deviceId,
+    String? appVersion,
+    String? overrideRequestUuid,
   }) async {
     if (selfiePath == null || !selfiePath.startsWith('data:image/')) {
       throw const ApiException(
@@ -182,13 +310,21 @@ class ApiAttendanceRepository implements AttendanceRepository {
       throw const ApiException('Invalid assigned site identifier.');
     }
 
-    final created = await _apiClient.punchAttendance(
+    final created = await apiClient.punchAttendance(
       siteId: siteId,
       latitude: latitude,
       longitude: longitude,
       punchType: punchType == PunchType.punchOut ? 'check_out' : 'check_in',
       photoDataUrl: selfiePath,
       remarks: note,
+      gpsAccuracyMeters: gpsAccuracyMeters ?? _lastLocationResult?.accuracyMeters,
+      gpsCapturedAt: gpsCapturedAt ?? _lastLocationResult?.capturedAt,
+      isMockLocation: isMockLocation ?? _lastLocationResult?.isMocked,
+      livenessVerified: livenessVerified,
+      clientRequestId: clientRequestId,
+      deviceId: deviceId,
+      appVersion: appVersion,
+      overrideRequestUuid: overrideRequestUuid,
     );
 
     final punchedAt =
@@ -196,8 +332,9 @@ class ApiAttendanceRepository implements AttendanceRepository {
             DateTime.now();
 
     return Punch(
-      id: created['uuid']?.toString() ?? 'punch_${DateTime.now().millisecondsSinceEpoch}',
-      employeeId: _employee.id,
+      id: created['uuid']?.toString() ??
+          'punch_${DateTime.now().millisecondsSinceEpoch}',
+      employeeId: employee.id,
       locationId: locationId,
       punchType: punchType,
       timestamp: punchedAt,
@@ -212,14 +349,57 @@ class ApiAttendanceRepository implements AttendanceRepository {
     );
   }
 
+  void _parseShiftIntoConfig(Map<String, dynamic> shift) {
+    final startParts = (shift['startTime']?.toString() ?? '09:00').split(':');
+    final endParts = (shift['endTime']?.toString() ?? '18:00').split(':');
+    final fullHrs =
+        double.tryParse(shift['minWorkHoursFullDay']?.toString() ?? '') ?? 8.0;
+    final halfHrs =
+        double.tryParse(shift['minWorkHoursHalfDay']?.toString() ?? '') ?? 4.0;
+    _activeConfig = AttendanceConfig(
+      shiftStartHour: int.tryParse(startParts.first) ?? 9,
+      shiftStartMinute:
+          startParts.length > 1 ? (int.tryParse(startParts[1]) ?? 0) : 0,
+      shiftEndHour: int.tryParse(endParts.first) ?? 18,
+      shiftEndMinute:
+          endParts.length > 1 ? (int.tryParse(endParts[1]) ?? 0) : 0,
+      gracePeriodMinutes:
+          int.tryParse(shift['gracePeriodMins']?.toString() ?? '') ?? 15,
+      fullDayMinutes: (fullHrs * 60).round(),
+      halfDayMinutes: (halfHrs * 60).round(),
+    );
+  }
+
+  DayStatus _parseDayStatus(String? status) {
+    switch (status) {
+      case 'present':
+        return DayStatus.present;
+      case 'late':
+        return DayStatus.late;
+      case 'half_day':
+        return DayStatus.halfDay;
+      case 'leave':
+      case 'holiday':
+        return DayStatus.weeklyOff;
+      case 'weekly_off':
+        return DayStatus.weeklyOff;
+      case 'upcoming':
+        return DayStatus.upcoming;
+      case 'absent':
+      default:
+        return DayStatus.absent;
+    }
+  }
+
   Punch _mapLogToPunch(Map<String, dynamic> row, DateTime punchedAt) {
     final punchTypeStr = row['punchType']?.toString();
     return Punch(
       id: row['uuid']?.toString() ?? row['id'].toString(),
-      employeeId: row['userId']?.toString() ?? _employee.id,
+      employeeId: row['userId']?.toString() ?? employee.id,
       locationId: row['siteId']?.toString() ?? '',
-      punchType:
-          punchTypeStr == 'check_out' ? PunchType.punchOut : PunchType.punchIn,
+      punchType: punchTypeStr == 'check_out'
+          ? PunchType.punchOut
+          : PunchType.punchIn,
       timestamp: punchedAt,
       latitude: double.tryParse(row['latitude']?.toString() ?? '') ?? 0.0,
       longitude: double.tryParse(row['longitude']?.toString() ?? '') ?? 0.0,

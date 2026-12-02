@@ -33,7 +33,7 @@ class EmploymentInfoCard extends StatelessWidget {
           ),
           KeyValueRow(
             label: l10n?.registeredPhone ?? 'Registered Phone',
-            value: '+91 ${employee.phone}',
+            value: _formatPhone(employee.phone),
           ),
           KeyValueRow(
             label: l10n?.deviceBinding ?? 'Device Binding',
@@ -49,7 +49,10 @@ class EmploymentInfoCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
                 Flexible(
                   child: Text(
-                    l10n?.boundDevice ?? 'Bound to this device (Samsung Galaxy M34)',
+                    employee.deviceLabel != null &&
+                            employee.deviceLabel!.trim().isNotEmpty
+                        ? employee.deviceLabel!
+                        : (l10n?.boundDevice ?? 'Verified Mobile Device'),
                     textAlign: TextAlign.end,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
@@ -64,5 +67,19 @@ class EmploymentInfoCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _formatPhone(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'Not configured';
+    if (trimmed.startsWith('+')) return trimmed;
+    final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 12 && digits.startsWith('91')) {
+      return '+$digits';
+    }
+    if (digits.length == 10) {
+      return '+91 $digits';
+    }
+    return trimmed;
   }
 }
