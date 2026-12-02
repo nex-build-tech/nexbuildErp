@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { Link } from "react-router";
 import {
   ArrowRightIcon,
   Bars3Icon,
@@ -549,6 +550,9 @@ export default function LandingPage() {
               <a href="#demo" className="text-[#E8A33D] hover:underline">
                 Book a Demo
               </a>
+              <Link to="/privacy-policy" className="hover:text-white">
+                Privacy Policy
+              </Link>
             </div>
           </div>
           <div className="border-t border-white/10">

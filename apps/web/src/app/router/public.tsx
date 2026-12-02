@@ -14,6 +14,12 @@ const publicRoutes: RouteObject = {
         Component: (await import("@/app/pages/Landing")).default,
       }),
     },
+    {
+      path: "privacy-policy",
+      lazy: async () => ({
+        Component: (await import("@/app/pages/PrivacyPolicy")).default,
+      }),
+    },
   ],
 };
 
