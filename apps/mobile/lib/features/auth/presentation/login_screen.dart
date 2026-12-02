@@ -8,6 +8,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/widgets/info_card.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/trueshift_logo.dart';
 import '../providers/auth_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -96,29 +97,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: AppSpacing.xl),
-              // App Logo
-              Container(
-                width: 64.0,
-                height: 64.0,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: AppSpacing.borderRadiusHeroCard,
-                ),
-                child: const Icon(
-                  Icons.location_on_rounded,
-                  size: 34.0,
-                  color: AppColors.secondary,
-                ),
+              // Official TrueShift App Mark + Wordmark
+              const TrueShiftLogo(
+                size: 62.0,
+                variant: TrueShiftLogoVariant.tile,
               ),
-              const SizedBox(height: AppSpacing.xl),
-
-              // Title and Subtitle
-              Text(
-                'NexBuild Attendance',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.text,
-                ),
+              const SizedBox(height: AppSpacing.lg),
+              const TrueShiftLogo(
+                size: 26.0,
+                variant: TrueShiftLogoVariant.wordmarkPrimary,
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
@@ -319,7 +306,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: _serverUrlController,
                     decoration: const InputDecoration(
                       labelText: 'API Base URL',
-                      hintText: 'https://nexbuilderp.com/api/v1',
+                      hintText: 'https://your-server.com/api/v1',
                       border: OutlineInputBorder(
                         borderRadius: AppSpacing.borderRadiusInput,
                       ),
@@ -356,7 +343,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
               // Primary Action Button
               PrimaryButton(
-                text: _useErpAccount ? 'Sign In to NexBuildERP' : 'Send OTP',
+                text: _useErpAccount ? 'Sign In to TrueShift' : 'Send OTP',
                 isLoading: authState.isLoading,
                 onPressed: _useErpAccount ? _handleErpLogin : _handleSendOtp,
               ),

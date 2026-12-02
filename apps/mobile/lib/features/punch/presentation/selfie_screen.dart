@@ -294,7 +294,7 @@ class _SelfieScreenState extends ConsumerState<SelfieScreen> {
                       ? Column(
                           children: [
                             Text(
-                              'Stamped with ${authState.tenantName.trim().isNotEmpty ? authState.tenantName.trim() : 'Company'} seal, GPS (${punchState.capturedLatitude?.toStringAsFixed(5)}, ${punchState.capturedLongitude?.toStringAsFixed(5)}${punchState.capturedAccuracyMeters != null ? ' ±${punchState.capturedAccuracyMeters!.round()}m' : ''}) & ${punchState.watermarkTimestamp ?? ''}',
+                              'Stamped with ${(authState.tenantName.trim().isNotEmpty && !authState.tenantName.toLowerCase().contains('nexbuild')) ? authState.tenantName.trim() : 'TrueShift'} seal, GPS (${punchState.capturedLatitude?.toStringAsFixed(5)}, ${punchState.capturedLongitude?.toStringAsFixed(5)}${punchState.capturedAccuracyMeters != null ? ' ±${punchState.capturedAccuracyMeters!.round()}m' : ''}) & ${punchState.watermarkTimestamp ?? ''}',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 color: Colors.white70,

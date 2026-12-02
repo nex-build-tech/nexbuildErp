@@ -179,9 +179,12 @@ class FaceLivenessService {
     Uint8List imageBytes, {
     bool requireLiveBlink = false,
   }) async {
-    // 1. Check decoded frame resolution & luminance quality (pure Dart `ui.Image`)
+    // 1. Check brightness quality via compact downsampled frame (pure Dart `ui.Image`)
     try {
-      final codec = await ui.instantiateImageCodec(imageBytes);
+      final codec = await ui.instantiateImageCodec(
+        imageBytes,
+        targetWidth: 160,
+      );
       final frame = await codec.getNextFrame();
       final img = frame.image;
       final byteData = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -191,7 +194,7 @@ class FaceLivenessService {
         final rgba = byteData.buffer.asUint8List();
         var sumLuma = 0.0;
         var sampleCount = 0;
-        for (var i = 0; i + 3 < rgba.length; i += 64) {
+        for (var i = 0; i + 3 < rgba.length; i += 16) {
           final luma =
               0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
           sumLuma += luma;

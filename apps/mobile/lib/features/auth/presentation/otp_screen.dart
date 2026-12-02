@@ -7,6 +7,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/widgets/info_card.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/trueshift_logo.dart';
 import '../providers/auth_provider.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
@@ -142,18 +143,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 56.0,
-                height: 56.0,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: AppSpacing.borderRadiusHeroCard,
-                ),
-                child: const Icon(
-                  Icons.location_on_rounded,
-                  size: 30.0,
-                  color: AppColors.secondary,
-                ),
+              const TrueShiftLogo(
+                size: 56.0,
+                variant: TrueShiftLogoVariant.tile,
               ),
               const SizedBox(height: AppSpacing.lg),
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../core/widgets/geofence_map_placeholder.dart';
+import '../../../../core/widgets/geofence_map_view.dart';
 import '../../../../core/widgets/info_card.dart';
 import '../../../../core/widgets/status_chip.dart';
 import '../../../../data/models/work_location.dart';
@@ -13,6 +13,9 @@ class GeofenceCard extends StatelessWidget {
     required this.isInside,
     required this.distanceMeters,
     required this.onLocationChanged,
+    this.userLatitude,
+    this.userLongitude,
+    this.gpsAccuracyMeters,
     super.key,
   });
 
@@ -21,6 +24,9 @@ class GeofenceCard extends StatelessWidget {
   final bool isInside;
   final int distanceMeters;
   final ValueChanged<WorkLocation> onLocationChanged;
+  final double? userLatitude;
+  final double? userLongitude;
+  final double? gpsAccuracyMeters;
 
   @override
   Widget build(BuildContext context) {
@@ -32,12 +38,23 @@ class GeofenceCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // CustomPainter Geofence Map
-          GeofenceMapPlaceholder(
+          // Live OpenStreetMap Geofence View
+          GeofenceMapView(
+            siteLatitude: selectedLocation.latitude,
+            siteLongitude: selectedLocation.longitude,
+            hasCoordinates: selectedLocation.hasCoordinates,
             isInside: isInside,
             radiusMeters: selectedLocation.radiusMeters.round(),
             distanceMeters: distanceMeters,
-            height: 195.0,
+            userLatitude: userLatitude,
+            userLongitude: userLongitude,
+            gpsAccuracyMeters: gpsAccuracyMeters,
+            siteName: selectedLocation.name,
+            siteCode: selectedLocation.code,
+            height: 190.0,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(AppSpacing.radiusCard),
+            ),
           ),
 
           // Site Details Bar

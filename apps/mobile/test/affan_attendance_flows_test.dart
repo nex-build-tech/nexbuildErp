@@ -161,7 +161,7 @@ void main() {
           find.widgetWithText(TextField, 'Password'),
           'pass123',
         );
-        await tester.tap(find.text('Sign In to NexBuildERP'));
+        await tester.tap(find.text('Sign In to TrueShift'));
         await tester.pumpAndSettle();
 
         // Compulsory redirect to First-Login Profile Setup

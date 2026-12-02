@@ -38,7 +38,7 @@ class AuthState {
     this.accessToken,
     this.refreshToken,
     this.tenantSlug = 'kings',
-    this.tenantName = 'NexBuild ERP',
+    this.tenantName = 'TrueShift',
     this.apiBaseUrl = 'https://nexbuilderp.com/api/v1',
     this.userId,
     this.username,
@@ -529,9 +529,15 @@ class AuthNotifier extends Notifier<AuthState> {
         roleMap is Map<String, dynamic> ? roleMap['name']?.toString() : null;
 
     final tenantMap = payload['tenant'];
-    final tenantName = tenantMap is Map<String, dynamic>
+    final rawTenant = tenantMap is Map<String, dynamic>
         ? (tenantMap['name']?.toString() ?? state.tenantName)
         : state.tenantName;
+    final cleanTenant = rawTenant.trim();
+    final tenantName = cleanTenant.isEmpty ||
+            cleanTenant.toLowerCase().contains('nexbuild') ||
+            cleanTenant.toLowerCase() == 'trushift'
+        ? 'TrueShift'
+        : cleanTenant;
 
     final rawAssigned = userMap['assignedSites'];
     final siteIds = <String>[];

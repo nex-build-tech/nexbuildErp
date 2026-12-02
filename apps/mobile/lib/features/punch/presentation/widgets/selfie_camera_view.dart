@@ -125,9 +125,12 @@ class _SelfieCameraViewState extends State<SelfieCameraView>
     final svc = widget.cameraService;
     final deviceCtrl =
         svc is DeviceCameraService && svc.isInitialized ? svc.controller : null;
-    final brandName = (widget.tenantName?.trim().isNotEmpty ?? false)
-        ? widget.tenantName!.trim()
-        : 'TruShift';
+    final rawBrand = widget.tenantName?.trim() ?? '';
+    final brandName = rawBrand.isEmpty ||
+            rawBrand.toLowerCase().contains('nexbuild') ||
+            rawBrand.toLowerCase() == 'trushift'
+        ? 'TrueShift'
+        : rawBrand;
     final livenessPassed = _liveStatus?.livenessPassed ?? false;
     final topHint = _cameraError != null
         ? 'Camera unavailable'

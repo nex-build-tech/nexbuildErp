@@ -19,6 +19,8 @@ export interface MusterPunchInput {
   siteId: number;
   punchType: 'check_in' | 'check_out';
   punchedAt: Date;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
   distanceMeters: number;
   geofenceVerified: boolean;
   photoUrl: string;
@@ -58,6 +60,8 @@ export interface ComputedDaySummary {
     siteId: number;
     punchType: 'check_in' | 'check_out';
     punchedAt: string;
+    latitude: number | null;
+    longitude: number | null;
     distanceMeters: number;
     geofenceVerified: boolean;
     photoUrl: string;
@@ -263,6 +267,8 @@ export function computeMonthlyEmployeeSummaries(params: {
         siteId: p.siteId,
         punchType: p.punchType,
         punchedAt: p.punchedAt.toISOString(),
+        latitude: p.latitude !== undefined && p.latitude !== null ? Number(p.latitude) : null,
+        longitude: p.longitude !== undefined && p.longitude !== null ? Number(p.longitude) : null,
         distanceMeters: p.distanceMeters,
         geofenceVerified: p.geofenceVerified,
         photoUrl: p.photoUrl,

@@ -125,7 +125,7 @@ class ErpApiClient {
       rethrow;
     } catch (e) {
       throw ApiException(
-        'Cannot reach NexBuildERP server at $_baseUrl. Please check your connection ($e).',
+        'Cannot reach TrueShift server. Please check your connection ($e).',
       );
     }
 

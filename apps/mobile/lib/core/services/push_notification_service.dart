@@ -50,7 +50,7 @@ class PushNotificationService {
         tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
       } catch (_) {}
 
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const androidInit = AndroidInitializationSettings('@drawable/ic_stat_trueshift');
       const iosInit = DarwinInitializationSettings(
         requestAlertPermission: false,
         requestBadgePermission: false,
@@ -166,6 +166,8 @@ class PushNotificationService {
             _channelName,
             importance: Importance.high,
             priority: Priority.high,
+            icon: '@drawable/ic_stat_trueshift',
+            color: Color(0xFF17365D),
           ),
           iOS: DarwinNotificationDetails(),
         ),
@@ -208,6 +210,8 @@ class PushNotificationService {
             _channelName,
             importance: Importance.high,
             priority: Priority.high,
+            icon: '@drawable/ic_stat_trueshift',
+            color: Color(0xFF17365D),
           ),
           iOS: DarwinNotificationDetails(),
         ),
