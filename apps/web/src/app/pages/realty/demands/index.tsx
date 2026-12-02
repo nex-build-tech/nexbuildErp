@@ -100,6 +100,8 @@ export default function RealtyDemandsPage() {
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
+    currentCompany,
+    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });

@@ -39,6 +39,7 @@ interface LeadDetail {
   campaignId?: number;
   campaignName?: string;
   cpId?: number;
+  siteId?: number;
   presalesOwnerId?: number;
   salesOwnerId?: number;
   slaBreached: boolean;
