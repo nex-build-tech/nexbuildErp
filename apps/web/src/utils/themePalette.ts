@@ -107,7 +107,11 @@ export function generateShades(hex: string): Record<number, string> {
 /**
  * Injects dynamic theme CSS variables directly into document root
  */
-export function applyThemePalette(primaryColor: string) {
+export function applyThemePalette(
+  primaryColor: string,
+  secondaryColor?: string | null,
+  accentColor?: string | null,
+) {
   if (typeof document === "undefined") return;
 
   const hex = primaryColor && primaryColor.startsWith("#") ? primaryColor : "#c5a04e";
@@ -127,6 +131,13 @@ export function applyThemePalette(primaryColor: string) {
   root.style.setProperty("--color-primary-900", shades[900]);
   root.style.setProperty("--color-primary-950", shades[950]);
 
+  if (secondaryColor && secondaryColor.startsWith("#")) {
+    root.style.setProperty("--color-tenant-secondary", secondaryColor);
+  }
+  if (accentColor && accentColor.startsWith("#")) {
+    root.style.setProperty("--color-tenant-accent", accentColor);
+  }
+
   // Set Tailux polymorphic button variables
   root.style.setProperty("--this", shades[600]);
   root.style.setProperty("--this-darker", shades[700]);
@@ -138,6 +149,51 @@ export function applyThemePalette(primaryColor: string) {
     localStorage.setItem("builderp_tenant_palette", hex);
   } catch {
     // ignore
+  }
+}
+
+export function applyTenantDocumentBranding(branding: {
+  name?: string | null;
+  logoUrl?: string | null;
+  faviconUrl?: string | null;
+  primaryColor?: string | null;
+  secondaryColor?: string | null;
+  accentColor?: string | null;
+}) {
+  if (typeof document === "undefined") return;
+
+  if (branding.primaryColor) {
+    applyThemePalette(branding.primaryColor, branding.secondaryColor, branding.accentColor);
+  }
+
+  try {
+    const cleanLogo =
+      branding.logoUrl && branding.logoUrl !== "/assets/kings-logo.svg"
+        ? branding.logoUrl
+        : null;
+    if (cleanLogo) {
+      localStorage.setItem("builderp_tenant_logo", cleanLogo);
+    } else {
+      localStorage.removeItem("builderp_tenant_logo");
+    }
+    if (branding.name) {
+      localStorage.setItem("builderp_tenant_name", branding.name);
+    }
+  } catch {
+    // ignore
+  }
+
+  const rawIconHref = branding.faviconUrl || branding.logoUrl;
+  const iconHref =
+    rawIconHref && rawIconHref !== "/assets/kings-logo.svg" ? rawIconHref : null;
+  if (iconHref) {
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "icon";
+      document.head.appendChild(link);
+    }
+    link.href = iconHref;
   }
 }
 

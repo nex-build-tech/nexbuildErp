@@ -131,17 +131,19 @@ export class NotificationsService {
     to: string;
     totalAmount: string;
     documentUrl?: string;
+    tenantName?: string;
   }) {
+    const orgName = options.tenantName || 'NexBuild ERP';
     if (options.documentUrl) {
       return this.whatsAppProvider.sendDocumentMessage({
         to: options.to,
         documentUrl: options.documentUrl,
         filename: `PO_${options.poNumber.replace(/[/\\]/g, '_')}.pdf`,
-        caption: `Purchase Order ${options.poNumber} from Kings Builders & Developers. Total: ₹${options.totalAmount}`,
+        caption: `Purchase Order ${options.poNumber} from ${orgName}. Total: ₹${options.totalAmount}`,
       });
     }
 
-    const message = `*Purchase Order Issued: ${options.poNumber}*\nDear ${options.vendorName},\nKings Builders & Developers has issued PO *${options.poNumber}* for a total of *₹${Number(options.totalAmount).toLocaleString('en-IN')}*.\nPlease acknowledge receipt and process delivery as per agreed timelines.`;
+    const message = `*Purchase Order Issued: ${options.poNumber}*\nDear ${options.vendorName},\n${orgName} has issued PO *${options.poNumber}* for a total of *₹${Number(options.totalAmount).toLocaleString('en-IN')}*.\nPlease acknowledge receipt and process delivery as per agreed timelines.`;
     return this.whatsAppProvider.sendTextMessage(options.to, message);
   }
 
@@ -154,12 +156,13 @@ export class NotificationsService {
     amount: string;
     vendorName: string;
     siteName: string;
+    tenantName?: string;
   }) {
     return this.whatsAppProvider.sendInteractiveButtons({
       to: options.to,
-      headerText: 'BuildERP PO Approval Alert',
+      headerText: 'PO Approval Alert',
       bodyText: `Purchase Order *${options.poNumber}* for *₹${Number(options.amount).toLocaleString('en-IN')}* to *${options.vendorName}* at *${options.siteName}* requires your authorization.`,
-      footerText: 'Kings Builders & Developers',
+      footerText: options.tenantName || 'NexBuild ERP',
       buttons: [
         { id: `approve_${options.poNumber}`, title: 'Approve PO' },
         { id: `reject_${options.poNumber}`, title: 'Reject PO' },
@@ -288,9 +291,7 @@ export class NotificationsService {
       title: `Approval Required: PO ${po.poNumber}`,
       message: `Purchase Order ${po.poNumber} for ₹${Number(po.totalAmount).toLocaleString('en-IN')} to ${po.vendorName} requires director authorization.`,
       data: { docType: 'PO', id: po.id, docNumber: po.poNumber, link: '/procurement/pos' },
-      channel: 'ALL',
-      recipientEmail: 'vikram.singh@kingsbuilders.in',
-      recipientPhone: '+91 98200 11111',
+      channel: 'IN_APP',
     });
   }
 
@@ -301,9 +302,7 @@ export class NotificationsService {
       title: `PO Dispatched: ${po.poNumber}`,
       message: `Purchase Order ${po.poNumber} approved & dispatched to ${po.vendorName}. Store inward gate pass ready.`,
       data: { docType: 'PO', id: po.id, docNumber: po.poNumber, link: '/inventory/grn' },
-      channel: 'ALL',
-      recipientEmail: 'store@kingsbuilders.in',
-      recipientPhone: '+91 98200 33333',
+      channel: 'IN_APP',
     });
   }
 
@@ -314,9 +313,7 @@ export class NotificationsService {
       title: `Goods Received: GRN ${grn.grnNumber}`,
       message: `Material receipt completed against PO ${grn.poNumber} from ${grn.vendorName}. QC 100% accepted.`,
       data: { docType: 'GRN', id: grn.id, docNumber: grn.grnNumber, link: '/inventory/grn' },
-      channel: 'ALL',
-      recipientEmail: 'priya.verma@kingsbuilders.in',
-      recipientPhone: '+91 98200 44444',
+      channel: 'IN_APP',
     });
   }
 
@@ -327,9 +324,7 @@ export class NotificationsService {
       title: `Low Stock Alert: ${item.name}`,
       message: `Stock level for ${item.code} (${item.name}) has fallen to ${item.currentQty} ${item.unitCode} (Reorder threshold: ${item.reorderLevel}).`,
       data: { docType: 'STOCK', id: item.id, itemCode: item.code, link: '/procurement/indents' },
-      channel: 'ALL',
-      recipientEmail: 'priya.verma@kingsbuilders.in',
-      recipientPhone: '+91 98200 44444',
+      channel: 'IN_APP',
     });
   }
 }

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { TrushiftService } from './trushift.service';
@@ -249,10 +249,29 @@ describe('TrushiftService & Geofence Attendance', () => {
     expect(insertValues.length).toBe(2);
 
     const filename = result.photoUrl.split('/').pop()!;
-    const savedPath = path.resolve(process.cwd(), 'uploads', 'attendance', filename);
+    const savedPath = path.resolve(process.cwd(), 'uploads', 'attendance', String(TENANT.id), filename);
     createdFiles.push(savedPath);
     const stat = await fs.stat(savedPath);
     expect(stat.size).toBeGreaterThan(20);
+  });
+
+  it('rejects cross-tenant photo access in resolvePhotoPath when DB record does not match tenant', async () => {
+    const photoUuid = '11111111-1111-4111-8111-111111111111';
+    const filename = `${photoUuid}.jpg`;
+    const otherTenantDir = path.resolve(process.cwd(), 'uploads', 'attendance', '2');
+    await fs.mkdir(otherTenantDir, { recursive: true });
+    const otherFile = path.join(otherTenantDir, filename);
+    await fs.writeFile(otherFile, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    createdFiles.push(otherFile);
+
+    const mockDb = {
+      select: jest.fn(() => createSelectChain([])),
+    };
+    const service = new TrushiftService({ db: mockDb } as any);
+
+    await expect(
+      service.resolvePhotoPath(TENANT, filename, { id: 6, roleCode: 'admin' }),
+    ).rejects.toThrow(NotFoundException);
   });
 
   it('rejects attendance when mock GPS is reported (isMockLocation=true)', async () => {

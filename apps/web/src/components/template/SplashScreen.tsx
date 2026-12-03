@@ -2,12 +2,22 @@ import NexBuildIcon from "@/assets/nexbuildLogo.svg?react";
 import NexBuildIconWhite from "@/assets/nexbuildLogo-white.svg?react";
 import KingsIcon from "@/assets/kingsLogo.svg?react";
 import { Progress } from "@/components/ui";
+import { extractSubdomainSlug, getBrowserHostname } from "@/utils/tenantHost";
 
 export function SplashScreen() {
-  const activeTenantLogo =
+  const rawLogo =
     typeof window !== "undefined"
       ? localStorage.getItem("builderp_tenant_logo")
       : null;
+  const activeTenantLogo =
+    rawLogo && rawLogo !== "/assets/kings-logo.svg" ? rawLogo : null;
+  const savedTenantName =
+    typeof window !== "undefined"
+      ? localStorage.getItem("builderp_tenant_name")
+      : null;
+  const subSlug = extractSubdomainSlug(getBrowserHostname());
+  const displayName = savedTenantName || (subSlug ? subSlug.toUpperCase() : "NexBuild Cloud ERP");
+  const isKings = subSlug === "kings" || savedTenantName?.toLowerCase().includes("kings");
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-50 dark:bg-dark-900 transition-colors">
@@ -26,19 +36,23 @@ export function SplashScreen() {
           {/* Thin Divider */}
           <div className="h-8 w-px bg-slate-200 dark:bg-dark-700" />
 
-          {/* Tenant Emblem (Custom Uploaded Logo or Default Kings Crest) */}
+          {/* Tenant Emblem */}
           <div
-            title="Kings Builders & Developers"
-            className="flex items-center justify-center size-14 rounded-2xl bg-amber-50/60 dark:bg-dark-800 shadow-md border border-amber-200/60 dark:border-dark-700/80"
+            title={displayName}
+            className="flex items-center justify-center size-14 rounded-2xl bg-slate-100/80 dark:bg-dark-800 shadow-md border border-slate-200/80 dark:border-dark-700/80"
           >
             {activeTenantLogo ? (
               <img
                 src={activeTenantLogo}
-                alt="Tenant Logo"
+                alt={displayName}
                 className="size-9 max-h-9 max-w-9 object-contain drop-shadow-xs"
               />
-            ) : (
+            ) : isKings ? (
               <KingsIcon className="size-9 drop-shadow-xs" />
+            ) : (
+              <span className="text-base font-black text-slate-700 dark:text-slate-200">
+                {displayName.slice(0, 2).toUpperCase()}
+              </span>
             )}
           </div>
         </div>
@@ -54,7 +68,7 @@ export function SplashScreen() {
         </div>
 
         <p className="text-xs font-medium text-slate-500 dark:text-dark-400 mb-6">
-          Kings Builders &amp; Developers
+          {displayName}
         </p>
 
         {/* Sleek Modern Indeterminate Loading Bar */}

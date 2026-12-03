@@ -1,5 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { computeMonthlyEmployeeSummaries, ShiftRule } from './trushift-muster.util';
+import {
+  computeMonthlyEmployeeSummaries,
+  parseWeeklyOffDays,
+  serializeWeeklyOffDays,
+  ShiftRule,
+} from './trushift-muster.util';
 import { TrushiftAdminService } from './trushift-admin.service';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
@@ -150,5 +155,140 @@ describe('TrushiftAdminService & Muster Calculations', () => {
         reason: 'Forgot check-out',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('does NOT auto-mark Sunday as WO when weeklyOffDays is empty, and honors Admin-decided recurring and date-specific WO overrides', () => {
+    // 1. User with no recurring WO assigned (weeklyOffDays: []): Sundays remain A (past) / - (future)
+    const noWoDays = computeMonthlyEmployeeSummaries({
+      monthKey: '2026-12',
+      shift: DEFAULT_SHIFT,
+      weeklyOffDays: [],
+      punches: [],
+      holidays: [],
+      approvedLeaves: [],
+      now: new Date('2026-12-10T18:00:00+05:30'),
+    });
+    const noWoMap = new Map(noWoDays.map((d) => [d.date, d]));
+    expect(noWoMap.get('2026-12-06')?.code).toBe('A'); // Sunday past -> Absent, NOT WO
+    expect(noWoMap.get('2026-12-13')?.code).toBe('-'); // Sunday future -> Upcoming, NOT WO
+
+    // 2. Admin assigns Wednesday (3) recurring + date override WO on 2026-12-14 + cancels 2026-12-09 to Working
+    const customDays = computeMonthlyEmployeeSummaries({
+      monthKey: '2026-12',
+      shift: DEFAULT_SHIFT,
+      weeklyOffDays: [3],
+      weekOffOverrides: [
+        { offDate: '2026-12-09', overrideType: 'working', note: 'Urgent slab pour' },
+        { offDate: '2026-12-14', overrideType: 'wo', note: 'Compensatory off' },
+      ],
+      punches: [
+        // Worked full shift on Dec 2 (Wed, normally WO) -> stays Present with note
+        {
+          uuid: 'wo-work-in',
+          userId: 6,
+          siteId: 1,
+          punchType: 'check_in',
+          punchedAt: new Date('2026-12-02T09:00:00+05:30'),
+          distanceMeters: 10,
+          geofenceVerified: true,
+          photoUrl: 'https://example.com/in.jpg',
+          remarks: null,
+        },
+        {
+          uuid: 'wo-work-out',
+          userId: 6,
+          siteId: 1,
+          punchType: 'check_out',
+          punchedAt: new Date('2026-12-02T18:00:00+05:30'),
+          distanceMeters: 10,
+          geofenceVerified: true,
+          photoUrl: 'https://example.com/out.jpg',
+          remarks: null,
+        },
+      ],
+      holidays: [],
+      approvedLeaves: [],
+      now: new Date('2026-12-10T18:00:00+05:30'),
+    });
+    const customMap = new Map(customDays.map((d) => [d.date, d]));
+    expect(customMap.get('2026-12-02')?.code).toBe('P');
+    expect(customMap.get('2026-12-02')?.note).toBe('Worked on Week Off');
+    expect(customMap.get('2026-12-06')?.code).toBe('A'); // Sunday is working day
+    expect(customMap.get('2026-12-09')?.code).toBe('A'); // Overridden Wed -> working (past absent)
+    expect(customMap.get('2026-12-14')?.code).toBe('WO'); // Explicit Admin date override
+    expect(customMap.get('2026-12-14')?.note).toBe('Compensatory off');
+    expect(customMap.get('2026-12-16')?.code).toBe('WO'); // Future recurring Wed
+  });
+
+  it('normalizes weeklyOffDays parsing/serialization and blocks locked-month or invalid-date WO edits', async () => {
+    expect(parseWeeklyOffDays('7, 3, 7, 9, 0')).toEqual([3, 7]);
+    expect(parseWeeklyOffDays(null)).toEqual([]);
+    expect(serializeWeeklyOffDays([7, 6, 7])).toBe('6,7');
+    expect(serializeWeeklyOffDays([])).toBeNull();
+
+    // Locked month test for upsertUserWeekOffDates
+    let selectCall = 0;
+    const selectChain: any = {
+      from: jest.fn(() => selectChain),
+      where: jest.fn(async () => {
+        selectCall += 1;
+        if (selectCall === 1) return [{ id: 6 }]; // validUsers
+        if (selectCall === 2) return [{ id: 11, siteId: 0, monthKey: '2026-11' }]; // musterRollLocks
+        return []; // userSites / userShiftAssignments
+      }),
+    };
+    const service = new TrushiftAdminService({ db: { select: jest.fn(() => selectChain) } } as any);
+
+    await expect(
+      service.upsertUserWeekOffDates(TENANT, 1, {
+        userId: 6,
+        dates: ['2026-02-30'],
+        mode: 'wo',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.upsertUserWeekOffDates(TENANT, 1, {
+        userId: 6,
+        dates: ['2026-11-15'],
+        mode: 'wo',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('unlockMusterRoll deletes an active period lock and records an audit entry', async () => {
+    const deleteWhere = jest.fn(async () => ({ affectedRows: 1 }));
+    const deleteFn = jest.fn(() => ({ where: deleteWhere }));
+    const insertValues = jest.fn(async () => ({ insertId: 1 }));
+    const insertFn = jest.fn(() => ({ values: insertValues }));
+    const selectChain: any = {
+      from: jest.fn(() => selectChain),
+      where: jest.fn(() => selectChain),
+      limit: jest.fn(async () => [{ id: 19, tenantId: 1, monthKey: '2026-12', siteId: 0 }]),
+    };
+
+    const service = new TrushiftAdminService({
+      db: {
+        select: jest.fn(() => selectChain),
+        delete: deleteFn,
+        insert: insertFn,
+      },
+    } as any);
+
+    const res = await service.unlockMusterRoll(TENANT, 1, {
+      monthKey: '2026-12',
+      siteId: 0,
+      notes: 'Reopened to fix Week Offs',
+    });
+
+    expect(res).toEqual({ success: true, monthKey: '2026-12', siteId: 0 });
+    expect(deleteFn).toHaveBeenCalledTimes(1);
+    expect(insertFn).toHaveBeenCalledTimes(1);
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'trushift.muster_roll_unlock',
+        entityId: '2026-12:0',
+      }),
+    );
   });
 });

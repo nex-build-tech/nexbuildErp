@@ -1,29 +1,37 @@
+import type { PublicTenantConfig } from "@/app/contexts/tenant/context";
+import {
+  extractSubdomainSlug,
+  getBrowserHostname,
+  isAdminPortalHost,
+} from "@/utils/tenantHost";
+
 // ----------------------------------------------------------------------
-// Tenant Configuration: Subdomain → Brand Identity
-// Add more tenants here as they onboard.
+// Tenant Configuration: Subdomain -> Brand Identity
+// Backed dynamically by GET /api/v1/public/tenant-config with clean presets/fallbacks.
 // ----------------------------------------------------------------------
 
 export interface TenantBrandConfig {
   slug: string;
   name: string;
   tagline: string;
+  loginHeading: string;
   location: string;
-  heroImage: string;        // URL or public path
-  accentColor: string;      // Tailwind-safe hex
+  heroImage: string;
+  logoUrl?: string | null;
+  accentColor: string;
   accentColorDark: string;
-  logoInitials: string;     // Fallback initials badge
+  logoInitials: string;
   pattern: "grid" | "dots" | "diagonal" | "circuit" | "hexagon";
   stats: Array<{ label: string; value: string }>;
 }
 
-// Hardcoded tenant registry (extend as more tenants onboard)
 export const TENANT_REGISTRY: Record<string, TenantBrandConfig> = {
   kings: {
     slug: "kings",
     name: "Kings Builders & Developers",
     tagline: "Crafting Landmark Residences Since 1998",
+    loginHeading: "Welcome back",
     location: "Pune, Maharashtra, India",
-    // A royalty-themed high-rise cityscape from Unsplash (free license)
     heroImage:
       "https://images.unsplash.com/photo-1486325212027-8081e485255e?w=1200&q=80&fm=webp",
     accentColor: "#C5A04E",
@@ -37,87 +45,116 @@ export const TENANT_REGISTRY: Record<string, TenantBrandConfig> = {
     ],
   },
 
-  greenvalley: {
-    slug: "greenvalley",
-    name: "Green Valley Realty",
-    tagline: "Where Nature Meets Modern Living",
-    location: "Bangalore, Karnataka, India",
-    heroImage:
-      "https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=1200&q=80&fm=webp",
-    accentColor: "#2F855A",
-    accentColorDark: "#1C5E3D",
-    logoInitials: "GV",
-    pattern: "dots",
-    stats: [
-      { label: "Green Certifications", value: "18" },
-      { label: "Acres Developed", value: "340+" },
-      { label: "Happy Families", value: "5,200+" },
-    ],
-  },
-
-  skyline: {
-    slug: "skyline",
-    name: "Skyline Infrastructure Pvt Ltd",
-    tagline: "Engineering Tomorrow's Skylines",
-    location: "Mumbai, Maharashtra, India",
-    heroImage:
-      "https://images.unsplash.com/photo-1512453979798-5ea266f8880c?w=1200&q=80&fm=webp",
-    accentColor: "#2B6CB0",
-    accentColorDark: "#1A4F8A",
-    logoInitials: "SL",
-    pattern: "diagonal",
-    stats: [
-      { label: "High-Rises Built", value: "45+" },
-      { label: "Floors Constructed", value: "1,800+" },
-      { label: "City Footprint", value: "Mumbai" },
-    ],
-  },
-
-  // Default fallback for unknown tenants
   default: {
     slug: "default",
     name: "NexBuild ERP Platform",
     tagline: "Enterprise Construction & Realty Management",
-    location: "India",
+    loginHeading: "Welcome back",
+    location: "Multi-Tenant Cloud ERP",
     heroImage:
       "https://images.unsplash.com/photo-1503387762-592deb58ef4e?w=1200&q=80&fm=webp",
-    accentColor: "#3B82F6",
-    accentColorDark: "#1D4ED8",
+    accentColor: "#4F46E5",
+    accentColorDark: "#312E81",
     logoInitials: "NB",
     pattern: "circuit",
     stats: [
-      { label: "Active Tenants", value: "50+" },
-      { label: "Modules", value: "12+" },
-      { label: "Uptime", value: "99.9%" },
+      { label: "Cloud Isolation", value: "Strict" },
+      { label: "Security", value: "JWT + MFA" },
+      { label: "Uptime SLA", value: "99.9%" },
     ],
   },
 };
 
-/**
- * Detect tenant slug from the browser subdomain.
- * e.g.  kings.builderp.com  → "kings"
- *       localhost            → "kings" (dev default, change as needed)
- */
+function darkenHex(hex: string, amount = 0.25): string {
+  const clean = hex.replace("#", "").trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return "#1E293B";
+  const r = Math.max(0, Math.round(parseInt(full.slice(0, 2), 16) * (1 - amount)));
+  const g = Math.max(0, Math.round(parseInt(full.slice(2, 4), 16) * (1 - amount)));
+  const b = Math.max(0, Math.round(parseInt(full.slice(4, 6), 16) * (1 - amount)));
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
+function getInitials(name: string): string {
+  const words = (name || "NB")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return (words[0] || "NB").slice(0, 2).toUpperCase();
+}
+
 export function detectTenantSlug(): string {
-  if (typeof window === "undefined") return "default";
+  const sub = extractSubdomainSlug(getBrowserHostname());
+  if (sub) return sub;
+  return "kings";
+}
 
-  const hostname = window.location.hostname; // e.g. "kings.builderp.com"
-  const parts = hostname.split(".");
+export function buildDynamicTenantBrandConfig(
+  apiTenant: PublicTenantConfig | null,
+): TenantBrandConfig {
+  const hostname = getBrowserHostname();
 
-  // localhost / IP → use dev default
-  if (parts.length <= 1 || hostname === "localhost" || /^\d+\.\d+/.test(hostname)) {
-    return "kings"; // ← dev default tenant
+  if (isAdminPortalHost(hostname)) {
+    return {
+      slug: "platform-admin",
+      name: "NexBuild Platform Admin",
+      tagline: "SaaS Multi-Tenant Control Plane & Billing Console",
+      loginHeading: "Platform Root Sign In",
+      location: "Super Admin Control Plane",
+      heroImage: TENANT_REGISTRY.default.heroImage,
+      accentColor: "#4F46E5",
+      accentColorDark: "#312E81",
+      logoInitials: "SA",
+      pattern: "circuit",
+      stats: TENANT_REGISTRY.default.stats,
+    };
   }
 
-  const sub = parts[0].toLowerCase();
+  if (apiTenant) {
+    const preset = TENANT_REGISTRY[apiTenant.slug.toLowerCase()];
+    const primaryHex = apiTenant.primaryColor || preset?.accentColor || "#4F46E5";
+    const secondaryHex = apiTenant.secondaryColor || darkenHex(primaryHex, 0.25);
 
-  // Strip common www / app prefixes
-  if (sub === "www" || sub === "app") return "default";
+    return {
+      slug: apiTenant.slug,
+      name: apiTenant.name,
+      tagline: apiTenant.tagline || preset?.tagline || "Construction & Realty Workspace",
+      loginHeading: apiTenant.loginHeading || "Welcome back",
+      location: preset?.location || `${apiTenant.slug.toUpperCase()} Workspace`,
+      heroImage:
+        apiTenant.loginBackgroundUrl ||
+        preset?.heroImage ||
+        TENANT_REGISTRY.default.heroImage,
+      logoUrl:
+        apiTenant.logoUrl && apiTenant.logoUrl !== "/assets/kings-logo.svg"
+          ? apiTenant.logoUrl
+          : null,
+      accentColor: primaryHex,
+      accentColorDark: secondaryHex,
+      logoInitials: preset?.logoInitials || getInitials(apiTenant.name),
+      pattern: preset?.pattern || "grid",
+      stats: preset?.stats || [
+        { label: "Active Modules", value: String(apiTenant.modules?.length || 1) },
+        { label: "Access", value: apiTenant.mfaEnabled ? "MFA Protected" : "JWT" },
+        { label: "Status", value: (apiTenant.status || "active").toUpperCase() },
+      ],
+    };
+  }
 
-  return sub;
+  const fallbackSlug = extractSubdomainSlug(hostname) || "default";
+  return TENANT_REGISTRY[fallbackSlug] ?? TENANT_REGISTRY.default;
 }
 
 export function getTenantConfig(slug?: string): TenantBrandConfig {
   const key = (slug ?? detectTenantSlug()).toLowerCase();
-  return TENANT_REGISTRY[key] ?? TENANT_REGISTRY["default"];
+  return TENANT_REGISTRY[key] ?? TENANT_REGISTRY.default;
 }

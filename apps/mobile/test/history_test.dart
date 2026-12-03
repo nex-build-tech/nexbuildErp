@@ -144,7 +144,13 @@ void main() {
 
       // Verify Regularization Sheet is visible
       expect(find.byType(RegularizationRequestSheet), findsOneWidget);
-      expect(find.text('Request Regularization'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(RegularizationRequestSheet),
+          matching: find.text('Request Regularization'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Reason for Regularization'), findsOneWidget);
       expect(find.text('Submit Regularization Request'), findsOneWidget);
 

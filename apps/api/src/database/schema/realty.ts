@@ -48,7 +48,8 @@ export const reProjectSettings = mysqlTable(
   {
     id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
     uuid: varchar('uuid', { length: 36 }).notNull().unique(),
-    siteId: bigint('site_id', { mode: 'number' }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    siteId: bigint('site_id', { mode: 'number' }).notNull(),
     reraNo: varchar('rera_no', { length: 50 }),
     launchDate: timestamp('launch_date'),
     possessionDate: timestamp('possession_date'),
@@ -70,7 +71,8 @@ export const reProjectSettings = mysqlTable(
     updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
   },
   (table) => [
-    uniqueIndex('re_project_settings_site_idx').on(table.siteId),
+    index('re_project_settings_tenant_idx').on(table.tenantId),
+    uniqueIndex('re_project_settings_tenant_site_idx').on(table.tenantId, table.siteId),
   ]
 );
 

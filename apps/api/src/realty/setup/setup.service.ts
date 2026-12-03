@@ -21,6 +21,7 @@ import {
   reLetterTemplates,
   sites,
   companies,
+  tenants,
 } from '../../database/schema';
 import { eq, ne, and, asc, desc, sql, isNull, or } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
@@ -94,7 +95,15 @@ export class SetupService implements OnModuleInit {
         .select({ count: sql<number>`count(*)` })
         .from(reSalesDropdownMasters);
       if (Number(existing[0]?.count || 0) === 0) {
-        await this.seedDefaultSalesMasters(1);
+        const [defaultTenant] = await this.dbService.db
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(isNull(tenants.deletedAt))
+          .orderBy(asc(tenants.id))
+          .limit(1);
+        if (defaultTenant) {
+          await this.seedDefaultSalesMasters(defaultTenant.id);
+        }
       }
 
       // Ensure banner and images columns exist on re_project_settings
@@ -183,7 +192,7 @@ export class SetupService implements OnModuleInit {
     const [settings] = await this.dbService.db
       .select()
       .from(reProjectSettings)
-      .where(eq(reProjectSettings.siteId, siteId))
+      .where(and(eq(reProjectSettings.tenantId, tenantId), eq(reProjectSettings.siteId, siteId)))
       .limit(1);
 
     return {
@@ -253,7 +262,7 @@ export class SetupService implements OnModuleInit {
     const [existing] = await this.dbService.db
       .select()
       .from(reProjectSettings)
-      .where(eq(reProjectSettings.siteId, siteId))
+      .where(and(eq(reProjectSettings.tenantId, tenantId), eq(reProjectSettings.siteId, siteId)))
       .limit(1);
 
     if (existing) {
@@ -263,7 +272,7 @@ export class SetupService implements OnModuleInit {
           ...sanitizedData,
           updatedAt: new Date(),
         })
-        .where(eq(reProjectSettings.id, existing.id));
+        .where(and(eq(reProjectSettings.id, existing.id), eq(reProjectSettings.tenantId, tenantId)));
 
       const [updated] = await this.dbService.db
         .select()
@@ -273,6 +282,7 @@ export class SetupService implements OnModuleInit {
     } else {
       await this.dbService.db.insert(reProjectSettings).values({
         uuid: uuidv4(),
+        tenantId,
         siteId,
         ...sanitizedData,
       });
@@ -280,7 +290,7 @@ export class SetupService implements OnModuleInit {
       const [created] = await this.dbService.db
         .select()
         .from(reProjectSettings)
-        .where(eq(reProjectSettings.siteId, siteId));
+        .where(and(eq(reProjectSettings.tenantId, tenantId), eq(reProjectSettings.siteId, siteId)));
       return created;
     }
   }

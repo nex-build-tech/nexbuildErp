@@ -51,6 +51,7 @@ class AuthState {
     this.pendingOtpUsername,
     this.pendingOtpPhone,
     this.pendingOtpMessage,
+    this.pendingMfaChallengeToken,
   });
 
   final String? phoneNumber;
@@ -80,6 +81,7 @@ class AuthState {
   final String? pendingOtpUsername;
   final String? pendingOtpPhone;
   final String? pendingOtpMessage;
+  final String? pendingMfaChallengeToken;
 
   bool get isLiveErpSession =>
       accessToken != null && accessToken!.trim().isNotEmpty;
@@ -129,6 +131,7 @@ class AuthState {
     String? pendingOtpUsername,
     String? pendingOtpPhone,
     String? pendingOtpMessage,
+    String? pendingMfaChallengeToken,
     bool clearPendingOtp = false,
   }) {
     return AuthState(
@@ -163,6 +166,9 @@ class AuthState {
       pendingOtpMessage: clearPendingOtp
           ? null
           : (pendingOtpMessage ?? this.pendingOtpMessage),
+      pendingMfaChallengeToken: clearPendingOtp
+          ? null
+          : (pendingMfaChallengeToken ?? this.pendingMfaChallengeToken),
     );
   }
 }
@@ -330,6 +336,7 @@ class AuthNotifier extends Notifier<AuthState> {
           pendingOtpPhone: result['phone']?.toString() ?? '',
           pendingOtpMessage: result['message']?.toString() ??
               '6-digit verification code sent to your registered mobile number.',
+          pendingMfaChallengeToken: result['mfaChallengeToken']?.toString(),
           otpCountdown: 30,
           clearError: true,
         );
@@ -389,10 +396,18 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       Map<String, dynamic> result;
       try {
-        result = await _api.verifyOtp(userId: uid, otp: enteredOtp.trim());
+        result = await _api.verifyOtp(
+          userId: uid,
+          otp: enteredOtp.trim(),
+          mfaChallengeToken: state.pendingMfaChallengeToken,
+        );
       } on ApiException catch (e) {
         if (e.statusCode == 404) {
-          result = await _api.verify2fa(userId: uid, code: enteredOtp.trim());
+          result = await _api.verify2fa(
+            userId: uid,
+            code: enteredOtp.trim(),
+            mfaChallengeToken: state.pendingMfaChallengeToken,
+          );
         } else {
           rethrow;
         }
@@ -449,7 +464,10 @@ class AuthNotifier extends Notifier<AuthState> {
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final res = await _api.resendOtp(uid);
+      final res = await _api.resendOtp(
+        uid,
+        mfaChallengeToken: state.pendingMfaChallengeToken,
+      );
       state = state.copyWith(
         isLoading: false,
         otpCountdown: 30,

@@ -30,8 +30,13 @@ export const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
 
-  // CORS
+  // CORS & SaaS Domains
+  ROOT_DOMAIN: z.string().default('nexbuilderp.com'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  CORS_ALLOW_SUBDOMAINS: z
+    .string()
+    .transform((v) => v === 'true')
+    .default('true'),
 
   // Logging
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
@@ -63,6 +68,10 @@ export const envSchema = z.object({
     .string()
     .transform((v) => v === 'true')
     .default('true'),
+  REQUIRE_MFA_CHALLENGE_TOKEN: z
+    .string()
+    .transform((v) => v === 'true')
+    .default('false'),
 });
 
 export type Env = z.infer<typeof envSchema>;

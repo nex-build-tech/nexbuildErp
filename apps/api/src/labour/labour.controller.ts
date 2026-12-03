@@ -8,11 +8,14 @@ import {
 } from '@nestjs/common';
 import { LabourService } from './labour.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RequireModuleGuard } from '../common/guards/require-module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @Controller('labour')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RequireModuleGuard)
+@RequireModule('ATTENDANCE')
 export class LabourController {
   constructor(private readonly labourService: LabourService) {}
 

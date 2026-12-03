@@ -22,6 +22,9 @@ import {
   VerifyOtpDto,
   ResendOtpDto,
   UpdateProfileDto,
+  ExchangeHandoffDto,
+  PasswordResetRequestDto,
+  PasswordResetConfirmDto,
 } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser, CurrentTenant } from './decorators/auth.decorators';
@@ -32,6 +35,16 @@ import { TenantContext } from '../common/middleware/tenant.middleware';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  private setRefreshCookie(res: Response, refreshToken: string) {
+    res.cookie('refresh_token', refreshToken, {
+      httpOnly: true,
+      secure: process.env['NODE_ENV'] === 'production',
+      sameSite: 'lax',
+      path: '/api/v1/auth',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+  }
+
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login to tenant with username/email and password' })
@@ -39,23 +52,20 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
   async login(
     @Body() dto: LoginDto,
-    @CurrentTenant() tenant: TenantContext,
+    @CurrentTenant() tenant: TenantContext | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
 
-    const result = await this.authService.login(dto, tenant, ipAddress, userAgent);
+    const result = await this.authService.login(dto, tenant, ipAddress, userAgent, {
+      isPlatformHost: req.isPlatformHost,
+      resolvedHost: req.resolvedHost,
+    });
 
     if ((result as any).refreshToken) {
-      res.cookie('refresh_token', (result as any).refreshToken, {
-        httpOnly: true,
-        secure: process.env['NODE_ENV'] === 'production',
-        sameSite: 'lax',
-        path: '/api/v1/auth',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      });
+      this.setRefreshCookie(res, (result as any).refreshToken);
     }
 
     return result;
@@ -66,17 +76,17 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify 2FA TOTP code during two-step login' })
   async verifyTotp(
     @Body() dto: VerifyTotpDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.verifyTotpLogin(dto.userId, dto.code);
+    const result = await this.authService.verifyTotpLogin(
+      dto.userId,
+      dto.code,
+      tenant,
+      dto.mfaChallengeToken,
+    );
 
-    res.cookie('refresh_token', result.refreshToken, {
-      httpOnly: true,
-      secure: process.env['NODE_ENV'] === 'production',
-      sameSite: 'lax',
-      path: '/api/v1/auth',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    this.setRefreshCookie(res, result.refreshToken);
 
     return result;
   }
@@ -86,20 +96,22 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify 6-digit Mobile OTP during two-step login' })
   async verifyOtp(
     @Body() dto: VerifyOtpDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
-    const result = await this.authService.verifyMobileOtp(dto.userId, dto.otp, ipAddress, userAgent);
+    const result = await this.authService.verifyMobileOtp(
+      dto.userId,
+      dto.otp,
+      ipAddress,
+      userAgent,
+      tenant,
+      dto.mfaChallengeToken,
+    );
 
-    res.cookie('refresh_token', result.refreshToken, {
-      httpOnly: true,
-      secure: process.env['NODE_ENV'] === 'production',
-      sameSite: 'lax',
-      path: '/api/v1/auth',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    this.setRefreshCookie(res, result.refreshToken);
 
     return result;
   }
@@ -107,8 +119,65 @@ export class AuthController {
   @Post('otp/resend')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Resend 6-digit Mobile OTP' })
-  async resendOtp(@Body() dto: ResendOtpDto) {
-    return this.authService.resendMobileOtp(dto.userId);
+  async resendOtp(
+    @Body() dto: ResendOtpDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
+  ) {
+    return this.authService.resendMobileOtp(dto.userId, tenant, dto.mfaChallengeToken);
+  }
+
+  @Post('sso/exchange')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Exchange a one-time Super Admin workspace handoff token for a scoped session' })
+  async exchangeSsoHandoff(
+    @Body() dto: ExchangeHandoffDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+    const result = await this.authService.exchangeWorkspaceHandoff(
+      dto.handoffToken || dto.code || '',
+      tenant,
+      ipAddress,
+      userAgent,
+    );
+
+    this.setRefreshCookie(res, result.refreshToken);
+    return result;
+  }
+
+  @Post('password/reset-request')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Request a tenant-scoped password reset link/token' })
+  async requestPasswordReset(
+    @Body() dto: PasswordResetRequestDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
+    @Req() req: Request,
+  ) {
+    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+    return this.authService.requestPasswordReset(dto.identifier, tenant, ipAddress, userAgent);
+  }
+
+  @Post('password/reset-confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirm password reset token and set new password' })
+  async confirmPasswordReset(
+    @Body() dto: PasswordResetConfirmDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
+    @Req() req: Request,
+  ) {
+    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+    return this.authService.confirmPasswordReset(
+      dto.token,
+      dto.newPassword,
+      tenant,
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Post('2fa/generate')
@@ -149,19 +218,14 @@ export class AuthController {
   @ApiOperation({ summary: 'Refresh access token using refresh token' })
   async refresh(
     @Body() dto: RefreshTokenDto,
+    @CurrentTenant() tenant: TenantContext | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const token = dto.refreshToken || req.cookies?.['refresh_token'];
-    const result = await this.authService.refresh(token);
+    const result = await this.authService.refresh(token, tenant);
 
-    res.cookie('refresh_token', result.refreshToken, {
-      httpOnly: true,
-      secure: process.env['NODE_ENV'] === 'production',
-      sameSite: 'lax',
-      path: '/api/v1/auth',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    this.setRefreshCookie(res, result.refreshToken);
 
     return result;
   }

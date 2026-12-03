@@ -6,7 +6,7 @@ import axios from "@/utils/axios";
 import { isTokenValid, setSession } from "@/utils/jwt";
 import { AuthProvider as AuthContext, AuthContextType } from "./context";
 import { User } from "@/@types/user";
-import { applyThemePalette } from "@/utils/themePalette";
+import { applyTenantDocumentBranding } from "@/utils/themePalette";
 
 // ----------------------------------------------------------------------
 
@@ -35,6 +35,7 @@ const initialState: AuthContextType = {
   login: async () => {},
   verifyOtp: async () => {},
   resendOtp: async () => ({ success: true, message: "" }),
+  exchangeSsoHandoff: async () => {},
   cancelOtp: () => {},
   logout: async () => {},
   refreshUser: async () => null,
@@ -193,8 +194,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             user.name = user.fullName || user.username;
           }
 
-          if (tenant?.primaryColor) {
-            applyThemePalette(tenant.primaryColor);
+          if (tenant) {
+            applyTenantDocumentBranding(tenant);
+            if (tenant.slug) {
+              window.localStorage.setItem("active_tenant_slug", tenant.slug);
+            }
           }
 
           dispatch({
@@ -332,6 +336,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [state.isAuthenticated]);
 
+  const applyAuthSession = (data: any) => {
+    const authToken = data?.accessToken || data?.authToken;
+    const refreshToken = data?.refreshToken;
+    const user = data?.user as User;
+    const tenant = data?.tenant;
+
+    if (!authToken || !user) {
+      throw new Error("Invalid response from server");
+    }
+
+    user.name = user.fullName || user.username;
+    setSession(authToken, refreshToken);
+    window.localStorage.setItem("nexbuild_last_activity", String(Date.now()));
+    if (tenant?.slug) {
+      window.localStorage.setItem("active_tenant_slug", tenant.slug);
+    }
+
+    if (tenant) {
+      applyTenantDocumentBranding(tenant);
+    }
+
+    dispatch({
+      type: "LOGIN_SUCCESS",
+      payload: { user, tenant },
+    });
+  };
+
   const login = async (credentials: {
     username: string;
     password: string;
@@ -351,6 +382,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           fullName: data.fullName,
           phone: data.phone,
           message: data.message,
+          mfaChallengeToken: data.mfaChallengeToken,
         };
         dispatch({
           type: "OTP_CHALLENGE",
@@ -359,30 +391,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return challenge;
       }
 
-      const authToken = data?.accessToken || data?.authToken;
-      const refreshToken = data?.refreshToken;
-      const user = data?.user as User;
-      const tenant = data?.tenant;
-
-      if (!authToken || !user) {
-        throw new Error("Invalid response from server");
-      }
-
-      user.name = user.fullName || user.username;
-      setSession(authToken, refreshToken);
-      window.localStorage.setItem("nexbuild_last_activity", String(Date.now()));
-      if (tenant?.slug) {
-        window.localStorage.setItem("active_tenant_slug", tenant.slug);
-      }
-
-      if (tenant?.primaryColor) {
-        applyThemePalette(tenant.primaryColor);
-      }
-
-      dispatch({
-        type: "LOGIN_SUCCESS",
-        payload: { user, tenant },
-      });
+      applyAuthSession(data);
     } catch (err: any) {
       const errMsg =
         err?.response?.data?.message ||
@@ -399,39 +408,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyOtp = async ({
     userId,
     otp,
+    mfaChallengeToken,
   }: {
     userId: number;
     otp: string;
+    mfaChallengeToken?: string;
   }) => {
     dispatch({ type: "LOGIN_REQUEST" });
 
     try {
-      const response = await axios.post("/auth/otp/verify", { userId, otp });
-      const data = response.data?.data || response.data;
-      const authToken = data?.accessToken || data?.authToken;
-      const refreshToken = data?.refreshToken;
-      const user = data?.user as User;
-      const tenant = data?.tenant;
-
-      if (!authToken || !user) {
-        throw new Error("Invalid response from server");
-      }
-
-      user.name = user.fullName || user.username;
-      setSession(authToken, refreshToken);
-      window.localStorage.setItem("nexbuild_last_activity", String(Date.now()));
-      if (tenant?.slug) {
-        window.localStorage.setItem("active_tenant_slug", tenant.slug);
-      }
-
-      if (tenant?.primaryColor) {
-        applyThemePalette(tenant.primaryColor);
-      }
-
-      dispatch({
-        type: "LOGIN_SUCCESS",
-        payload: { user, tenant },
+      const response = await axios.post("/auth/otp/verify", {
+        userId,
+        otp,
+        ...(mfaChallengeToken ? { mfaChallengeToken } : {}),
       });
+      const data = response.data?.data || response.data;
+      applyAuthSession(data);
     } catch (err: any) {
       const rawMsg =
         err?.response?.data?.error?.message ||
@@ -451,9 +443,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const resendOtp = async (userId: number) => {
-    const res = await axios.post("/auth/otp/resend", { userId });
+  const resendOtp = async (userId: number, mfaChallengeToken?: string) => {
+    const res = await axios.post("/auth/otp/resend", {
+      userId,
+      ...(mfaChallengeToken ? { mfaChallengeToken } : {}),
+    });
     return res.data;
+  };
+
+  const exchangeSsoHandoff = async (code: string) => {
+    dispatch({ type: "LOGIN_REQUEST" });
+    try {
+      const response = await axios.post("/auth/sso/exchange", {
+        handoffToken: code,
+        code,
+      });
+      const data = response.data?.data || response.data;
+      applyAuthSession(data);
+    } catch (err: any) {
+      const errMsg =
+        err?.response?.data?.message ||
+        (err instanceof Error ? err.message : "Workspace SSO handoff failed");
+      dispatch({
+        type: "LOGIN_ERROR",
+        payload: {
+          errorMessage: Array.isArray(errMsg) ? errMsg.join(", ") : errMsg,
+        },
+      });
+      throw err;
+    }
   };
 
   const cancelOtp = () => {
@@ -468,6 +486,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (user) {
       user.name = user.fullName || user.username;
+      if (tenant) {
+        applyTenantDocumentBranding(tenant);
+      }
       dispatch({
         type: "UPDATE_USER",
         payload: { user, tenant },
@@ -489,6 +510,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         verifyOtp,
         resendOtp,
+        exchangeSsoHandoff,
         cancelOtp,
         logout,
         refreshUser,

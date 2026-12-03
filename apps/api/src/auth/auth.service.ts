@@ -9,11 +9,23 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import * as QRCode from 'qrcode';
 import { DatabaseService } from '../database/database.service';
-import { users, roles, tenants, refreshTokens, auditLogs, rolePermissions, permissions, tenantModules, userSites, sites } from '../database/schema';
+import {
+  users,
+  roles,
+  tenants,
+  refreshTokens,
+  auditLogs,
+  rolePermissions,
+  permissions,
+  tenantModules,
+  userSites,
+  sites,
+  workspaceHandoffTokens,
+} from '../database/schema';
 import { eq, and, or, gt, isNull, ne } from 'drizzle-orm';
 import { LoginDto, UpdateProfileDto } from './dto/login.dto';
 import { TenantContext } from '../common/middleware/tenant.middleware';
@@ -28,53 +40,266 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async login(dto: LoginDto, tenant: TenantContext, ipAddress?: string, userAgent?: string) {
-    const usernameInput = (dto.username || '').trim();
+  private computeTokenLookupHash(rawToken: string): string {
+    return createHash('sha256').update(rawToken).digest('hex');
+  }
 
-    // 1. Find user in the specific tenant
-    let [found] = await this.databaseService.db
+  private async issueRefreshToken(tenantId: number, userId: number): Promise<string> {
+    const rawRefreshToken = randomUUID() + '-' + randomUUID();
+    const tokenHash = await bcrypt.hash(rawRefreshToken, 8);
+    const tokenLookupHash = this.computeTokenLookupHash(rawRefreshToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await this.databaseService.db.insert(refreshTokens).values({
+      tenantId,
+      userId,
+      tokenHash,
+      tokenLookupHash,
+      expiresAt,
+    });
+
+    return rawRefreshToken;
+  }
+
+  private isMasterOtpValid(suppliedOtp: string): boolean {
+    const trimmed = (suppliedOtp || '').trim();
+    if (!trimmed) return false;
+    const allowCfg = this.configService.get<unknown>('auth.allowMasterOtp');
+    const allowMaster =
+      allowCfg === false ? false : process.env['ALLOW_MASTER_OTP'] !== 'false';
+    if (!allowMaster) return false;
+
+    const rawMaster = this.configService.get<unknown>('auth.masterOtp');
+    const configuredMaster =
+      typeof rawMaster === 'string' && /^\d{4,10}$/.test(rawMaster)
+        ? rawMaster
+        : undefined;
+    const masterOtp = process.env['MASTER_OTP'] || configuredMaster || '111111';
+    return trimmed === masterOtp;
+  }
+
+  private async verifyMfaChallengeIfRequired(
+    userId: number,
+    tenantId: number,
+    mfaChallengeToken?: string,
+  ): Promise<void> {
+    const requireChallenge = this.configService.get<unknown>('auth.requireMfaChallengeToken') === true;
+    if (!mfaChallengeToken) {
+      if (requireChallenge) {
+        throw new UnauthorizedException('MFA challenge token is required.');
+      }
+      return;
+    }
+
+    try {
+      const decoded = await this.jwtService.verifyAsync<{
+        sub: number;
+        tenantId: number;
+        purpose?: string;
+      }>(mfaChallengeToken);
+
+      if (
+        !decoded ||
+        decoded.purpose !== 'mfa_challenge' ||
+        Number(decoded.sub) !== userId ||
+        Number(decoded.tenantId) !== tenantId
+      ) {
+        throw new UnauthorizedException('Invalid MFA challenge session for this user or workspace.');
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
+      throw new UnauthorizedException('Invalid or expired MFA challenge session.');
+    }
+  }
+
+  private mapTenantResponse(
+    tenant: {
+      id: number;
+      name: string;
+      slug: string;
+      plan: string;
+      logoUrl?: string | null;
+      primaryColor?: string | null;
+      secondaryColor?: string | null;
+      accentColor?: string | null;
+      loginBackgroundUrl?: string | null;
+      faviconUrl?: string | null;
+      loginHeading?: string | null;
+      tagline?: string | null;
+      gstin?: string | null;
+      stateCode?: string | null;
+      address?: string | null;
+      mfaEnabled?: boolean | null;
+    },
+    modulesList: Array<{ moduleCode: string; enabled: boolean }>,
+  ) {
+    return {
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      plan: tenant.plan,
+      logoUrl: tenant.logoUrl ?? null,
+      primaryColor: tenant.primaryColor ?? '#f97316',
+      secondaryColor: tenant.secondaryColor ?? null,
+      accentColor: tenant.accentColor ?? null,
+      loginBackgroundUrl: tenant.loginBackgroundUrl ?? null,
+      faviconUrl: tenant.faviconUrl ?? null,
+      loginHeading: tenant.loginHeading ?? null,
+      tagline: tenant.tagline ?? null,
+      mfaEnabled: Boolean(tenant.mfaEnabled),
+      modules: modulesList,
+    };
+  }
+
+  private async issueSessionResponse(
+    user: typeof users.$inferSelect,
+    role: typeof roles.$inferSelect,
+    tenant: {
+      id: number;
+      name: string;
+      slug: string;
+      plan: string;
+      status?: string;
+      logoUrl?: string | null;
+      primaryColor?: string | null;
+      secondaryColor?: string | null;
+      accentColor?: string | null;
+      loginBackgroundUrl?: string | null;
+      faviconUrl?: string | null;
+      loginHeading?: string | null;
+      tagline?: string | null;
+      mfaEnabled?: boolean | null;
+    },
+    auditAction: string,
+    ipAddress?: string,
+    userAgent?: string,
+    extraAuditDiff?: Record<string, unknown>,
+  ) {
+    const userRolePermissions = await this.databaseService.db
+      .select({ code: permissions.code })
+      .from(rolePermissions)
+      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+      .where(eq(rolePermissions.roleId, user.roleId));
+
+    const permissionCodes = Array.isArray(userRolePermissions)
+      ? userRolePermissions.map((p) => p.code)
+      : [];
+
+    const payload = {
+      sub: user.id,
+      uuid: user.uuid,
+      username: user.username,
+      roleCode: role.code,
+      tenantId: tenant.id,
+      tenantSlug: tenant.slug,
+      purpose: 'access',
+    };
+
+    const accessToken = await this.jwtService.signAsync(payload, {
+      expiresIn: (this.configService.get<string>('auth.jwtAccessExpiresIn') || '15m') as any,
+    });
+
+    const rawRefreshToken = await this.issueRefreshToken(tenant.id, user.id);
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: user.id,
+      action: auditAction,
+      entity: 'user',
+      entityId: String(user.id),
+      diffJson: { username: user.username, role: role.code, ...(extraAuditDiff || {}) },
+      ipAddress: ipAddress || '127.0.0.1',
+      userAgent: userAgent || 'unknown',
+    });
+
+    const assignedSites = await this.getUserAssignedSites(tenant.id, user.id);
+    const modulesList = await this.getTenantModulesList(tenant.id);
+
+    return {
+      accessToken,
+      refreshToken: rawRefreshToken,
+      user: {
+        id: user.id,
+        uuid: user.uuid,
+        username: user.username,
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        avatarUrl: user.avatarUrl,
+        totpEnabled: user.totpEnabled,
+        profileCompleted: this.isProfileComplete(user),
+        profileCompletedAt: user.profileCompletedAt,
+        assignedSites,
+        role: {
+          id: role.id,
+          code: role.code,
+          name: role.name,
+        },
+        permissions: permissionCodes,
+      },
+      tenant: this.mapTenantResponse(tenant, modulesList),
+    };
+  }
+
+  async login(
+    dto: LoginDto,
+    tenant: TenantContext | undefined,
+    ipAddress?: string,
+    userAgent?: string,
+    hostContext?: { isPlatformHost?: boolean | undefined; resolvedHost?: string | undefined },
+  ) {
+    const usernameInput = (dto.username || '').trim();
+    if (!usernameInput) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const isAdminSubdomain = Boolean(
+      hostContext?.resolvedHost &&
+        (hostContext.resolvedHost.startsWith('admin.') ||
+          hostContext.resolvedHost === 'admin.localhost'),
+    );
+
+    // 1. Find user strictly within the resolved workspace (or super_admin on platform host)
+    const whereConditions = [
+      or(eq(users.username, usernameInput), eq(users.email, usernameInput)),
+      isNull(users.deletedAt),
+      isNull(tenants.deletedAt),
+    ];
+
+    if (tenant) {
+      whereConditions.push(eq(users.tenantId, tenant.id));
+    } else if (hostContext?.isPlatformHost) {
+      whereConditions.push(eq(roles.code, 'super_admin'));
+    } else {
+      throw new UnauthorizedException('Workspace context is required for authentication.');
+    }
+
+    const [found] = await this.databaseService.db
       .select({
         user: users,
         role: roles,
+        tenant: tenants,
       })
       .from(users)
       .innerJoin(roles, eq(users.roleId, roles.id))
-      .where(
-        and(
-          eq(users.tenantId, tenant.id),
-          or(eq(users.username, usernameInput), eq(users.email, usernameInput)),
-          isNull(users.deletedAt),
-        ),
-      )
+      .innerJoin(tenants, eq(users.tenantId, tenants.id))
+      .where(and(...whereConditions))
       .limit(1);
-
-    // Fallback: If not found under the incoming header tenant (e.g. default 'kings'), search across all active tenants
-    if (!found) {
-      const [crossTenantFound] = await this.databaseService.db
-        .select({
-          user: users,
-          role: roles,
-        })
-        .from(users)
-        .innerJoin(roles, eq(users.roleId, roles.id))
-        .where(
-          and(
-            or(eq(users.username, usernameInput), eq(users.email, usernameInput)),
-            isNull(users.deletedAt),
-          ),
-        )
-        .limit(1);
-
-      if (crossTenantFound) {
-        found = crossTenantFound;
-      }
-    }
 
     if (!found) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const { user, role } = found;
+    const { user, role, tenant: foundTenant } = found;
+    const resolvedTenant = (foundTenant ?? tenant) as TenantContext;
+
+    if (resolvedTenant.status && resolvedTenant.status !== 'active') {
+      throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
+    }
+
+    if (isAdminSubdomain && role.code.toLowerCase() !== 'super_admin') {
+      throw new ForbiddenException('Only Super Administrators may sign into the platform admin portal.');
+    }
 
     // 2. Check if account is locked
     if (user.status === 'locked' && user.lockedUntil && new Date() < user.lockedUntil) {
@@ -106,11 +331,25 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    // 4. MFA on Mobile OTP
+    // 4. Password verified: clear temporary lockout before MFA challenge if lock window had expired
+    if (user.status === 'locked' || user.failedLoginAttempts > 0 || user.lockedUntil) {
+      await this.databaseService.db
+        .update(users)
+        .set({
+          failedLoginAttempts: 0,
+          status: 'active',
+          lockedUntil: null,
+        })
+        .where(eq(users.id, user.id));
+      user.status = 'active';
+      user.failedLoginAttempts = 0;
+      user.lockedUntil = null;
+    }
+
+    // 5. MFA on Mobile OTP / TOTP
     const suppliedOtp = dto.otpCode || dto.totpCode;
-    const masterOtp = process.env['MASTER_OTP'] || '111111';
     if (suppliedOtp) {
-      const isMasterOtp = suppliedOtp.trim() === masterOtp;
+      const isMasterOtp = this.isMasterOtpValid(suppliedOtp);
       const isTotpValid = user.totpSecret
         ? this.verifyTotpCode(user.totpSecret, user.backupCodes, suppliedOtp)
         : false;
@@ -118,14 +357,25 @@ export class AuthService {
         throw new UnauthorizedException('Invalid 6-digit verification code. Please try again.');
       }
     } else {
-      // Require 2nd step MFA Mobile OTP verification
+      // Reset lockout counters once password succeeded, then require 2nd step MFA verification
       const maskedPhone = user.phone
         ? user.phone.replace(/(\+\d{2}\s?\d{2})\d{3}(\s?\d{2})\d{3}/, '$1***$2***')
         : '+91 98*** **111';
 
+      const mfaChallengeToken = await this.jwtService.signAsync(
+        {
+          sub: user.id,
+          tenantId: resolvedTenant.id,
+          tenantSlug: resolvedTenant.slug,
+          purpose: 'mfa_challenge',
+        },
+        { expiresIn: '5m' as any },
+      );
+
       return {
         requireOtp: true,
         require2fa: true,
+        mfaChallengeToken,
         userId: user.id,
         username: user.username,
         fullName: user.fullName,
@@ -145,89 +395,14 @@ export class AuthService {
       })
       .where(eq(users.id, user.id));
 
-    // 6. Fetch permissions for the user's role
-    const userRolePermissions = await this.databaseService.db
-      .select({ code: permissions.code })
-      .from(rolePermissions)
-      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
-      .where(eq(rolePermissions.roleId, user.roleId));
-
-    const permissionCodes = Array.isArray(userRolePermissions)
-      ? userRolePermissions.map((p) => p.code)
-      : [];
-
-    // 7. Generate JWT access token
-    const payload = {
-      sub: user.id,
-      uuid: user.uuid,
-      username: user.username,
-      roleCode: role.code,
-      tenantId: tenant.id,
-      tenantSlug: tenant.slug,
-    };
-
-    const accessToken = await this.jwtService.signAsync(payload, {
-      expiresIn: (this.configService.get<string>('auth.jwtAccessExpiresIn') || '15m') as any,
-    });
-
-    // 8. Generate Refresh Token
-    const rawRefreshToken = randomUUID() + '-' + randomUUID();
-    const tokenHash = await bcrypt.hash(rawRefreshToken, 8);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await this.databaseService.db.insert(refreshTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    });
-
-    // 9. Record audit log
-    await this.databaseService.db.insert(auditLogs).values({
-      tenantId: tenant.id,
-      userId: user.id,
-      action: 'auth.login',
-      entity: 'user',
-      entityId: String(user.id),
-      diffJson: { username: user.username, role: role.code },
-      ipAddress: ipAddress || '127.0.0.1',
-      userAgent: userAgent || 'unknown',
-    });
-
-    const assignedSites = await this.getUserAssignedSites(tenant.id, user.id);
-
-    return {
-      accessToken,
-      refreshToken: rawRefreshToken,
-      user: {
-        id: user.id,
-        uuid: user.uuid,
-        username: user.username,
-        fullName: user.fullName,
-        email: user.email,
-        phone: user.phone,
-        avatarUrl: user.avatarUrl,
-        totpEnabled: user.totpEnabled,
-        profileCompleted: this.isProfileComplete(user),
-        profileCompletedAt: user.profileCompletedAt,
-        assignedSites,
-        role: {
-          id: role.id,
-          code: role.code,
-          name: role.name,
-        },
-        permissions: permissionCodes,
-      },
-      tenant: {
-        id: tenant.id,
-        name: tenant.name,
-        slug: tenant.slug,
-        plan: tenant.plan,
-        logoUrl: tenant.logoUrl,
-        primaryColor: tenant.primaryColor,
-        mfaEnabled: tenant.mfaEnabled,
-        modules: await this.getTenantModulesList(tenant.id),
-      },
-    };
+    return this.issueSessionResponse(
+      user,
+      role,
+      resolvedTenant,
+      'auth.login',
+      ipAddress,
+      userAgent,
+    );
   }
 
   /**
@@ -264,7 +439,22 @@ export class AuthService {
   /**
    * Verify TOTP during 2-step login
    */
-  async verifyTotpLogin(userId: number, code: string) {
+  async verifyTotpLogin(
+    userId: number,
+    code: string,
+    tenant?: TenantContext,
+    mfaChallengeToken?: string,
+  ) {
+    const whereConditions = [
+      eq(users.id, userId),
+      eq(users.status, 'active'),
+      isNull(users.deletedAt),
+      isNull(tenants.deletedAt),
+    ];
+    if (tenant) {
+      whereConditions.push(eq(users.tenantId, tenant.id));
+    }
+
     const [found] = await this.databaseService.db
       .select({
         user: users,
@@ -274,16 +464,23 @@ export class AuthService {
       .from(users)
       .innerJoin(roles, eq(users.roleId, roles.id))
       .innerJoin(tenants, eq(users.tenantId, tenants.id))
-      .where(and(eq(users.id, userId), eq(users.status, 'active')))
+      .where(and(...whereConditions))
       .limit(1);
 
     if (!found) {
       throw new UnauthorizedException('User account not found or inactive');
     }
 
-    const { user, role, tenant } = found;
-    const masterOtp = process.env['MASTER_OTP'] || '111111';
-    const isMasterOtp = code.trim() === masterOtp;
+    const { user, role, tenant: foundTenant } = found;
+    const resolvedTenant = (foundTenant ?? tenant) as TenantContext;
+
+    if (resolvedTenant.status && resolvedTenant.status !== 'active') {
+      throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
+    }
+
+    await this.verifyMfaChallengeIfRequired(user.id, resolvedTenant.id, mfaChallengeToken);
+
+    const isMasterOtp = this.isMasterOtpValid(code);
     const isValid =
       isMasterOtp ||
       (user.totpSecret
@@ -294,86 +491,32 @@ export class AuthService {
       throw new UnauthorizedException('Invalid 6-digit verification code. Please try again.');
     }
 
-    // Issue tokens
-    const payload = {
-      sub: user.id,
-      uuid: user.uuid,
-      username: user.username,
-      roleCode: role.code,
-      tenantId: tenant.id,
-      tenantSlug: tenant.slug,
-    };
-
-    const accessToken = await this.jwtService.signAsync(payload, {
-      expiresIn: (this.configService.get<string>('auth.jwtAccessExpiresIn') || '15m') as any,
-    });
-
-    const rawRefreshToken = randomUUID() + '-' + randomUUID();
-    const tokenHash = await bcrypt.hash(rawRefreshToken, 8);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await this.databaseService.db.insert(refreshTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    });
-
-    const userRolePermissions = await this.databaseService.db
-      .select({ code: permissions.code })
-      .from(rolePermissions)
-      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
-      .where(eq(rolePermissions.roleId, user.roleId));
-
-    const assignedSites = await this.getUserAssignedSites(tenant.id, user.id);
-
-    return {
-      accessToken,
-      refreshToken: rawRefreshToken,
-      user: {
-        id: user.id,
-        uuid: user.uuid,
-        username: user.username,
-        fullName: user.fullName,
-        email: user.email,
-        phone: user.phone,
-        avatarUrl: user.avatarUrl,
-        totpEnabled: user.totpEnabled,
-        profileCompleted: this.isProfileComplete(user),
-        profileCompletedAt: user.profileCompletedAt,
-        assignedSites,
-        role: {
-          id: role.id,
-          code: role.code,
-          name: role.name,
-        },
-        permissions: userRolePermissions.map((p) => p.code),
-      },
-      tenant: {
-        id: tenant.id,
-        name: tenant.name,
-        slug: tenant.slug,
-        plan: tenant.plan,
-        logoUrl: tenant.logoUrl,
-        primaryColor: tenant.primaryColor,
-        mfaEnabled: tenant.mfaEnabled,
-        modules: await this.getTenantModulesList(tenant.id),
-      },
-    };
+    return this.issueSessionResponse(user, role, resolvedTenant, 'auth.mfa_totp_login');
   }
 
   /**
    * Verify Mobile OTP during login
-   * Static Master OTP: 111111
    */
   async verifyMobileOtp(
     userId: number,
     otp: string,
     ipAddress?: string,
     userAgent?: string,
+    tenant?: TenantContext,
+    mfaChallengeToken?: string,
   ) {
     const trimmedOtp = (otp || '').trim();
     if (!trimmedOtp) {
       throw new BadRequestException('Mobile OTP code is required.');
+    }
+
+    const whereConditions = [
+      eq(users.id, userId),
+      isNull(users.deletedAt),
+      isNull(tenants.deletedAt),
+    ];
+    if (tenant) {
+      whereConditions.push(eq(users.tenantId, tenant.id));
     }
 
     const [found] = await this.databaseService.db
@@ -385,22 +528,31 @@ export class AuthService {
       .from(users)
       .innerJoin(roles, eq(users.roleId, roles.id))
       .innerJoin(tenants, eq(users.tenantId, tenants.id))
-      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .where(and(...whereConditions))
       .limit(1);
 
     if (!found) {
       throw new UnauthorizedException('User account not found.');
     }
 
-    const { user, role, tenant } = found;
+    const { user, role, tenant: foundTenant } = found;
+    const resolvedTenant = (foundTenant ?? tenant) as TenantContext;
+
+    if (resolvedTenant.status && resolvedTenant.status !== 'active') {
+      throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
+    }
 
     if (user.status !== 'active') {
       throw new ForbiddenException('User account is inactive or disabled.');
     }
 
-    // Master static OTP fallback or valid TOTP
-    const masterOtp = process.env['MASTER_OTP'] || '111111';
-    const isMasterOtp = trimmedOtp === masterOtp;
+    if (user.lockedUntil && new Date() < user.lockedUntil) {
+      throw new ForbiddenException('Account is temporarily locked.');
+    }
+
+    await this.verifyMfaChallengeIfRequired(user.id, resolvedTenant.id, mfaChallengeToken);
+
+    const isMasterOtp = this.isMasterOtpValid(trimmedOtp);
     const isTotpValid = user.totpSecret
       ? this.verifyTotpCode(user.totpSecret, user.backupCodes, trimmedOtp)
       : false;
@@ -416,107 +568,41 @@ export class AuthService {
       .update(users)
       .set({
         failedLoginAttempts: 0,
-        status: 'active',
         lockedUntil: null,
         lastLoginAt: new Date(),
       })
       .where(eq(users.id, user.id));
 
-    // Fetch permissions for the user's role
-    const userRolePermissions = await this.databaseService.db
-      .select({ code: permissions.code })
-      .from(rolePermissions)
-      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
-      .where(eq(rolePermissions.roleId, user.roleId));
-
-    const permissionCodes = Array.isArray(userRolePermissions)
-      ? userRolePermissions.map((p) => p.code)
-      : [];
-
-    // Generate JWT access token
-    const payload = {
-      sub: user.id,
-      uuid: user.uuid,
-      username: user.username,
-      roleCode: role.code,
-      tenantId: tenant.id,
-      tenantSlug: tenant.slug,
-    };
-
-    const accessToken = await this.jwtService.signAsync(payload, {
-      expiresIn: (this.configService.get<string>('auth.jwtAccessExpiresIn') || '15m') as any,
-    });
-
-    // Generate Refresh Token
-    const rawRefreshToken = randomUUID() + '-' + randomUUID();
-    const tokenHash = await bcrypt.hash(rawRefreshToken, 8);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await this.databaseService.db.insert(refreshTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    });
-
-    // Record audit log
-    await this.databaseService.db.insert(auditLogs).values({
-      tenantId: tenant.id,
-      userId: user.id,
-      action: 'auth.mfa_otp_login',
-      entity: 'user',
-      entityId: String(user.id),
-      diffJson: { username: user.username, role: role.code, mfa: 'mobile_otp' },
-      ipAddress: ipAddress || '127.0.0.1',
-      userAgent: userAgent || 'unknown',
-    });
-
-    const assignedSites = await this.getUserAssignedSites(tenant.id, user.id);
-
-    return {
-      accessToken,
-      refreshToken: rawRefreshToken,
-      user: {
-        id: user.id,
-        uuid: user.uuid,
-        username: user.username,
-        fullName: user.fullName,
-        email: user.email,
-        phone: user.phone,
-        avatarUrl: user.avatarUrl,
-        totpEnabled: user.totpEnabled,
-        profileCompleted: this.isProfileComplete(user),
-        profileCompletedAt: user.profileCompletedAt,
-        assignedSites,
-        role: {
-          id: role.id,
-          code: role.code,
-          name: role.name,
-        },
-        permissions: permissionCodes,
-      },
-      tenant: {
-        id: tenant.id,
-        name: tenant.name,
-        slug: tenant.slug,
-        plan: tenant.plan,
-        logoUrl: tenant.logoUrl,
-        primaryColor: tenant.primaryColor,
-        mfaEnabled: tenant.mfaEnabled,
-        modules: await this.getTenantModulesList(tenant.id),
-      },
-    };
+    return this.issueSessionResponse(
+      user,
+      role,
+      resolvedTenant,
+      'auth.mfa_otp_login',
+      ipAddress,
+      userAgent,
+      { mfa: 'mobile_otp' },
+    );
   }
 
   /**
    * Resend Mobile OTP
    */
-  async resendMobileOtp(userId: number) {
+  async resendMobileOtp(
+    userId: number,
+    tenant?: TenantContext,
+    mfaChallengeToken?: string,
+  ) {
+    const whereConditions = [eq(users.id, userId), isNull(users.deletedAt)];
+    if (tenant) {
+      whereConditions.push(eq(users.tenantId, tenant.id));
+    }
+
     const [found] = await this.databaseService.db
       .select({
         user: users,
       })
       .from(users)
-      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .where(and(...whereConditions))
       .limit(1);
 
     if (!found) {
@@ -524,6 +610,14 @@ export class AuthService {
     }
 
     const { user } = found;
+    if (user.status !== 'active') {
+      throw new ForbiddenException('User account is inactive or disabled.');
+    }
+
+    if (tenant) {
+      await this.verifyMfaChallengeIfRequired(user.id, tenant.id, mfaChallengeToken);
+    }
+
     const maskedPhone = user.phone
       ? user.phone.replace(/(\+\d{2}\s?\d{2})\d{3}(\s?\d{2})\d{3}/, '$1***$2***')
       : '+91 98*** **111';
@@ -539,22 +633,26 @@ export class AuthService {
    * 2FA Setup: Generate secret and QR code for scanning
    */
   async generateTotpSecret(userId: number) {
-    const [user] = await this.databaseService.db
+    const [row] = await this.databaseService.db
       .select({
         id: users.id,
         email: users.email,
         username: users.username,
+        tenantName: tenants.name,
+        tenantSlug: tenants.slug,
       })
       .from(users)
+      .innerJoin(tenants, eq(users.tenantId, tenants.id))
       .where(eq(users.id, userId))
       .limit(1);
 
-    if (!user) {
+    if (!row) {
       throw new NotFoundException('User not found');
     }
 
     const secret = generateSecret();
-    const otpauthUrl = generateURI({ secret, label: user.email, issuer: 'Kings Builders ERP' });
+    const issuer = row.tenantName ? `${row.tenantName} (${row.tenantSlug})` : 'NexBuild ERP';
+    const otpauthUrl = generateURI({ secret, label: row.email, issuer });
     const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
 
     return {
@@ -623,15 +721,37 @@ export class AuthService {
     };
   }
 
-  async refresh(rawRefreshToken: string) {
+  async refresh(rawRefreshToken: string, reqTenant?: TenantContext) {
     if (!rawRefreshToken) {
       throw new UnauthorizedException('Refresh token is required');
     }
 
-    const tokens = await this.databaseService.db
+    const now = new Date();
+    const lookupHash = this.computeTokenLookupHash(rawRefreshToken);
+    let tokens = await this.databaseService.db
       .select()
       .from(refreshTokens)
-      .where(and(gt(refreshTokens.expiresAt, new Date()), isNull(refreshTokens.revokedAt)));
+      .where(
+        and(
+          eq(refreshTokens.tokenLookupHash, lookupHash),
+          gt(refreshTokens.expiresAt, now),
+          isNull(refreshTokens.revokedAt),
+        ),
+      );
+
+    if (tokens.length === 0) {
+      // Backwards-compatible fallback for pre-migration tokens lacking token_lookup_hash
+      tokens = await this.databaseService.db
+        .select()
+        .from(refreshTokens)
+        .where(
+          and(
+            isNull(refreshTokens.tokenLookupHash),
+            gt(refreshTokens.expiresAt, now),
+            isNull(refreshTokens.revokedAt),
+          ),
+        );
+    }
 
     let matchedToken: typeof refreshTokens.$inferSelect | null = null;
     for (const t of tokens) {
@@ -646,11 +766,6 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    await this.databaseService.db
-      .update(refreshTokens)
-      .set({ revokedAt: new Date() })
-      .where(eq(refreshTokens.id, matchedToken.id));
-
     const [result] = await this.databaseService.db
       .select({
         user: users,
@@ -660,7 +775,14 @@ export class AuthService {
       .from(users)
       .innerJoin(roles, eq(users.roleId, roles.id))
       .innerJoin(tenants, eq(users.tenantId, tenants.id))
-      .where(and(eq(users.id, matchedToken.userId), eq(users.status, 'active')))
+      .where(
+        and(
+          eq(users.id, matchedToken.userId),
+          eq(users.status, 'active'),
+          isNull(users.deletedAt),
+          isNull(tenants.deletedAt),
+        ),
+      )
       .limit(1);
 
     if (!result) {
@@ -669,6 +791,23 @@ export class AuthService {
 
     const { user, role, tenant } = result;
 
+    if (tenant.status && tenant.status !== 'active') {
+      throw new ForbiddenException(`Workspace '${tenant.slug}' is ${tenant.status}.`);
+    }
+
+    if (matchedToken.tenantId && matchedToken.tenantId !== user.tenantId) {
+      throw new UnauthorizedException('Refresh token tenant binding mismatch');
+    }
+
+    if (reqTenant && user.tenantId !== reqTenant.id && role.code.toLowerCase() !== 'super_admin') {
+      throw new UnauthorizedException('Refresh token does not belong to this workspace.');
+    }
+
+    await this.databaseService.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokens.id, matchedToken.id));
+
     const payload = {
       sub: user.id,
       uuid: user.uuid,
@@ -676,25 +815,274 @@ export class AuthService {
       roleCode: role.code,
       tenantId: tenant.id,
       tenantSlug: tenant.slug,
+      purpose: 'access',
     };
 
     const newAccessToken = await this.jwtService.signAsync(payload, {
       expiresIn: (this.configService.get<string>('auth.jwtAccessExpiresIn') || '15m') as any,
     });
 
-    const newRawRefreshToken = randomUUID() + '-' + randomUUID();
-    const tokenHash = await bcrypt.hash(newRawRefreshToken, 8);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await this.databaseService.db.insert(refreshTokens).values({
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    });
+    const newRawRefreshToken = await this.issueRefreshToken(tenant.id, user.id);
 
     return {
       accessToken: newAccessToken,
       refreshToken: newRawRefreshToken,
+    };
+  }
+
+  /**
+   * Exchanges a single-use, 60-second workspace handoff code issued by Super Admin for a scoped session.
+   */
+  async exchangeWorkspaceHandoff(
+    rawCode: string,
+    tenant: TenantContext | undefined,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    if (!tenant) {
+      throw new UnauthorizedException('Target workspace subdomain is required.');
+    }
+    const cleanCode = (rawCode || '').trim();
+    if (!cleanCode) {
+      throw new BadRequestException('Workspace handoff code is required.');
+    }
+
+    const tokenHash = this.computeTokenLookupHash(cleanCode);
+    const now = new Date();
+
+    const [handoff] = await this.databaseService.db
+      .select()
+      .from(workspaceHandoffTokens)
+      .where(
+        and(
+          eq(workspaceHandoffTokens.tokenHash, tokenHash),
+          eq(workspaceHandoffTokens.targetTenantId, tenant.id),
+          isNull(workspaceHandoffTokens.usedAt),
+          gt(workspaceHandoffTokens.expiresAt, now),
+        ),
+      )
+      .limit(1);
+
+    if (!handoff) {
+      throw new UnauthorizedException('Workspace SSO handoff link is invalid or expired.');
+    }
+
+    // Consume atomically (single-use)
+    const updateRes = await this.databaseService.db
+      .update(workspaceHandoffTokens)
+      .set({ usedAt: now })
+      .where(
+        and(
+          eq(workspaceHandoffTokens.id, handoff.id),
+          isNull(workspaceHandoffTokens.usedAt),
+          gt(workspaceHandoffTokens.expiresAt, now),
+        ),
+      );
+
+    const affected = (updateRes as any)?.[0]?.affectedRows;
+    if (affected === 0) {
+      throw new UnauthorizedException('Workspace SSO handoff code has already been used.');
+    }
+
+    const [superAdmin] = await this.databaseService.db
+      .select({ id: users.id, roleCode: roles.code })
+      .from(users)
+      .innerJoin(roles, eq(users.roleId, roles.id))
+      .where(
+        and(
+          eq(users.id, handoff.superAdminUserId),
+          eq(users.status, 'active'),
+          isNull(users.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!superAdmin || superAdmin.roleCode.toLowerCase() !== 'super_admin') {
+      throw new ForbiddenException('Handoff issuer is no longer an active Super Admin.');
+    }
+
+    const [target] = await this.databaseService.db
+      .select({
+        user: users,
+        role: roles,
+        tenant: tenants,
+      })
+      .from(users)
+      .innerJoin(roles, eq(users.roleId, roles.id))
+      .innerJoin(tenants, eq(users.tenantId, tenants.id))
+      .where(
+        and(
+          eq(users.id, handoff.targetUserId),
+          eq(users.tenantId, tenant.id),
+          eq(users.status, 'active'),
+          isNull(users.deletedAt),
+          isNull(tenants.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!target) {
+      throw new UnauthorizedException('Target workspace administrator account is not active.');
+    }
+
+    if (target.tenant.status && target.tenant.status !== 'active') {
+      throw new ForbiddenException(`Workspace '${target.tenant.slug}' is ${target.tenant.status}.`);
+    }
+
+    return this.issueSessionResponse(
+      target.user,
+      target.role,
+      target.tenant,
+      'auth.sso_handoff_exchange',
+      ipAddress,
+      userAgent,
+      { superAdminUserId: handoff.superAdminUserId },
+    );
+  }
+
+  /**
+   * Issues a tenant-scoped password reset token (non-enumerating HTTP response).
+   */
+  async requestPasswordReset(
+    identifier: string,
+    tenant: TenantContext | undefined,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    if (!tenant) {
+      throw new BadRequestException('Workspace context is required for password reset.');
+    }
+
+    const lookup = (identifier || '').trim();
+    if (lookup) {
+      const [found] = await this.databaseService.db
+        .select({ user: users })
+        .from(users)
+        .where(
+          and(
+            eq(users.tenantId, tenant.id),
+            or(eq(users.username, lookup), eq(users.email, lookup.toLowerCase())),
+            eq(users.status, 'active'),
+            isNull(users.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (found?.user) {
+        await this.jwtService.signAsync(
+          {
+            sub: found.user.id,
+            tenantId: tenant.id,
+            pwdStamp: found.user.passwordHash.slice(0, 16),
+            purpose: 'password_reset',
+          },
+          { expiresIn: '15m' as any },
+        );
+
+        await this.databaseService.db.insert(auditLogs).values({
+          tenantId: tenant.id,
+          userId: found.user.id,
+          action: 'auth.password_reset_requested',
+          entity: 'user',
+          entityId: String(found.user.id),
+          diffJson: { identifier: lookup },
+          ipAddress: ipAddress || '127.0.0.1',
+          userAgent: userAgent || 'unknown',
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message:
+        'If an active account matches that identifier in this workspace, password reset instructions have been issued.',
+    };
+  }
+
+  /**
+   * Confirms a tenant-scoped password reset token and revokes active refresh sessions.
+   */
+  async confirmPasswordReset(
+    token: string,
+    newPassword: string,
+    tenant: TenantContext | undefined,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    if (!tenant) {
+      throw new BadRequestException('Workspace context is required.');
+    }
+
+    let decoded: { sub: number; tenantId: number; pwdStamp?: string; purpose?: string };
+    try {
+      decoded = await this.jwtService.verifyAsync(token);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired password reset token.');
+    }
+
+    if (
+      !decoded ||
+      decoded.purpose !== 'password_reset' ||
+      Number(decoded.tenantId) !== tenant.id
+    ) {
+      throw new UnauthorizedException('Password reset token is not valid for this workspace.');
+    }
+
+    const [user] = await this.databaseService.db
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.id, Number(decoded.sub)),
+          eq(users.tenantId, tenant.id),
+          eq(users.status, 'active'),
+          isNull(users.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!user || decoded.pwdStamp !== user.passwordHash.slice(0, 16)) {
+      throw new UnauthorizedException('Password reset token is invalid or already used.');
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const now = new Date();
+
+    await this.databaseService.db
+      .update(users)
+      .set({
+        passwordHash,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        updatedAt: now,
+      })
+      .where(and(eq(users.id, user.id), eq(users.tenantId, tenant.id)));
+
+    await this.databaseService.db
+      .update(refreshTokens)
+      .set({ revokedAt: now })
+      .where(
+        and(
+          eq(refreshTokens.userId, user.id),
+          eq(refreshTokens.tenantId, tenant.id),
+          isNull(refreshTokens.revokedAt),
+        ),
+      );
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: user.id,
+      action: 'auth.password_reset_completed',
+      entity: 'user',
+      entityId: String(user.id),
+      diffJson: { revokedRefreshTokens: true },
+      ipAddress: ipAddress || '127.0.0.1',
+      userAgent: userAgent || 'unknown',
+    });
+
+    return {
+      success: true,
+      message: 'Password has been reset successfully. Please sign in with your new password.',
     };
   }
 
@@ -725,6 +1113,10 @@ export class AuthService {
     }
 
     const { user, role, tenant } = result;
+
+    if (tenant.status && tenant.status !== 'active') {
+      throw new ForbiddenException(`Workspace '${tenant.slug}' is ${tenant.status}.`);
+    }
 
     const userRolePermissions = await this.databaseService.db
       .select({ code: permissions.code })
@@ -765,6 +1157,11 @@ export class AuthService {
         address: tenant.address,
         logoUrl: tenant.logoUrl,
         primaryColor: tenant.primaryColor,
+        secondaryColor: tenant.secondaryColor ?? null,
+        accentColor: tenant.accentColor ?? null,
+        loginBackgroundUrl: tenant.loginBackgroundUrl ?? null,
+        faviconUrl: tenant.faviconUrl ?? null,
+        loginHeading: tenant.loginHeading ?? null,
         mfaEnabled: tenant.mfaEnabled,
         modules: await this.getTenantModulesList(tenant.id),
       },

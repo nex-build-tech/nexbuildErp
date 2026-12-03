@@ -303,9 +303,9 @@ export default function TrushiftShiftsMasterPage() {
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span>Weekly Off Day:</span>
+                        <span>Shift Reference Off:</span>
                         <span className="font-semibold text-gray-800 dark:text-gray-200">
-                          {weekOffLabel}
+                          {weekOffLabel} (Ref only)
                         </span>
                       </div>
                       <div className="flex justify-between">
@@ -434,7 +434,7 @@ export default function TrushiftShiftsMasterPage() {
                     }
                   />
                   <FormSelect
-                    label="Weekly Off Day"
+                    label="Default Off Reference (Staff WO is set per-user by Admin)"
                     value={formData.weeklyOffDay}
                     onChange={(e) =>
                       setFormData((p) => ({ ...p, weeklyOffDay: Number(e.target.value) }))

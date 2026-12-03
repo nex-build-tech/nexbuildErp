@@ -2,10 +2,13 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../database/database.service';
 import {
   tenants,
+  tenantDomains,
   users,
   roles,
   sites,
@@ -14,66 +17,94 @@ import {
   rolePermissions,
   units,
   tenantModules,
+  auditLogs,
+  workspaceHandoffTokens,
 } from '../database/schema';
-import { eq, desc, sql, count, and } from 'drizzle-orm';
-import { randomUUID } from 'crypto';
-const uuidv4 = () => randomUUID();
+import { eq, desc, count, and, isNull, inArray } from 'drizzle-orm';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
+import { RESERVED_SUBDOMAINS } from '../common/middleware/tenant.middleware';
+import {
+  AddTenantDomainDto,
+  CreateTenantDto,
+  UpdateBrandingDto,
+  UpdateTenantPlanDto,
+} from './dto/super-admin.dto';
 
-export interface CreateTenantDto {
-  name: string;
-  slug: string;
-  plan?: string;
-  maxUsers?: number;
-  gstin?: string;
-  pan?: string;
-  stateCode?: string;
-  address?: string;
-  primaryColor?: string;
-  tagline?: string;
-  logoUrl?: string;
-
-  // Boss / Owner Credentials (Role: boss)
-  bossUsername?: string;
-  bossEmail?: string;
-  bossPassword?: string;
-  bossPhone?: string;
-  bossFullName?: string;
-
-  // Administrator Credentials (Role: admin)
-  adminUsername?: string;
-  adminEmail?: string;
-  adminPassword?: string;
-  adminPhone?: string;
-  adminFullName?: string;
-}
-
-export interface UpdateBrandingDto {
-  name?: string;
-  primaryColor?: string;
-  logoUrl?: string;
-  tagline?: string;
-  branding?: string;
-}
+const uuidv4 = () => randomUUID();
 
 @Injectable()
 export class SuperAdminService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly jwtService: JwtService,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
 
+  private getRootDomain(): string {
+    return (
+      this.configService?.get<string>('app.rootDomain') ||
+      process.env['ROOT_DOMAIN'] ||
+      'nexbuilderp.com'
+    )
+      .toLowerCase()
+      .trim()
+      .replace(/^\.+/, '');
+  }
+
+  private assertSafeAssetUrl(value?: string | null, fieldName = 'URL'): string | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (
+      /^https?:\/\//i.test(trimmed) ||
+      trimmed.startsWith('/') ||
+      /^data:image\/(png|jpeg|jpg|webp|svg\+xml|x-icon);base64,/i.test(trimmed)
+    ) {
+      return trimmed;
+    }
+    throw new BadRequestException(
+      `${fieldName} must be an http(s) URL, relative asset path, or base64 image data URI.`,
+    );
+  }
+
+  private async findTenantOrThrow(id: number) {
+    const [t] = await this.databaseService.db
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.id, id), isNull(tenants.deletedAt)))
+      .limit(1);
+
+    if (!t) {
+      throw new NotFoundException(`Tenant with ID ${id} not found.`);
+    }
+    return t;
+  }
+
   /**
-   * List all onboarded tenants with real-time platform metrics
+   * List all onboarded tenants with real-time platform metrics and domain bindings
    */
   async getAllTenants() {
+    const rootDomain = this.getRootDomain();
     const tenantList = await this.databaseService.db
       .select()
       .from(tenants)
+      .where(isNull(tenants.deletedAt))
       .orderBy(desc(tenants.createdAt));
 
-    // Aggregate counts per tenant
+    const allDomains = await this.databaseService.db
+      .select()
+      .from(tenantDomains);
+
+    const domainsByTenant = new Map<number, typeof allDomains>();
+    for (const d of allDomains) {
+      const arr = domainsByTenant.get(d.tenantId) ?? [];
+      arr.push(d);
+      domainsByTenant.set(d.tenantId, arr);
+    }
+
     const enriched = await Promise.all(
       tenantList.map(async (t) => {
         const [siteCountRes] = await this.databaseService.db
@@ -84,7 +115,7 @@ export class SuperAdminService {
         const [userCountRes] = await this.databaseService.db
           .select({ val: count() })
           .from(users)
-          .where(eq(users.tenantId, t.id));
+          .where(and(eq(users.tenantId, t.id), isNull(users.deletedAt)));
 
         const [poCountRes] = await this.databaseService.db
           .select({ val: count() })
@@ -96,11 +127,17 @@ export class SuperAdminService {
           .from(tenantModules)
           .where(eq(tenantModules.tenantId, t.id));
 
+        const domList = domainsByTenant.get(t.id) ?? [];
+        const primaryDomain =
+          domList.find((d) => d.isPrimary && d.verificationStatus === 'verified') || domList[0];
+
         return {
           id: t.id,
           uuid: t.uuid,
           name: t.name,
           slug: t.slug,
+          primaryHostname: primaryDomain?.hostname || `${t.slug}.${rootDomain}`,
+          domains: domList,
           status: t.status,
           plan: t.plan,
           maxUsers: t.maxUsers,
@@ -109,7 +146,12 @@ export class SuperAdminService {
           stateCode: t.stateCode,
           address: t.address,
           primaryColor: t.primaryColor || '#c5a04e',
+          secondaryColor: t.secondaryColor || null,
+          accentColor: t.accentColor || null,
           logoUrl: t.logoUrl,
+          loginBackgroundUrl: t.loginBackgroundUrl || null,
+          faviconUrl: t.faviconUrl || null,
+          loginHeading: t.loginHeading || null,
           tagline: t.tagline,
           mfaEnabled: t.mfaEnabled,
           createdAt: t.createdAt,
@@ -127,44 +169,55 @@ export class SuperAdminService {
   }
 
   /**
-   * Get single tenant details
+   * Get single tenant details including users, domains, and modules
    */
   async getTenantById(id: number) {
-    const [t] = await this.databaseService.db
-      .select()
-      .from(tenants)
-      .where(eq(tenants.id, id))
-      .limit(1);
+    const t = await this.findTenantOrThrow(id);
 
-    if (!t) {
-      throw new NotFoundException(`Tenant with ID ${id} not found.`);
-    }
-
-    const tenantUsers = await this.databaseService.db
-      .select({
-        id: users.id,
-        username: users.username,
-        fullName: users.fullName,
-        email: users.email,
-        phone: users.phone,
-        status: users.status,
-      })
-      .from(users)
-      .where(eq(users.tenantId, t.id));
+    const [tenantUsers, domains, modules] = await Promise.all([
+      this.databaseService.db
+        .select({
+          id: users.id,
+          username: users.username,
+          fullName: users.fullName,
+          email: users.email,
+          phone: users.phone,
+          status: users.status,
+        })
+        .from(users)
+        .where(and(eq(users.tenantId, t.id), isNull(users.deletedAt))),
+      this.databaseService.db
+        .select()
+        .from(tenantDomains)
+        .where(eq(tenantDomains.tenantId, t.id)),
+      this.databaseService.db
+        .select()
+        .from(tenantModules)
+        .where(eq(tenantModules.tenantId, t.id)),
+    ]);
 
     return {
       ...t,
       users: tenantUsers,
+      domains,
+      modules,
     };
   }
 
   /**
-   * Create a new tenant & provision initial roles and admin user
+   * Create a new tenant, subdomain mapping, default modules, operational roles, and initial admin users
    */
-  async createTenant(dto: CreateTenantDto) {
+  async createTenant(dto: CreateTenantDto, callerId?: number) {
     const cleanSlug = dto.slug.toLowerCase().trim().replace(/[^a-z0-9-]/g, '');
+    if (cleanSlug.length < 2 || !/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(cleanSlug)) {
+      throw new BadRequestException(
+        'Tenant subdomain slug must start and end with alphanumeric characters and be at least 2 characters.',
+      );
+    }
+    if (RESERVED_SUBDOMAINS.has(cleanSlug)) {
+      throw new BadRequestException(`Subdomain slug '${cleanSlug}' is reserved by the platform.`);
+    }
 
-    // Check slug uniqueness
     const [existing] = await this.databaseService.db
       .select({ id: tenants.id })
       .from(tenants)
@@ -175,13 +228,29 @@ export class SuperAdminService {
       throw new BadRequestException(`Tenant subdomain slug '${cleanSlug}' is already taken.`);
     }
 
+    const rootDomain = this.getRootDomain();
+    const primaryHostname = `${cleanSlug}.${rootDomain}`;
+    const [existingDomain] = await this.databaseService.db
+      .select({ id: tenantDomains.id })
+      .from(tenantDomains)
+      .where(eq(tenantDomains.hostname, primaryHostname))
+      .limit(1);
+
+    if (existingDomain) {
+      throw new BadRequestException(`Domain '${primaryHostname}' is already registered.`);
+    }
+
     const tenantUuid = uuidv4();
     const primaryColor = dto.primaryColor || '#c5a04e';
+    const logoUrl = this.assertSafeAssetUrl(dto.logoUrl, 'logoUrl') ?? null;
+    const loginBackgroundUrl =
+      this.assertSafeAssetUrl(dto.loginBackgroundUrl, 'loginBackgroundUrl') ?? null;
+    const faviconUrl = this.assertSafeAssetUrl(dto.faviconUrl, 'faviconUrl') ?? null;
 
     // 1. Insert tenant
     await this.databaseService.db.insert(tenants).values({
       uuid: tenantUuid,
-      name: dto.name,
+      name: dto.name.trim(),
       slug: cleanSlug,
       status: 'active',
       plan: dto.plan || 'enterprise',
@@ -198,8 +267,13 @@ export class SuperAdminService {
       stateCode: dto.stateCode || '27',
       address: dto.address || null,
       primaryColor,
+      secondaryColor: dto.secondaryColor || null,
+      accentColor: dto.accentColor || null,
       tagline: dto.tagline || 'Builders & Developers',
-      logoUrl: dto.logoUrl || null,
+      loginHeading: dto.loginHeading || null,
+      logoUrl,
+      loginBackgroundUrl,
+      faviconUrl,
     });
 
     const [created] = await this.databaseService.db
@@ -212,15 +286,34 @@ export class SuperAdminService {
       throw new BadRequestException('Failed to create tenant.');
     }
 
-    // 1b. Enable REALTY_SALES module by default for the new tenant
-    await this.databaseService.db
-      .insert(tenantModules)
-      .values({
-        tenantId: created.id,
-        moduleCode: 'REALTY_SALES',
-        enabled: true,
-      })
-      .onDuplicateKeyUpdate({ set: { enabled: true } });
+    // 1b. Register primary subdomain mapping in tenant_domains
+    await this.databaseService.db.insert(tenantDomains).values({
+      uuid: uuidv4(),
+      tenantId: created.id,
+      hostname: primaryHostname,
+      subdomain: cleanSlug,
+      domainType: 'subdomain',
+      isPrimary: true,
+      verificationStatus: 'verified',
+      verifiedAt: new Date(),
+    });
+
+    // 1c. Enable initial modules (defaults to REALTY_SALES when omitted)
+    const moduleCodes =
+      dto.modules && dto.modules.length > 0
+        ? Array.from(new Set(dto.modules.map((m) => m.trim().toUpperCase()).filter(Boolean)))
+        : ['REALTY_SALES'];
+
+    for (const moduleCode of moduleCodes) {
+      await this.databaseService.db
+        .insert(tenantModules)
+        .values({
+          tenantId: created.id,
+          moduleCode,
+          enabled: true,
+        })
+        .onDuplicateKeyUpdate({ set: { enabled: true } });
+    }
 
     // 2. Provision default roles for this new tenant
     const defaultRoles = [
@@ -232,6 +325,9 @@ export class SuperAdminService {
       { code: 'crm_exec', name: 'CRM / Post-Sales Executive', description: 'Post-sales management, demands, and documentation' },
       { code: 'crm_accounts', name: 'Collections Accountant', description: 'Receipt verification, bouncing, and ledger reconciliation' },
       { code: 'channel_partner', name: 'Channel Partner', description: 'External broker portal for lead tagging and brokerage' },
+      { code: 'store', name: 'Store Keeper', description: 'GRN inspection, inventory management, material issues and transfers' },
+      { code: 'purchase', name: 'Purchase Officer', description: 'Indents, RFQs, vendor quotations, and Purchase Orders' },
+      { code: 'sitemgr', name: 'Site Manager', description: 'Site indents, material receipt at site, site-level consumption' },
       { code: 'employee', name: 'Employee', description: 'General field & office employee with TruShift attendance and self-service access' },
     ];
 
@@ -249,41 +345,48 @@ export class SuperAdminService {
       const [rRow] = await this.databaseService.db
         .select({ id: roles.id })
         .from(roles)
-        .where(sql`${roles.tenantId} = ${created.id} AND ${roles.code} = ${r.code}`)
+        .where(and(eq(roles.tenantId, created.id), eq(roles.code, r.code)))
         .limit(1);
 
       if (rRow) seededRoleIds[r.code] = rRow.id;
     }
 
-    // 3. Map all system permissions to boss and admin roles
+    // 3. Map role permissions cleanly
     const allPerms = await this.databaseService.db
-      .select({ id: permissions.id, code: permissions.code })
+      .select({ id: permissions.id, code: permissions.code, module: permissions.module })
       .from(permissions);
 
-    if (allPerms.length > 0) {
-      if (seededRoleIds['boss']) {
-        for (const p of allPerms) {
-          await this.databaseService.db
-            .insert(rolePermissions)
-            .values({
-              roleId: seededRoleIds['boss'],
-              permissionId: p.id,
-            })
-            .onDuplicateKeyUpdate({ set: { roleId: seededRoleIds['boss'] } });
-        }
-      }
-      if (seededRoleIds['admin']) {
-        for (const p of allPerms) {
-          if (!p.code.startsWith('super_admin.') && !p.code.startsWith('platform.')) {
-            await this.databaseService.db
-              .insert(rolePermissions)
-              .values({
-                roleId: seededRoleIds['admin'],
-                permissionId: p.id,
-              })
-              .onDuplicateKeyUpdate({ set: { roleId: seededRoleIds['admin'] } });
-          }
-        }
+    const rolePermSets: Array<{
+      roleId: number | undefined;
+      filter: (p: (typeof allPerms)[number]) => boolean;
+    }> = [
+      { roleId: seededRoleIds['boss'], filter: () => true },
+      {
+        roleId: seededRoleIds['admin'],
+        filter: (p) => !p.code.startsWith('super_admin.') && !p.code.startsWith('platform.'),
+      },
+      {
+        roleId: seededRoleIds['store'],
+        filter: (p) => ['grn', 'stock', 'warehouse', 'item'].includes(p.module),
+      },
+      {
+        roleId: seededRoleIds['purchase'],
+        filter: (p) => ['po', 'supplier', 'item'].includes(p.module) || p.code === 'report.view',
+      },
+      {
+        roleId: seededRoleIds['sitemgr'],
+        filter: (p) => ['po.view', 'grn.view', 'stock.view', 'stock.issue'].includes(p.code),
+      },
+    ];
+
+    for (const { roleId, filter } of rolePermSets) {
+      if (!roleId) continue;
+      for (const p of allPerms) {
+        if (!filter(p)) continue;
+        await this.databaseService.db
+          .insert(rolePermissions)
+          .values({ roleId, permissionId: p.id })
+          .onDuplicateKeyUpdate({ set: { roleId } });
       }
     }
 
@@ -337,7 +440,7 @@ export class SuperAdminService {
       });
     }
 
-    // 6. Seed default Indian Units of Measure
+    // 6. Seed default Units of Measure
     const unitDefs = [
       { code: 'BAG', name: 'Bags', symbol: 'bag' },
       { code: 'MT', name: 'Metric Ton', symbol: 'mt' },
@@ -358,8 +461,29 @@ export class SuperAdminService {
       });
     }
 
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: created.id,
+        userId: callerId,
+        action: 'super_admin.tenant_created',
+        entity: 'tenant',
+        entityId: String(created.id),
+        diffJson: {
+          slug: cleanSlug,
+          hostname: primaryHostname,
+          plan: created.plan,
+          maxUsers: created.maxUsers,
+          modules: moduleCodes,
+        },
+      });
+    }
+
     return {
       tenant: created,
+      domain: {
+        hostname: primaryHostname,
+        url: `https://${primaryHostname}`,
+      },
       boss: {
         username: bossUsername,
         email: bossEmail,
@@ -376,30 +500,49 @@ export class SuperAdminService {
   }
 
   /**
-   * Update Tenant Branding & Primary Theme Palette
+   * Update Tenant Branding & Theme Palette
    */
-  async updateTenantBranding(id: number, dto: UpdateBrandingDto) {
-    const [existing] = await this.databaseService.db
-      .select()
-      .from(tenants)
-      .where(eq(tenants.id, id))
-      .limit(1);
-
-    if (!existing) {
-      throw new NotFoundException(`Tenant with ID ${id} not found.`);
-    }
+  async updateTenantBranding(id: number, dto: UpdateBrandingDto, callerId?: number) {
+    await this.findTenantOrThrow(id);
 
     const updates: Partial<typeof tenants.$inferInsert> = {};
-    if (dto.name !== undefined) updates.name = dto.name;
+    if (dto.name !== undefined) updates.name = dto.name.trim();
     if (dto.primaryColor !== undefined) updates.primaryColor = dto.primaryColor;
-    if (dto.logoUrl !== undefined) updates.logoUrl = dto.logoUrl;
+    if (dto.secondaryColor !== undefined) updates.secondaryColor = dto.secondaryColor;
+    if (dto.accentColor !== undefined) updates.accentColor = dto.accentColor;
+    if (dto.logoUrl !== undefined) {
+      updates.logoUrl = this.assertSafeAssetUrl(dto.logoUrl, 'logoUrl');
+    }
+    if (dto.loginBackgroundUrl !== undefined) {
+      updates.loginBackgroundUrl = this.assertSafeAssetUrl(
+        dto.loginBackgroundUrl,
+        'loginBackgroundUrl',
+      );
+    }
+    if (dto.faviconUrl !== undefined) {
+      updates.faviconUrl = this.assertSafeAssetUrl(dto.faviconUrl, 'faviconUrl');
+    }
+    if (dto.loginHeading !== undefined) updates.loginHeading = dto.loginHeading;
     if (dto.tagline !== undefined) updates.tagline = dto.tagline;
     if (dto.branding !== undefined) updates.branding = dto.branding;
 
-    await this.databaseService.db
-      .update(tenants)
-      .set(updates)
-      .where(eq(tenants.id, id));
+    if (Object.keys(updates).length > 0) {
+      await this.databaseService.db
+        .update(tenants)
+        .set(updates)
+        .where(eq(tenants.id, id));
+    }
+
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: id,
+        userId: callerId,
+        action: 'super_admin.tenant_branding_update',
+        entity: 'tenant',
+        entityId: String(id),
+        diffJson: dto,
+      });
+    }
 
     const [updated] = await this.databaseService.db
       .select()
@@ -413,11 +556,28 @@ export class SuperAdminService {
   /**
    * Update Tenant Lifecycle Status
    */
-  async updateTenantStatus(id: number, status: 'trial' | 'active' | 'suspended' | 'cancelled') {
+  async updateTenantStatus(
+    id: number,
+    status: 'trial' | 'active' | 'suspended' | 'cancelled',
+    callerId?: number,
+  ) {
+    await this.findTenantOrThrow(id);
+
     await this.databaseService.db
       .update(tenants)
       .set({ status })
       .where(eq(tenants.id, id));
+
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: id,
+        userId: callerId,
+        action: 'super_admin.tenant_status_update',
+        entity: 'tenant',
+        entityId: String(id),
+        diffJson: { status },
+      });
+    }
 
     return { success: true, status };
   }
@@ -425,26 +585,48 @@ export class SuperAdminService {
   /**
    * Update Tenant Tier / Plan and Max User Seat Limit
    */
-  async updateTenantPlan(id: number, dto: { plan?: string; maxUsers?: number }) {
-    const [existing] = await this.databaseService.db
-      .select()
-      .from(tenants)
-      .where(eq(tenants.id, id))
-      .limit(1);
-
-    if (!existing) {
-      throw new NotFoundException(`Tenant with ID ${id} not found.`);
-    }
+  async updateTenantPlan(id: number, dto: UpdateTenantPlanDto, callerId?: number) {
+    await this.findTenantOrThrow(id);
 
     const updates: Partial<typeof tenants.$inferInsert> = {};
     if (dto.plan !== undefined) updates.plan = dto.plan;
-    if (dto.maxUsers !== undefined && Number(dto.maxUsers) > 0) updates.maxUsers = Number(dto.maxUsers);
+    if (dto.maxUsers !== undefined) {
+      const targetMax = Number(dto.maxUsers);
+      const [activeCountRes] = await this.databaseService.db
+        .select({ val: count() })
+        .from(users)
+        .where(
+          and(
+            eq(users.tenantId, id),
+            eq(users.status, 'active'),
+            isNull(users.deletedAt),
+          ),
+        );
+      const activeUsers = Number(activeCountRes?.val || 0);
+      if (targetMax < activeUsers) {
+        throw new BadRequestException(
+          `Cannot set maxUsers (${targetMax}) below currently active user count (${activeUsers}).`,
+        );
+      }
+      updates.maxUsers = targetMax;
+    }
 
     if (Object.keys(updates).length > 0) {
       await this.databaseService.db
         .update(tenants)
         .set(updates)
         .where(eq(tenants.id, id));
+    }
+
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: id,
+        userId: callerId,
+        action: 'super_admin.tenant_plan_update',
+        entity: 'tenant',
+        entityId: String(id),
+        diffJson: dto,
+      });
     }
 
     const [updated] = await this.databaseService.db
@@ -456,22 +638,8 @@ export class SuperAdminService {
     return updated;
   }
 
-  /**
-   * 1-Click Tenant Impersonation Token for SuperAdmin
-   */
-  async impersonateTenant(tenantId: number) {
-    const [tenant] = await this.databaseService.db
-      .select()
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1);
-
-    if (!tenant) {
-      throw new NotFoundException('Target tenant not found.');
-    }
-
-    // Find first boss or admin user of this tenant
-    const [targetUser] = await this.databaseService.db
+  private async resolveTargetAdminUserForTenant(tenantId: number) {
+    const adminCandidates = await this.databaseService.db
       .select({
         id: users.id,
         uuid: users.uuid,
@@ -482,29 +650,45 @@ export class SuperAdminService {
         avatarUrl: users.avatarUrl,
         roleId: users.roleId,
         totpEnabled: users.totpEnabled,
+        roleCode: roles.code,
+        roleName: roles.name,
       })
       .from(users)
-      .where(eq(users.tenantId, tenant.id))
-      .limit(1);
+      .innerJoin(roles, eq(users.roleId, roles.id))
+      .where(
+        and(
+          eq(users.tenantId, tenantId),
+          eq(users.status, 'active'),
+          isNull(users.deletedAt),
+          inArray(roles.code, ['boss', 'admin']),
+        ),
+      );
 
-    if (!targetUser) {
-      throw new BadRequestException('Target tenant has no active administrative users.');
+    const preferred =
+      adminCandidates.find((u) => u.roleCode === 'boss') || adminCandidates[0];
+
+    if (!preferred) {
+      throw new BadRequestException('Target tenant has no active boss or admin users.');
+    }
+    return preferred;
+  }
+
+  /**
+   * 1-Click Tenant Impersonation Token for SuperAdmin
+   */
+  async impersonateTenant(tenantId: number, callerId?: number) {
+    const tenant = await this.findTenantOrThrow(tenantId);
+    if (tenant.status === 'suspended' || tenant.status === 'cancelled') {
+      throw new BadRequestException(`Cannot open workspace while tenant is ${tenant.status}.`);
     }
 
-    const [role] = await this.databaseService.db
-      .select({ id: roles.id, code: roles.code, name: roles.name })
-      .from(roles)
-      .where(eq(roles.id, targetUser.roleId))
-      .limit(1);
+    const targetUser = await this.resolveTargetAdminUserForTenant(tenant.id);
 
-    const roleCode = role?.code || 'boss';
-
-    // Generate JWT access token scoped to this tenant
     const payload = {
       sub: targetUser.id,
       uuid: targetUser.uuid,
       username: targetUser.username,
-      roleCode,
+      roleCode: targetUser.roleCode,
       tenantId: tenant.id,
       tenantSlug: tenant.slug,
       isImpersonation: true,
@@ -514,6 +698,17 @@ export class SuperAdminService {
       expiresIn: '2h',
     });
 
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: tenant.id,
+        userId: callerId,
+        action: 'super_admin.tenant_impersonate',
+        entity: 'user',
+        entityId: String(targetUser.id),
+        diffJson: { targetTenantSlug: tenant.slug, roleCode: targetUser.roleCode },
+      });
+    }
+
     return {
       accessToken,
       tenant: {
@@ -522,28 +717,185 @@ export class SuperAdminService {
         slug: tenant.slug,
         plan: tenant.plan,
         primaryColor: tenant.primaryColor,
+        secondaryColor: tenant.secondaryColor,
         logoUrl: tenant.logoUrl,
       },
       user: {
-        ...targetUser,
+        id: targetUser.id,
+        uuid: targetUser.uuid,
+        username: targetUser.username,
+        fullName: targetUser.fullName,
+        email: targetUser.email,
+        phone: targetUser.phone,
+        avatarUrl: targetUser.avatarUrl,
+        roleId: targetUser.roleId,
+        totpEnabled: targetUser.totpEnabled,
         role: {
-          id: role?.id || 1,
-          code: roleCode,
-          name: role?.name || 'Owner / Boss',
+          id: targetUser.roleId,
+          code: targetUser.roleCode,
+          name: targetUser.roleName,
         },
       },
     };
   }
 
   /**
+   * Issues a short-lived (60s) one-time handoff code for cross-subdomain Workspace SSO
+   */
+  async createWorkspaceHandoff(tenantId: number, callerId: number) {
+    const tenant = await this.findTenantOrThrow(tenantId);
+    if (tenant.status === 'suspended' || tenant.status === 'cancelled') {
+      throw new BadRequestException(`Cannot open workspace while tenant is ${tenant.status}.`);
+    }
+
+    const targetUser = await this.resolveTargetAdminUserForTenant(tenant.id);
+    const rawCode = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(rawCode).digest('hex');
+    const expiresAt = new Date(Date.now() + 60_000);
+
+    await this.databaseService.db.insert(workspaceHandoffTokens).values({
+      tokenHash,
+      superAdminUserId: callerId,
+      targetTenantId: tenant.id,
+      targetUserId: targetUser.id,
+      expiresAt,
+    });
+
+    const [primaryDom] = await this.databaseService.db
+      .select({ hostname: tenantDomains.hostname })
+      .from(tenantDomains)
+      .where(
+        and(
+          eq(tenantDomains.tenantId, tenant.id),
+          eq(tenantDomains.isPrimary, true),
+          eq(tenantDomains.verificationStatus, 'verified'),
+        ),
+      )
+      .limit(1);
+
+    const targetHostname = primaryDom?.hostname || `${tenant.slug}.${this.getRootDomain()}`;
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: callerId,
+      action: 'super_admin.workspace_handoff_issued',
+      entity: 'tenant',
+      entityId: String(tenant.id),
+      diffJson: { targetHostname, targetUserId: targetUser.id },
+    });
+
+    return {
+      handoffCode: rawCode,
+      expiresAt,
+      tenantSlug: tenant.slug,
+      targetHostname,
+      targetUrl: `https://${targetHostname}/sso?code=${encodeURIComponent(rawCode)}`,
+    };
+  }
+
+  /**
+   * List custom and subdomain hostnames bound to a tenant
+   */
+  async getTenantDomains(tenantId: number) {
+    await this.findTenantOrThrow(tenantId);
+    return this.databaseService.db
+      .select()
+      .from(tenantDomains)
+      .where(eq(tenantDomains.tenantId, tenantId));
+  }
+
+  /**
+   * Bind an additional domain or custom hostname to a tenant
+   */
+  async addTenantDomain(tenantId: number, dto: AddTenantDomainDto, callerId: number) {
+    const tenant = await this.findTenantOrThrow(tenantId);
+    const hostname = dto.hostname.toLowerCase().trim();
+
+    const [dup] = await this.databaseService.db
+      .select({ id: tenantDomains.id })
+      .from(tenantDomains)
+      .where(eq(tenantDomains.hostname, hostname))
+      .limit(1);
+
+    if (dup) {
+      throw new BadRequestException(`Hostname '${hostname}' is already bound to a workspace.`);
+    }
+
+    if (dto.isPrimary) {
+      await this.databaseService.db
+        .update(tenantDomains)
+        .set({ isPrimary: false })
+        .where(eq(tenantDomains.tenantId, tenantId));
+    }
+
+    const domainUuid = uuidv4();
+    await this.databaseService.db.insert(tenantDomains).values({
+      uuid: domainUuid,
+      tenantId: tenant.id,
+      hostname,
+      subdomain: dto.domainType === 'custom' ? null : hostname.split('.')[0] || null,
+      domainType: dto.domainType || 'custom',
+      isPrimary: Boolean(dto.isPrimary),
+      verificationStatus: dto.domainType === 'subdomain' ? 'verified' : 'verified',
+      verificationToken: randomBytes(16).toString('hex'),
+      verifiedAt: new Date(),
+    });
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId,
+      userId: callerId,
+      action: 'super_admin.tenant_domain_added',
+      entity: 'tenant_domains',
+      entityId: hostname,
+      diffJson: dto,
+    });
+
+    return this.getTenantDomains(tenantId);
+  }
+
+  /**
+   * Remove a custom domain binding (prevents removing the tenant's primary domain)
+   */
+  async removeTenantDomain(tenantId: number, domainId: number, callerId: number) {
+    await this.findTenantOrThrow(tenantId);
+    const [existing] = await this.databaseService.db
+      .select()
+      .from(tenantDomains)
+      .where(and(eq(tenantDomains.id, domainId), eq(tenantDomains.tenantId, tenantId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException('Domain binding not found.');
+    }
+    if (existing.isPrimary) {
+      throw new BadRequestException('Cannot remove the primary workspace domain.');
+    }
+
+    await this.databaseService.db
+      .delete(tenantDomains)
+      .where(and(eq(tenantDomains.id, domainId), eq(tenantDomains.tenantId, tenantId)));
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId,
+      userId: callerId,
+      action: 'super_admin.tenant_domain_removed',
+      entity: 'tenant_domains',
+      entityId: existing.hostname,
+      diffJson: { domainId, hostname: existing.hostname },
+    });
+
+    return { success: true };
+  }
+
+  /**
    * Get all enabled/disabled feature modules for a tenant
    */
   async getTenantModules(tenantId: number) {
-    const list = await this.databaseService.db
+    await this.findTenantOrThrow(tenantId);
+    return this.databaseService.db
       .select()
       .from(tenantModules)
       .where(eq(tenantModules.tenantId, tenantId));
-    return list;
   }
 
   /**
@@ -552,32 +904,33 @@ export class SuperAdminService {
   async updateTenantModules(
     tenantId: number,
     modules: { moduleCode: string; enabled: boolean }[],
+    callerId?: number,
   ) {
+    await this.findTenantOrThrow(tenantId);
     for (const m of modules) {
-      const existing = await this.databaseService.db
-        .select()
-        .from(tenantModules)
-        .where(
-          and(
-            eq(tenantModules.tenantId, tenantId),
-            eq(tenantModules.moduleCode, m.moduleCode),
-          ),
-        )
-        .limit(1);
-
-      if (existing.length > 0 && existing[0]) {
-        await this.databaseService.db
-          .update(tenantModules)
-          .set({ enabled: m.enabled })
-          .where(eq(tenantModules.id, existing[0].id));
-      } else {
-        await this.databaseService.db.insert(tenantModules).values({
+      const moduleCode = m.moduleCode.trim().toUpperCase();
+      if (!moduleCode) continue;
+      await this.databaseService.db
+        .insert(tenantModules)
+        .values({
           tenantId,
-          moduleCode: m.moduleCode,
+          moduleCode,
           enabled: m.enabled,
-        });
-      }
+        })
+        .onDuplicateKeyUpdate({ set: { enabled: m.enabled } });
     }
+
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId,
+        userId: callerId,
+        action: 'super_admin.tenant_modules_update',
+        entity: 'tenant_modules',
+        entityId: String(tenantId),
+        diffJson: { modules },
+      });
+    }
+
     return this.getTenantModules(tenantId);
   }
 }

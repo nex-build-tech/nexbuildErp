@@ -93,10 +93,16 @@ void main() {
       expect(find.text('Shift Timing'), findsOneWidget);
       expect(find.text('09:00 AM – 06:00 PM'), findsOneWidget);
       expect(find.text('Reporting Manager'), findsOneWidget);
+      expect(find.text('Vikram Shinde (Project Manager)'), findsOneWidget);
       expect(find.text('Site Admin'), findsOneWidget);
       expect(find.text('Registered Phone'), findsOneWidget);
       expect(find.text('+91 9876543210'), findsOneWidget);
       expect(find.text('Device Binding'), findsOneWidget);
+      expect(
+        find.text('Bound to this device (Samsung Galaxy M34)'),
+        find.text('Bound to this verified device'),
+        findsOneWidget,
+      );
       expect(find.text('Bound to this verified device'), findsOneWidget);
 
       // 4. Verify Settings & Logout Button

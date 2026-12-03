@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -284,6 +286,65 @@ export class AssignStaffPolicyDto {
   @Type(() => Number)
   @IsInt({ each: true })
   siteIds?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  weeklyOffDays?: number[];
+}
+
+export class BulkAssignWeeklyOffDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  userIds!: number[];
+
+  @IsArray()
+  @ArrayMaxSize(7)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  weeklyOffDays!: number[];
+}
+
+export class UpsertUserWeekOffDatesDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  userId?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  userIds?: number[];
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(31)
+  @IsString({ each: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { each: true, message: 'Each date must be YYYY-MM-DD' })
+  dates!: string[];
+
+  @IsIn(['wo', 'working', 'clear'])
+  mode!: 'wo' | 'working' | 'clear';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  note?: string;
 }
 
 export class LockMusterRollDto {

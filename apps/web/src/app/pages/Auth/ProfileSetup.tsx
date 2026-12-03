@@ -11,10 +11,10 @@ import { Page } from "@/components/shared/Page";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import axios from "@/utils/axios";
-import KingsLogo from "@/assets/kingsLogo.svg?react";
+import NexBuildLogo from "@/assets/nexbuildLogo.svg?react";
 
 export default function ProfileSetupPage() {
-  const { user, logout, refreshUser } = useAuthContext();
+  const { user, tenant, logout, refreshUser } = useAuthContext();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -74,8 +74,16 @@ export default function ProfileSetupPage() {
         <Card className="w-full max-w-lg p-6 sm:p-8 border border-gray-200 dark:border-dark-700 shadow-lg">
           <div className="flex items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-700 pb-5 mb-6">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
-                <KingsLogo className="w-8 h-8" />
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-dark-800 border border-slate-200 dark:border-dark-700">
+                {tenant?.logoUrl && tenant.logoUrl !== "/assets/kings-logo.svg" ? (
+                  <img
+                    src={tenant.logoUrl}
+                    alt={tenant.name}
+                    className="w-8 h-8 object-contain"
+                  />
+                ) : (
+                  <NexBuildLogo className="w-8 h-8" />
+                )}
               </div>
               <div>
                 <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">
@@ -128,7 +136,7 @@ export default function ProfileSetupPage() {
             <Input
               label="Work Email *"
               type="email"
-              placeholder="name@kingsbuilders.com"
+              placeholder="name@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               prefix={<EnvelopeIcon className="size-4.5" />}

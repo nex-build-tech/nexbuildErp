@@ -18,12 +18,17 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import { useForm } from "react-hook-form";
 
 // Local Imports
+import { useTenantBootstrap } from "@/app/contexts/tenant/context";
 import { useAuthContext } from "@/app/contexts/auth/context";
+import axios from "@/utils/axios";
 import { AuthFormValues, schema } from "./schema";
 import { Page } from "@/components/shared/Page";
 import NexBuildIcon from "@/assets/nexbuildLogo.svg?react";
 import NexBuildIconWhite from "@/assets/nexbuildLogo-white.svg?react";
-import { getTenantConfig, type TenantBrandConfig } from "./tenantConfig";
+import {
+  buildDynamicTenantBrandConfig,
+  type TenantBrandConfig,
+} from "./tenantConfig";
 
 // ----------------------------------------------------------------------
 
@@ -86,6 +91,17 @@ const ALL_DEMO_USERS: DemoUser[] = [
   },
   {
     category: "exec",
+    roleTitle: "Site Manager (TruShift & Field)",
+    name: "Amit Kumar",
+    username: "sitemgr",
+    password: "site123",
+    color: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800",
+    badge: "👷 Site Manager",
+    scopeTag: "Field + Attendance",
+    scopeDesc: "Site operations, stock issues, PO/GRN view & TruShift field attendance",
+  },
+  {
+    category: "exec",
     roleTitle: "SaaS Super Administrator",
     name: "Platform Root Admin",
     username: "superadmin",
@@ -96,6 +112,40 @@ const ALL_DEMO_USERS: DemoUser[] = [
     scopeDesc: "SaaS platform configuration, onboarding tenants, dropdown masters & global settings",
   },
 ];
+
+function buildWorkspaceDemoUsers(tenantSlug: string, tenantName: string): DemoUser[] {
+  const normalizedSlug = (tenantSlug || "default").trim().toLowerCase();
+  if (normalizedSlug === "platform-admin") {
+    return ALL_DEMO_USERS.filter((u) => u.username === "superadmin");
+  }
+  if (normalizedSlug === "kings" || normalizedSlug === "default") {
+    return ALL_DEMO_USERS;
+  }
+  return [
+    {
+      category: "exec",
+      roleTitle: "Workspace Director / Boss",
+      name: `${tenantName} Boss`,
+      username: `${normalizedSlug}_boss`,
+      password: "Boss123!",
+      color: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",
+      badge: "👑 Boss",
+      scopeTag: "Executive",
+      scopeDesc: `Default onboarded Boss demo account for ${tenantName}`,
+    },
+    {
+      category: "exec",
+      roleTitle: "Workspace Administrator",
+      name: `${tenantName} Admin`,
+      username: `${normalizedSlug}_admin`,
+      password: "Admin123!",
+      color: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
+      badge: "⚙️ Admin",
+      scopeTag: "Full Workspace",
+      scopeDesc: `Default onboarded Admin demo account for ${tenantName}`,
+    },
+  ];
+}
 
 type TabKey = "all" | "exec" | "sales";
 
@@ -289,13 +339,23 @@ function HeroPanel({ tenant }: { tenant: TenantBrandConfig }) {
 
         {/* Middle: Tenant Brand */}
         <div className="flex-1 flex flex-col justify-center">
-          {/* Tenant initials badge */}
-          <div
-            className="w-16 h-16 rounded-2xl border-2 border-white/30 flex items-center justify-center mb-6 text-2xl font-black text-white backdrop-blur-sm"
-            style={{ backgroundColor: `${tenant.accentColor}55` }}
-          >
-            {tenant.logoInitials}
-          </div>
+          {/* Tenant logo or initials badge */}
+          {tenant.logoUrl ? (
+            <div className="w-16 h-16 rounded-2xl border-2 border-white/30 bg-white/95 flex items-center justify-center mb-6 p-2 shadow-lg">
+              <img
+                src={tenant.logoUrl}
+                alt={tenant.name}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div
+              className="w-16 h-16 rounded-2xl border-2 border-white/30 flex items-center justify-center mb-6 text-2xl font-black text-white backdrop-blur-sm"
+              style={{ backgroundColor: `${tenant.accentColor}55` }}
+            >
+              {tenant.logoInitials}
+            </div>
+          )}
 
           <h1 className="text-white font-black text-3xl xl:text-4xl leading-tight tracking-tight mb-3">
             {tenant.name}
@@ -355,6 +415,7 @@ function HeroPanel({ tenant }: { tenant: TenantBrandConfig }) {
 // ─────────────────────────────────────────────
 
 export default function SignIn() {
+  const { tenantConfig } = useTenantBootstrap();
   const {
     login,
     verifyOtp,
@@ -376,8 +437,28 @@ export default function SignIn() {
   const [resendStatus, setResendStatus] = useState<string | null>(null);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
-  // Detect tenant from subdomain
-  const tenant = useMemo(() => getTenantConfig(), []);
+  // Password Reset Modal State
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<"request" | "confirm">("request");
+  const [resetIdentifier, setResetIdentifier] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetStatusMsg, setResetStatusMsg] = useState<string | null>(null);
+  const [resetErrMsg, setResetErrMsg] = useState<string | null>(null);
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+
+  // Resolve dynamic tenant brand from /public/tenant-config
+  const tenant = useMemo(
+    () => buildDynamicTenantBrandConfig(tenantConfig),
+    [tenantConfig],
+  );
+  const workspaceDemoUsers = useMemo(
+    () => buildWorkspaceDemoUsers(tenant.slug, tenant.name),
+    [tenant.slug, tenant.name],
+  );
+  const allowDemoLogins =
+    import.meta.env.VITE_SHOW_DEMO_LOGINS !== "false" &&
+    workspaceDemoUsers.length > 0;
 
   const {
     register,
@@ -387,7 +468,7 @@ export default function SignIn() {
   } = useForm({
     resolver: yupResolver(schema),
     defaultValues: {
-      username: "boss",
+      username: "",
       password: "",
     },
   });
@@ -424,7 +505,13 @@ export default function SignIn() {
     setOtpError(null);
     setIsVerifyingOtp(true);
     try {
-      await verifyOtp({ userId: otpChallenge.userId, otp: otpValue.trim() });
+      await verifyOtp({
+        userId: otpChallenge.userId,
+        otp: otpValue.trim(),
+        ...(otpChallenge.mfaChallengeToken
+          ? { mfaChallengeToken: otpChallenge.mfaChallengeToken }
+          : {}),
+      });
     } catch (err: any) {
       const rawMsg =
         err?.response?.data?.error?.message ||
@@ -445,7 +532,10 @@ export default function SignIn() {
     if (!otpChallenge) return;
     try {
       setResendStatus(null);
-      const res = await resendOtp(otpChallenge.userId);
+      const res = await resendOtp(
+        otpChallenge.userId,
+        otpChallenge.mfaChallengeToken,
+      );
       setResendStatus(res?.message || "A new verification code has been sent to your registered mobile.");
       setTimeout(() => setResendStatus(null), 5000);
     } catch {
@@ -453,24 +543,71 @@ export default function SignIn() {
     }
   };
 
-  const displayedUsers =
-    activeTab === "all"
-      ? ALL_DEMO_USERS
-      : ALL_DEMO_USERS.filter((u) => u.category === activeTab);
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetErrMsg(null);
+    setResetStatusMsg(null);
+    setResetSubmitting(true);
+    try {
+      const res = await axios.post("/auth/password/reset-request", {
+        identifier: resetIdentifier.trim(),
+      });
+      const data = res.data?.data ?? res.data;
+      setResetStatusMsg(
+        data?.message ||
+          "If an active account matches that identifier in this workspace, instructions have been issued.",
+      );
+      setResetStep("confirm");
+    } catch (err: any) {
+      setResetErrMsg(err?.message || "Unable to submit password reset request.");
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
 
-  const tabs: Array<{ id: TabKey; label: string; count: number }> = [
-    { id: "all", label: "All Roles", count: ALL_DEMO_USERS.length },
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetErrMsg(null);
+    setResetStatusMsg(null);
+    setResetSubmitting(true);
+    try {
+      const res = await axios.post("/auth/password/reset-confirm", {
+        token: resetToken.trim(),
+        newPassword: resetPassword,
+      });
+      const data = res.data?.data ?? res.data;
+      setResetStatusMsg(
+        data?.message || "Password updated. You may now sign in with your new password.",
+      );
+      setResetToken("");
+      setResetPassword("");
+    } catch (err: any) {
+      setResetErrMsg(err?.message || "Invalid or expired reset token.");
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
+
+  const allTabs: Array<{ id: TabKey; label: string; count: number }> = [
+    { id: "all", label: "All Roles", count: workspaceDemoUsers.length },
     {
       id: "exec",
       label: "Admin & Platform",
-      count: ALL_DEMO_USERS.filter((u) => u.category === "exec").length,
+      count: workspaceDemoUsers.filter((u) => u.category === "exec").length,
     },
     {
       id: "sales",
       label: "Sales Team",
-      count: ALL_DEMO_USERS.filter((u) => u.category === "sales").length,
+      count: workspaceDemoUsers.filter((u) => u.category === "sales").length,
     },
   ];
+  const tabs = allTabs.filter((t) => t.id === "all" || t.count > 0);
+
+  const effectiveTab = tabs.some((t) => t.id === activeTab) ? activeTab : "all";
+  const displayedUsers =
+    effectiveTab === "all"
+      ? workspaceDemoUsers
+      : workspaceDemoUsers.filter((u) => u.category === effectiveTab);
 
   return (
     <Page title={`${tenant.name} — NexBuild ERP Login`}>
@@ -519,7 +656,7 @@ export default function SignIn() {
                 </div>
 
                 <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
-                  Welcome back
+                  {tenant.loginHeading}
                 </h2>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
                   Sign in to your {tenant.name} workspace
@@ -757,6 +894,12 @@ export default function SignIn() {
                     </label>
                     <button
                       type="button"
+                      onClick={() => {
+                        setResetOpen(true);
+                        setResetStep("request");
+                        setResetErrMsg(null);
+                        setResetStatusMsg(null);
+                      }}
                       className="text-xs font-semibold transition-colors"
                       style={{ color: tenant.accentColor }}
                     >
@@ -803,22 +946,24 @@ export default function SignIn() {
                 </div>
               </div>
 
-              {/* Demo Access Toggle */}
+              {/* Demo Access Toggle (controlled by VITE_SHOW_DEMO_LOGINS) */}
+              {allowDemoLogins && (
               <div className="mt-5">
                 <button
                   type="button"
                   onClick={() => setShowDemoPanel((v) => !v)}
                   className="w-full text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center gap-1.5 py-2 border border-dashed border-slate-200 dark:border-dark-600 rounded-xl transition-colors hover:border-slate-400"
                 >
-                  {showDemoPanel ? "▲ Hide" : "▼ Show"} demo role quick-login
+                  {showDemoPanel ? "▲ Hide" : "▼ Show"} demo role quick-login ({workspaceDemoUsers.length})
                 </button>
 
                 {showDemoPanel && (
                   <div className="mt-3 border border-slate-200 dark:border-dark-700 rounded-2xl overflow-hidden bg-white dark:bg-dark-800 shadow-sm">
                     {/* Tab strip */}
+                    {tabs.length > 2 && (
                     <div className="flex items-center gap-1 p-2 bg-slate-100 dark:bg-dark-900/60 flex-wrap border-b border-slate-200 dark:border-dark-700">
                       {tabs.map((tab) => {
-                        const isActive = activeTab === tab.id;
+                        const isActive = effectiveTab === tab.id;
                         return (
                           <button
                             key={tab.id}
@@ -849,6 +994,7 @@ export default function SignIn() {
                         );
                       })}
                     </div>
+                    )}
 
                     {/* Role cards */}
                     <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-dark-700">
@@ -879,9 +1025,12 @@ export default function SignIn() {
                               {user.roleTitle}
                             </p>
                           </div>
-                          <div className="text-right shrink-0 hidden sm:block">
-                            <span className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
+                          <div className="text-right shrink-0">
+                            <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 block">
                               {user.username}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-400 block">
+                              {user.password}
                             </span>
                           </div>
                           <div
@@ -896,7 +1045,125 @@ export default function SignIn() {
                   </div>
                 )}
               </div>
+              )}
             </div>
+
+            {resetOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-2xs">
+                <div className="w-full max-w-md rounded-2xl bg-white dark:bg-dark-800 border border-slate-200 dark:border-dark-700 p-6 shadow-2xl space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                        Reset Workspace Password
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Scoped to {tenant.name}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setResetOpen(false)}
+                      className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                    >
+                      &times;
+                    </button>
+                  </div>
+
+                  {resetErrMsg && (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                      {resetErrMsg}
+                    </div>
+                  )}
+                  {resetStatusMsg && (
+                    <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                      {resetStatusMsg}
+                    </div>
+                  )}
+
+                  {resetStep === "request" ? (
+                    <form onSubmit={handleRequestPasswordReset} className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Username or Work Email
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={resetIdentifier}
+                          onChange={(e) => setResetIdentifier(e.target.value)}
+                          placeholder="username or email"
+                          className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-900 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setResetStep("confirm")}
+                          className="text-xs font-medium text-slate-500 hover:underline"
+                        >
+                          I already have a token
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={resetSubmitting}
+                          className="px-4 py-2 rounded-xl text-xs font-bold text-white"
+                          style={{ backgroundColor: tenant.accentColor }}
+                        >
+                          {resetSubmitting ? "Submitting..." : "Send Reset Link"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleConfirmPasswordReset} className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Reset Token
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={resetToken}
+                          onChange={(e) => setResetToken(e.target.value)}
+                          placeholder="Paste reset token"
+                          className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-900 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          New Password (min 8 characters)
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={resetPassword}
+                          onChange={(e) => setResetPassword(e.target.value)}
+                          placeholder="New strong password"
+                          className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-900 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setResetStep("request")}
+                          className="text-xs font-medium text-slate-500 hover:underline"
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={resetSubmitting}
+                          className="px-4 py-2 rounded-xl text-xs font-bold text-white"
+                          style={{ backgroundColor: tenant.accentColor }}
+                        >
+                          {resetSubmitting ? "Updating..." : "Set New Password"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Footer */}
             <div className="mt-8 text-center text-[11px] text-slate-400 dark:text-slate-500">

@@ -22,6 +22,8 @@ import { PERMISSIONS } from '@builderp/shared';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Permissions } from '../auth/decorators/permissions.decorator';
+import { RequireModuleGuard } from '../common/guards/require-module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import { TrushiftService } from './trushift.service';
@@ -29,6 +31,7 @@ import { TrushiftAdminService } from './trushift-admin.service';
 import { PunchAttendanceDto } from './dto/punch-attendance.dto';
 import {
   AssignStaffPolicyDto,
+  BulkAssignWeeklyOffDto,
   CreateHolidayDto,
   CreateLeaveRequestDto,
   CreateOverrideRequestDto,
@@ -37,18 +40,20 @@ import {
   RequestDecisionDto,
   UpsertLeaveTypeDto,
   UpsertShiftDto,
+  UpsertUserWeekOffDatesDto,
 } from './dto/trushift-workflows.dto';
 import { formatCsvCell } from './trushift-defaults.util';
 
 @ApiTags('trushift')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RequireModuleGuard)
+@RequireModule('ATTENDANCE')
 @Controller('trushift')
 export class TrushiftController {
   constructor(
     private readonly trushiftService: TrushiftService,
     private readonly trushiftAdminService: TrushiftAdminService,
-  ) {}
+  ) { }
 
   // ── MOBILE / EMPLOYEE ATTENDANCE CORE ──────────────────────────────────────
   @Get('assigned-sites')
@@ -467,7 +472,7 @@ export class TrushiftController {
   @Put('staff/:userId/policy')
   @UseGuards(PermissionsGuard)
   @Permissions(PERMISSIONS.TRUSHIFT_STAFF_MANAGE)
-  @ApiOperation({ summary: 'Assign sites, shift, geofence enforcement and wage policy for a staff user' })
+  @ApiOperation({ summary: 'Assign sites, shift, geofence enforcement, weekly offs and wage policy for a staff user' })
   assignStaffPolicy(
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser('id') callerId: number,
@@ -475,6 +480,30 @@ export class TrushiftController {
     @Body() dto: AssignStaffPolicyDto,
   ) {
     return this.trushiftAdminService.assignStaffPolicy(tenant, userId, dto, callerId);
+  }
+
+  @Put('staff/week-offs/bulk')
+  @UseGuards(PermissionsGuard)
+  @Permissions(PERMISSIONS.TRUSHIFT_STAFF_MANAGE)
+  @ApiOperation({ summary: 'Bulk assign recurring Week Off days per employee (Admin only)' })
+  bulkAssignWeeklyOffs(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser('id') callerId: number,
+    @Body() dto: BulkAssignWeeklyOffDto,
+  ) {
+    return this.trushiftAdminService.bulkAssignWeeklyOffs(tenant, callerId, dto);
+  }
+
+  @Put('week-offs')
+  @UseGuards(PermissionsGuard)
+  @Permissions(PERMISSIONS.TRUSHIFT_STAFF_MANAGE)
+  @ApiOperation({ summary: 'Assign, override, or clear specific calendar date Week Offs per employee (Admin only)' })
+  upsertUserWeekOffDates(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser('id') callerId: number,
+    @Body() dto: UpsertUserWeekOffDatesDto,
+  ) {
+    return this.trushiftAdminService.upsertUserWeekOffDates(tenant, callerId, dto);
   }
 
   @Get('dashboard')
@@ -514,6 +543,18 @@ export class TrushiftController {
     @Body() dto: LockMusterRollDto,
   ) {
     return this.trushiftAdminService.lockMusterRoll(tenant, callerId, dto);
+  }
+
+  @Post('muster-roll/unlock')
+  @UseGuards(PermissionsGuard)
+  @Permissions(PERMISSIONS.TRUSHIFT_MUSTER_LOCK)
+  @ApiOperation({ summary: 'Unlock a locked monthly muster roll period (Admin)' })
+  unlockMusterRoll(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser('id') callerId: number,
+    @Body() dto: LockMusterRollDto,
+  ) {
+    return this.trushiftAdminService.unlockMusterRoll(tenant, callerId, dto);
   }
 
   @Get('muster-roll/export')

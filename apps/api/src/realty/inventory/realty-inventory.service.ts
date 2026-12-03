@@ -284,23 +284,31 @@ export class RealtyInventoryService {
   /**
    * Hold-expiry cron task: releases all units whose hold_till has elapsed.
    */
-  async releaseExpiredHolds(): Promise<{ releasedCount: number; unitNumbers: string[] }> {
+  async releaseExpiredHolds(tenantId?: number): Promise<{ releasedCount: number; unitNumbers: string[] }> {
     const now = new Date();
+    const conditions = [
+      eq(schema.reUnits.status, 'hold'),
+      lt(schema.reUnits.holdTill, now),
+    ];
+    if (tenantId !== undefined) {
+      conditions.push(eq(schema.reUnits.tenantId, tenantId));
+    }
+
     const expiredUnits = await this.db.db
       .select({ id: schema.reUnits.id, unitNo: schema.reUnits.unitNo })
       .from(schema.reUnits)
-      .where(
-        and(
-          eq(schema.reUnits.status, 'hold'),
-          lt(schema.reUnits.holdTill, now)
-        )
-      );
+      .where(and(...conditions));
 
     if (expiredUnits.length === 0) {
       return { releasedCount: 0, unitNumbers: [] };
     }
 
     const ids = expiredUnits.map((u) => u.id);
+    const updateConditions = [inArray(schema.reUnits.id, ids)];
+    if (tenantId !== undefined) {
+      updateConditions.push(eq(schema.reUnits.tenantId, tenantId));
+    }
+
     await this.db.db
       .update(schema.reUnits)
       .set({
@@ -309,7 +317,7 @@ export class RealtyInventoryService {
         holdTill: null,
         updatedAt: now,
       })
-      .where(inArray(schema.reUnits.id, ids));
+      .where(and(...updateConditions));
 
     return {
       releasedCount: expiredUnits.length,
@@ -392,7 +400,10 @@ export class RealtyInventoryService {
 
     // 2. Fetch Project Settings for Statutory Rates
     const settings = await this.db.db.query.reProjectSettings.findFirst({
-      where: eq(schema.reProjectSettings.siteId, dto.siteId),
+      where: and(
+        eq(schema.reProjectSettings.tenantId, tenantId),
+        eq(schema.reProjectSettings.siteId, dto.siteId),
+      ),
     });
 
     // 3. Fetch Parking Charges if a slot was chosen
@@ -709,7 +720,10 @@ export class RealtyInventoryService {
 
     // Also fetch Project Settings for company name, RERA, letterhead
     const settings = await this.db.db.query.reProjectSettings.findFirst({
-      where: eq(schema.reProjectSettings.siteId, siteId),
+      where: and(
+        eq(schema.reProjectSettings.tenantId, tenantId),
+        eq(schema.reProjectSettings.siteId, siteId),
+      ),
     });
 
     const tenant = await this.db.db.query.tenants.findFirst({

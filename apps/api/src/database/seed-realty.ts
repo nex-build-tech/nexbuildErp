@@ -377,12 +377,16 @@ export async function seedRealty() {
     // A. Project Settings
     console.log('📌 Seeding Project Settings...');
     const existingSettings = await db.query.reProjectSettings.findFirst({
-      where: eq(schema.reProjectSettings.siteId, site.id),
+      where: and(
+        eq(schema.reProjectSettings.tenantId, tenant.id),
+        eq(schema.reProjectSettings.siteId, site.id),
+      ),
     });
 
     if (!existingSettings) {
       await db.insert(schema.reProjectSettings).values({
         uuid: uuidv4(),
+        tenantId: tenant.id,
         siteId: site.id,
         reraNo: 'P51800028471',
         launchDate: new Date('2024-01-15'),

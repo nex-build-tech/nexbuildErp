@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -25,10 +25,12 @@ import {
   userShiftAssignments,
   users,
   userSites,
+  userWeekOffOverrides,
 } from '../database/schema';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import {
   AssignStaffPolicyDto,
+  BulkAssignWeeklyOffDto,
   CreateHolidayDto,
   CreateLeaveRequestDto,
   CreateOverrideRequestDto,
@@ -37,6 +39,7 @@ import {
   RequestDecisionDto,
   UpsertLeaveTypeDto,
   UpsertShiftDto,
+  UpsertUserWeekOffDatesDto,
 } from './dto/trushift-workflows.dto';
 import { calculateHaversineDistanceMeters, hasValidCoordinates } from './geofence.util';
 import {
@@ -45,6 +48,10 @@ import {
 } from './trushift-defaults.util';
 import {
   computeMonthlyEmployeeSummaries,
+  getIsoWeekdayForDateKey,
+  isValidIsoDateKey,
+  parseWeeklyOffDays,
+  serializeWeeklyOffDays,
   ShiftRule,
   toIstDateKey,
 } from './trushift-muster.util';
@@ -151,9 +158,19 @@ export class TrushiftAdminService {
     const shift = await this.resolveShiftForUser(tenant.id, userId);
     const { start, end } = this.getMonthUtcWindow(monthKey);
     const year = Number(monthKey.slice(0, 4));
+    const monthStartKey = `${monthKey}-01`;
+    const monthEndKey = `${monthKey}-31`;
 
-    const [siteRows, punchRows, holidayRows, approvedLeaveRows, regRows, overrideRows] =
-      await Promise.all([
+    const [
+      siteRows,
+      punchRows,
+      holidayRows,
+      approvedLeaveRows,
+      regRows,
+      overrideRows,
+      policyRow,
+      weekOffOverrideRows,
+    ] = await Promise.all([
         this.databaseService.db
           .select({ siteId: userSites.siteId })
           .from(userSites)
@@ -254,12 +271,37 @@ export class TrushiftAdminService {
           )
           .orderBy(desc(geofenceOverrideRequests.createdAt))
           .limit(10),
+        this.databaseService.db
+          .select({ weeklyOffDays: userShiftAssignments.weeklyOffDays })
+          .from(userShiftAssignments)
+          .where(eq(userShiftAssignments.userId, userId))
+          .limit(1),
+        this.databaseService.db
+          .select({
+            offDate: userWeekOffOverrides.offDate,
+            overrideType: userWeekOffOverrides.overrideType,
+            note: userWeekOffOverrides.note,
+          })
+          .from(userWeekOffOverrides)
+          .where(
+            and(
+              eq(userWeekOffOverrides.tenantId, tenant.id),
+              eq(userWeekOffOverrides.userId, userId),
+              gte(userWeekOffOverrides.offDate, monthStartKey),
+              lte(userWeekOffOverrides.offDate, monthEndKey),
+            ),
+          )
+          .orderBy(asc(userWeekOffOverrides.offDate)),
       ]);
+
+    const weeklyOffDays = parseWeeklyOffDays(policyRow[0]?.weeklyOffDays);
 
     const days = computeMonthlyEmployeeSummaries({
       monthKey,
       shift,
       userSiteIds: siteRows.map((s) => s.siteId),
+      weeklyOffDays,
+      weekOffOverrides: weekOffOverrideRows,
       punches: punchRows.map((p) => ({
         uuid: p.uuid,
         userId: p.userId,
@@ -297,7 +339,11 @@ export class TrushiftAdminService {
 
     return {
       monthKey,
-      shift,
+      shift: {
+        ...shift,
+        weeklyOffDays,
+      },
+      weekOffOverrides: weekOffOverrideRows,
       days,
       holidays: holidayRows,
       regularizations: regRows,
@@ -1077,6 +1123,7 @@ export class TrushiftAdminService {
             shiftName: attendanceShifts.name,
             startTime: attendanceShifts.startTime,
             endTime: attendanceShifts.endTime,
+            weeklyOffDays: userShiftAssignments.weeklyOffDays,
             geofenceEnforced: userShiftAssignments.geofenceEnforced,
             dailyWageRate: userShiftAssignments.dailyWageRate,
             overtimeHourlyRate: userShiftAssignments.overtimeHourlyRate,
@@ -1119,6 +1166,7 @@ export class TrushiftAdminService {
               ? `${defaultShift.name} (${defaultShift.startTime} - ${defaultShift.endTime})`
               : 'General Shift (09:00 - 18:00)',
           geofenceEnforced: policy?.geofenceEnforced ?? true,
+          weeklyOffDays: parseWeeklyOffDays(policy?.weeklyOffDays),
           dailyWageRate: Number(policy?.dailyWageRate ?? 0),
           overtimeHourlyRate: Number(policy?.overtimeHourlyRate ?? 0),
         };
@@ -1183,10 +1231,13 @@ export class TrushiftAdminService {
       dto.shiftId !== undefined ||
       dto.geofenceEnforced !== undefined ||
       dto.dailyWageRate !== undefined ||
-      dto.overtimeHourlyRate !== undefined
+      dto.overtimeHourlyRate !== undefined ||
+      dto.weeklyOffDays !== undefined
     ) {
       const currentShift = await this.resolveShiftForUser(tenant.id, userId);
       const targetShiftId = dto.shiftId ?? currentShift.id;
+      const weeklyOffStr =
+        dto.weeklyOffDays !== undefined ? serializeWeeklyOffDays(dto.weeklyOffDays) : undefined;
 
       const [existingPolicy] = await this.databaseService.db
         .select()
@@ -1199,6 +1250,7 @@ export class TrushiftAdminService {
           .update(userShiftAssignments)
           .set({
             shiftId: targetShiftId,
+            ...(weeklyOffStr !== undefined ? { weeklyOffDays: weeklyOffStr } : {}),
             ...(dto.geofenceEnforced !== undefined ? { geofenceEnforced: dto.geofenceEnforced } : {}),
             ...(dto.dailyWageRate !== undefined ? { dailyWageRate: dto.dailyWageRate.toFixed(2) } : {}),
             ...(dto.overtimeHourlyRate !== undefined
@@ -1211,6 +1263,7 @@ export class TrushiftAdminService {
           userId,
           tenantId: tenant.id,
           shiftId: targetShiftId,
+          weeklyOffDays: weeklyOffStr ?? null,
           geofenceEnforced: dto.geofenceEnforced ?? true,
           dailyWageRate: (dto.dailyWageRate ?? 0).toFixed(2),
           overtimeHourlyRate: (dto.overtimeHourlyRate ?? 0).toFixed(2),
@@ -1229,6 +1282,267 @@ export class TrushiftAdminService {
 
     const directory = await this.getStaffDirectory(tenant);
     return directory.find((u) => u.id === userId) || { success: true };
+  }
+
+  /** Bulk assign recurring Week Off day(s) for selected staff (Admin only). */
+  async bulkAssignWeeklyOffs(
+    tenant: TenantContext,
+    callerId: number,
+    dto: BulkAssignWeeklyOffDto,
+  ) {
+    const uniqueUserIds = Array.from(new Set(dto.userIds.filter((id) => id > 0)));
+    if (uniqueUserIds.length === 0) {
+      throw new BadRequestException('Select at least one valid staff member.');
+    }
+
+    const validUsers = await this.databaseService.db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.tenantId, tenant.id),
+          isNull(users.deletedAt),
+          inArray(users.id, uniqueUserIds),
+        ),
+      );
+    if (validUsers.length !== uniqueUserIds.length) {
+      throw new BadRequestException('One or more selected staff members do not belong to this workspace.');
+    }
+
+    await ensureTenantAttendanceDefaults(this.databaseService.db, tenant.id);
+    const [defaultShift] = await this.databaseService.db
+      .select({ id: attendanceShifts.id })
+      .from(attendanceShifts)
+      .where(and(eq(attendanceShifts.tenantId, tenant.id), eq(attendanceShifts.status, 'active')))
+      .orderBy(desc(attendanceShifts.isDefault), asc(attendanceShifts.id))
+      .limit(1);
+
+    const normalizedDays = parseWeeklyOffDays(dto.weeklyOffDays);
+    const serialized = serializeWeeklyOffDays(normalizedDays);
+
+    const existingPolicies = await this.databaseService.db
+      .select({ userId: userShiftAssignments.userId })
+      .from(userShiftAssignments)
+      .where(inArray(userShiftAssignments.userId, uniqueUserIds));
+    const existingSet = new Set(existingPolicies.map((p) => p.userId));
+
+    const existingIds = uniqueUserIds.filter((id) => existingSet.has(id));
+    const missingIds = uniqueUserIds.filter((id) => !existingSet.has(id));
+
+    if (existingIds.length > 0) {
+      await this.databaseService.db
+        .update(userShiftAssignments)
+        .set({ weeklyOffDays: serialized })
+        .where(inArray(userShiftAssignments.userId, existingIds));
+    }
+
+    if (missingIds.length > 0) {
+      const targetShiftId = defaultShift?.id ?? 1;
+      await this.databaseService.db.insert(userShiftAssignments).values(
+        missingIds.map((userId) => ({
+          userId,
+          tenantId: tenant.id,
+          shiftId: targetShiftId,
+          weeklyOffDays: serialized,
+          geofenceEnforced: true,
+          dailyWageRate: '0.00',
+          overtimeHourlyRate: '0.00',
+        })),
+      );
+    }
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: callerId,
+      action: 'trushift.staff_weekly_off_bulk_update',
+      entity: 'user_shift_assignments',
+      entityId: uniqueUserIds.join(','),
+      diffJson: { userIds: uniqueUserIds, weeklyOffDays: normalizedDays },
+    });
+
+    return {
+      success: true,
+      updatedCount: uniqueUserIds.length,
+      weeklyOffDays: normalizedDays,
+    };
+  }
+
+  /** Assign, override to working day, or clear specific calendar date Week Offs per user (Admin only). */
+  async upsertUserWeekOffDates(
+    tenant: TenantContext,
+    callerId: number,
+    dto: UpsertUserWeekOffDatesDto,
+  ) {
+    const rawUserIds = [
+      ...(dto.userId ? [dto.userId] : []),
+      ...(dto.userIds ?? []),
+    ];
+    const targetUserIds = Array.from(new Set(rawUserIds.filter((id) => id > 0)));
+    if (targetUserIds.length === 0) {
+      throw new BadRequestException('Provide userId or userIds.');
+    }
+
+    const uniqueDates = Array.from(new Set(dto.dates.map((d) => d.trim())));
+    if (uniqueDates.length === 0) {
+      throw new BadRequestException('Provide at least one date.');
+    }
+    for (const dateKey of uniqueDates) {
+      if (!isValidIsoDateKey(dateKey)) {
+        throw new BadRequestException(`Invalid calendar date: ${dateKey}`);
+      }
+    }
+
+    const validUsers = await this.databaseService.db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.tenantId, tenant.id),
+          isNull(users.deletedAt),
+          inArray(users.id, targetUserIds),
+        ),
+      );
+    if (validUsers.length !== targetUserIds.length) {
+      throw new BadRequestException('One or more selected staff members do not belong to this workspace.');
+    }
+
+    // Check payroll locks across all affected months and assigned sites
+    const uniqueMonths = Array.from(new Set(uniqueDates.map((d) => d.slice(0, 7))));
+    const [locks, userSiteRows, policyRows] = await Promise.all([
+      this.databaseService.db
+        .select()
+        .from(musterRollLocks)
+        .where(
+          and(
+            eq(musterRollLocks.tenantId, tenant.id),
+            inArray(musterRollLocks.monthKey, uniqueMonths),
+          ),
+        ),
+      this.databaseService.db
+        .select({ userId: userSites.userId, siteId: userSites.siteId })
+        .from(userSites)
+        .where(inArray(userSites.userId, targetUserIds)),
+      this.databaseService.db
+        .select({ userId: userShiftAssignments.userId, weeklyOffDays: userShiftAssignments.weeklyOffDays })
+        .from(userShiftAssignments)
+        .where(inArray(userShiftAssignments.userId, targetUserIds)),
+    ]);
+
+    const sitesByUser = new Map<number, number[]>();
+    for (const us of userSiteRows) {
+      const arr = sitesByUser.get(us.userId) ?? [];
+      arr.push(us.siteId);
+      sitesByUser.set(us.userId, arr);
+    }
+
+    for (const monthKey of uniqueMonths) {
+      const monthLocks = locks.filter((l) => l.monthKey === monthKey);
+      if (monthLocks.length === 0) continue;
+      if (monthLocks.some((l) => l.siteId === 0)) {
+        throw new BadRequestException(
+          `Attendance period ${monthKey} is locked for payroll and cannot be modified.`,
+        );
+      }
+      for (const uid of targetUserIds) {
+        const uSites = sitesByUser.get(uid) ?? [];
+        if (monthLocks.some((l) => uSites.includes(l.siteId))) {
+          throw new BadRequestException(
+            `Attendance period ${monthKey} is locked for payroll for one or more selected staff sites.`,
+          );
+        }
+      }
+    }
+
+    const recurringByUser = new Map<number, Set<number>>();
+    for (const p of policyRows) {
+      recurringByUser.set(p.userId, new Set(parseWeeklyOffDays(p.weeklyOffDays)));
+    }
+
+    const trimmedNote = dto.note?.trim() || null;
+    const toDelete: Array<{ userId: number; offDate: string }> = [];
+    const toUpsert: Array<{
+      tenantId: number;
+      userId: number;
+      offDate: string;
+      overrideType: 'wo' | 'working';
+      note: string | null;
+      assignedById: number;
+    }> = [];
+
+    for (const uid of targetUserIds) {
+      const recurringSet = recurringByUser.get(uid) ?? new Set<number>();
+      for (const dateKey of uniqueDates) {
+        const isRecurring = recurringSet.has(getIsoWeekdayForDateKey(dateKey));
+        if (
+          dto.mode === 'clear' ||
+          (dto.mode === 'wo' && isRecurring && !trimmedNote) ||
+          (dto.mode === 'working' && !isRecurring)
+        ) {
+          toDelete.push({ userId: uid, offDate: dateKey });
+        } else {
+          toUpsert.push({
+            tenantId: tenant.id,
+            userId: uid,
+            offDate: dateKey,
+            overrideType: dto.mode === 'working' ? 'working' : 'wo',
+            note: trimmedNote,
+            assignedById: callerId,
+          });
+        }
+      }
+    }
+
+    if (toDelete.length > 0) {
+      await this.databaseService.db
+        .delete(userWeekOffOverrides)
+        .where(
+          and(
+            eq(userWeekOffOverrides.tenantId, tenant.id),
+            or(
+              ...toDelete.map((pair) =>
+                and(
+                  eq(userWeekOffOverrides.userId, pair.userId),
+                  eq(userWeekOffOverrides.offDate, pair.offDate),
+                ),
+              ),
+            ),
+          ),
+        );
+    }
+
+    for (const row of toUpsert) {
+      await this.databaseService.db
+        .insert(userWeekOffOverrides)
+        .values(row)
+        .onDuplicateKeyUpdate({
+          set: {
+            overrideType: row.overrideType,
+            note: row.note,
+            assignedById: callerId,
+          },
+        });
+    }
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: callerId,
+      action: 'trushift.user_week_off_dates_update',
+      entity: 'user_week_off_overrides',
+      entityId: targetUserIds.join(','),
+      diffJson: {
+        userIds: targetUserIds,
+        dates: uniqueDates,
+        mode: dto.mode,
+        note: trimmedNote,
+      },
+    });
+
+    return {
+      success: true,
+      userIds: targetUserIds,
+      dates: uniqueDates,
+      mode: dto.mode,
+    };
   }
 
   // ── DASHBOARD, MUSTER ROLL, LOCK & PAYROLL ANALYTICS ───────────────────────
@@ -1375,7 +1689,10 @@ export class TrushiftAdminService {
     const month = Number(monthKey.slice(5, 7));
     const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
-    const [staff, punchRows, holidayRows, leaveRows, locks] = await Promise.all([
+    const monthStartKey = `${monthKey}-01`;
+    const monthEndKey = `${monthKey}-31`;
+
+    const [staff, punchRows, holidayRows, leaveRows, locks, weekOffOverrideRows] = await Promise.all([
       this.getStaffDirectory(tenant, siteId),
       this.databaseService.db
         .select({
@@ -1416,11 +1733,38 @@ export class TrushiftAdminService {
         .select()
         .from(musterRollLocks)
         .where(and(eq(musterRollLocks.tenantId, tenant.id), eq(musterRollLocks.monthKey, monthKey))),
+      this.databaseService.db
+        .select({
+          userId: userWeekOffOverrides.userId,
+          offDate: userWeekOffOverrides.offDate,
+          overrideType: userWeekOffOverrides.overrideType,
+          note: userWeekOffOverrides.note,
+        })
+        .from(userWeekOffOverrides)
+        .where(
+          and(
+            eq(userWeekOffOverrides.tenantId, tenant.id),
+            gte(userWeekOffOverrides.offDate, monthStartKey),
+            lte(userWeekOffOverrides.offDate, monthEndKey),
+          ),
+        )
+        .orderBy(asc(userWeekOffOverrides.offDate)),
     ]);
+
+    const overridesByUser = new Map<
+      number,
+      Array<{ offDate: string; overrideType: 'wo' | 'working'; note: string | null }>
+    >();
+    for (const ov of weekOffOverrideRows) {
+      const list = overridesByUser.get(ov.userId) ?? [];
+      list.push(ov);
+      overridesByUser.set(ov.userId, list);
+    }
 
     const rows = [];
     for (const s of staff) {
       const shift = await this.resolveShiftForUser(tenant.id, s.id);
+      const userOverrides = overridesByUser.get(s.id) ?? [];
       const userPunches = punchRows
         .filter((p) => p.userId === s.id)
         .map((p) => ({
@@ -1450,6 +1794,8 @@ export class TrushiftAdminService {
         monthKey,
         shift,
         userSiteIds: s.assignedSites.map((as) => as.siteId),
+        weeklyOffDays: s.weeklyOffDays,
+        weekOffOverrides: userOverrides,
         punches: userPunches,
         holidays: holidayRows.map((h) => ({
           holidayDate: h.holidayDate,
@@ -1479,6 +1825,12 @@ export class TrushiftAdminService {
         site: s.assignedSites[0]?.siteName || 'Unassigned',
         dailyWageRate: s.dailyWageRate,
         overtimeHourlyRate: s.overtimeHourlyRate,
+        weeklyOffDays: s.weeklyOffDays,
+        weekOffOverrides: userOverrides.map((o) => ({
+          date: o.offDate,
+          overrideType: o.overrideType,
+          note: o.note,
+        })),
         p,
         hd,
         a,
@@ -1495,13 +1847,20 @@ export class TrushiftAdminService {
       });
     }
 
-    const isLocked = locks.some((lk) => lk.siteId === 0 || (siteId !== undefined && lk.siteId === siteId));
+    const matchingLocks = locks.filter(
+      (lk) => lk.siteId === 0 || (siteId !== undefined && lk.siteId === siteId),
+    );
+    const isLocked = matchingLocks.length > 0;
+    const effectiveLock =
+      matchingLocks.find((lk) => siteId !== undefined && lk.siteId === siteId) ??
+      matchingLocks[0] ??
+      null;
 
     return {
       monthKey,
       daysInMonth,
       isLocked,
-      lockInfo: locks[0] || null,
+      lockInfo: effectiveLock,
       rows,
     };
   }
@@ -1530,6 +1889,64 @@ export class TrushiftAdminService {
       siteId,
       lockedById: callerId,
       notes: dto.notes?.trim() || null,
+    });
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: callerId,
+      action: 'trushift.muster_roll_lock',
+      entity: 'muster_roll_locks',
+      entityId: `${dto.monthKey}:${siteId}`,
+      diffJson: {
+        monthKey: dto.monthKey,
+        siteId,
+        notes: dto.notes?.trim() || null,
+      },
+    });
+
+    return { success: true, monthKey: dto.monthKey, siteId };
+  }
+
+  async unlockMusterRoll(tenant: TenantContext, callerId: number, dto: LockMusterRollDto) {
+    const siteId = dto.siteId ?? 0;
+    const existing = await this.databaseService.db
+      .select()
+      .from(musterRollLocks)
+      .where(
+        and(
+          eq(musterRollLocks.tenantId, tenant.id),
+          eq(musterRollLocks.monthKey, dto.monthKey),
+          eq(musterRollLocks.siteId, siteId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing[0]) {
+      return { success: true, alreadyUnlocked: true, monthKey: dto.monthKey, siteId };
+    }
+
+    await this.databaseService.db
+      .delete(musterRollLocks)
+      .where(
+        and(
+          eq(musterRollLocks.tenantId, tenant.id),
+          eq(musterRollLocks.monthKey, dto.monthKey),
+          eq(musterRollLocks.siteId, siteId),
+        ),
+      );
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: callerId,
+      action: 'trushift.muster_roll_unlock',
+      entity: 'muster_roll_locks',
+      entityId: `${dto.monthKey}:${siteId}`,
+      diffJson: {
+        monthKey: dto.monthKey,
+        siteId,
+        unlockedLockId: existing[0].id,
+        notes: dto.notes?.trim() || null,
+      },
     });
 
     return { success: true, monthKey: dto.monthKey, siteId };

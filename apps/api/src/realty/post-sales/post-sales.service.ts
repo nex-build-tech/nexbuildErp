@@ -333,7 +333,10 @@ export class PostSalesService implements OnModuleInit {
 
     // 2. Fetch Project Settings
     const settings = await this.db.db.query.reProjectSettings.findFirst({
-      where: eq(schema.reProjectSettings.siteId, dto.siteId),
+      where: and(
+        eq(schema.reProjectSettings.tenantId, tenantId),
+        eq(schema.reProjectSettings.siteId, dto.siteId),
+      ),
     });
 
     // 3. Fetch Parking Slot if selected
@@ -1790,7 +1793,7 @@ export class PostSalesService implements OnModuleInit {
         realisedOn: now,
         updatedAt: now,
       })
-      .where(eq(schema.reReceipts.id, receiptId));
+      .where(and(eq(schema.reReceipts.id, receiptId), eq(schema.reReceipts.tenantId, tenantId)));
 
     // 2. Fetch allocations and update re_payment_schedule
     const allocations = await this.db.db
@@ -1801,7 +1804,10 @@ export class PostSalesService implements OnModuleInit {
     for (const alloc of allocations) {
       if (alloc.scheduleId) {
         const scheduleRow = await this.db.db.query.rePaymentSchedule.findFirst({
-          where: eq(schema.rePaymentSchedule.id, alloc.scheduleId),
+          where: and(
+            eq(schema.rePaymentSchedule.id, alloc.scheduleId),
+            eq(schema.rePaymentSchedule.tenantId, tenantId),
+          ),
         });
 
         if (scheduleRow) {
@@ -1819,7 +1825,7 @@ export class PostSalesService implements OnModuleInit {
               status: newStatus,
               updatedAt: now,
             })
-            .where(eq(schema.rePaymentSchedule.id, alloc.scheduleId));
+            .where(and(eq(schema.rePaymentSchedule.id, alloc.scheduleId), eq(schema.rePaymentSchedule.tenantId, tenantId)));
         }
       }
     }
@@ -2785,6 +2791,13 @@ export class PostSalesService implements OnModuleInit {
     userName: string,
     dto: any
   ) {
+    const booking = await this.db.db.query.reBookings.findFirst({
+      where: and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)),
+    });
+    if (!booking) {
+      throw new NotFoundException(`Booking ID ${bookingId} not found`);
+    }
+
     const existing = await this.db.db
       .select()
       .from(schema.reBookingApplicants)
@@ -2829,16 +2842,25 @@ export class PostSalesService implements OnModuleInit {
     return { success: true, message: 'Co-applicant added successfully' };
   }
 
-  async deleteApplicant(tenantId: number, applicantId: number, userId: number, userName: string) {
+  async deleteApplicant(
+    tenantId: number,
+    applicantId: number,
+    userId: number,
+    userName: string,
+    bookingId?: number,
+  ) {
+    const conditions = [
+      eq(schema.reBookingApplicants.id, applicantId),
+      eq(schema.reBookingApplicants.tenantId, tenantId),
+    ];
+    if (bookingId !== undefined) {
+      conditions.push(eq(schema.reBookingApplicants.bookingId, bookingId));
+    }
+
     const [app] = await this.db.db
       .select()
       .from(schema.reBookingApplicants)
-      .where(
-        and(
-          eq(schema.reBookingApplicants.id, applicantId),
-          eq(schema.reBookingApplicants.tenantId, tenantId)
-        )
-      )
+      .where(and(...conditions))
       .limit(1);
 
     if (!app) {
@@ -2850,7 +2872,12 @@ export class PostSalesService implements OnModuleInit {
 
     await this.db.db
       .delete(schema.reBookingApplicants)
-      .where(eq(schema.reBookingApplicants.id, applicantId));
+      .where(
+        and(
+          eq(schema.reBookingApplicants.id, applicantId),
+          eq(schema.reBookingApplicants.tenantId, tenantId),
+        ),
+      );
 
     await this.logBookingActivity(
       tenantId,
@@ -2881,19 +2908,19 @@ export class PostSalesService implements OnModuleInit {
     await this.db.db
       .update(schema.reUnits)
       .set({ status: 'available' })
-      .where(eq(schema.reUnits.id, booking.unitId));
+      .where(and(eq(schema.reUnits.id, booking.unitId), eq(schema.reUnits.tenantId, tenantId)));
 
-    // 2. Cascade delete linked records
-    await this.db.db.delete(schema.reBookingApplicants).where(eq(schema.reBookingApplicants.bookingId, bookingId));
-    await this.db.db.delete(schema.reBookingDocuments).where(eq(schema.reBookingDocuments.bookingId, bookingId));
+    // 2. Cascade delete linked records (tenant-scoped)
+    await this.db.db.delete(schema.reBookingApplicants).where(and(eq(schema.reBookingApplicants.bookingId, bookingId), eq(schema.reBookingApplicants.tenantId, tenantId)));
+    await this.db.db.delete(schema.reBookingDocuments).where(and(eq(schema.reBookingDocuments.bookingId, bookingId), eq(schema.reBookingDocuments.tenantId, tenantId)));
     await this.db.db.delete(schema.reBookingCharges).where(eq(schema.reBookingCharges.bookingId, bookingId));
     await this.db.db.delete(schema.reBookingParkings).where(eq(schema.reBookingParkings.bookingId, bookingId));
-    await this.db.db.delete(schema.rePaymentSchedule).where(eq(schema.rePaymentSchedule.bookingId, bookingId));
-    await this.db.db.delete(schema.reApprovals).where(and(eq(schema.reApprovals.entity, 'booking'), eq(schema.reApprovals.entityId, bookingId)));
-    await this.db.db.delete(schema.reLedgerEntries).where(eq(schema.reLedgerEntries.bookingId, bookingId));
+    await this.db.db.delete(schema.rePaymentSchedule).where(and(eq(schema.rePaymentSchedule.bookingId, bookingId), eq(schema.rePaymentSchedule.tenantId, tenantId)));
+    await this.db.db.delete(schema.reApprovals).where(and(eq(schema.reApprovals.tenantId, tenantId), eq(schema.reApprovals.entity, 'booking'), eq(schema.reApprovals.entityId, bookingId)));
+    await this.db.db.delete(schema.reLedgerEntries).where(and(eq(schema.reLedgerEntries.bookingId, bookingId), eq(schema.reLedgerEntries.tenantId, tenantId)));
 
     // 3. Delete booking
-    await this.db.db.delete(schema.reBookings).where(eq(schema.reBookings.id, bookingId));
+    await this.db.db.delete(schema.reBookings).where(and(eq(schema.reBookings.id, bookingId), eq(schema.reBookings.tenantId, tenantId)));
 
     return { message: `Booking ${booking.bookingNo} deleted successfully and Unit released back to inventory.` };
   }

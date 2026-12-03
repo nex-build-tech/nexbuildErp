@@ -10,13 +10,19 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InventoryService } from './inventory.service';
+import { PERMISSIONS } from '@builderp/shared';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { Permissions } from '../auth/decorators/permissions.decorator';
+import { RequireModuleGuard } from '../common/guards/require-module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @ApiTags('inventory')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, RequireModuleGuard)
+@RequireModule('CONSTRUCTION_ERP')
 @Controller('inventory')
 export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
@@ -44,6 +50,7 @@ export class InventoryController {
   }
 
   @Post('grns')
+  @Permissions(PERMISSIONS.GRN_CREATE)
   @ApiOperation({ summary: 'Create GRN against PO with stock inward' })
   createGrn(
     @CurrentTenant() tenant: TenantContext,

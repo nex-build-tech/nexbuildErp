@@ -75,7 +75,13 @@ export class FcmService {
     const existing = await this.databaseService.db
       .select({ id: userFcmTokens.id })
       .from(userFcmTokens)
-      .where(and(eq(userFcmTokens.userId, userId), eq(userFcmTokens.token, cleanToken)))
+      .where(
+        and(
+          eq(userFcmTokens.tenantId, tenantId),
+          eq(userFcmTokens.userId, userId),
+          eq(userFcmTokens.token, cleanToken),
+        ),
+      )
       .limit(1);
 
     if (existing.length > 0 && existing[0]) {
@@ -105,17 +111,21 @@ export class FcmService {
     return { success: true, registered: true };
   }
 
-  async unregisterToken(userId: number, token?: string) {
+  async unregisterToken(userId: number, token?: string, tenantId?: number) {
+    const scope = tenantId !== undefined
+      ? [eq(userFcmTokens.tenantId, tenantId), eq(userFcmTokens.userId, userId)]
+      : [eq(userFcmTokens.userId, userId)];
+
     if (token?.trim()) {
       await this.databaseService.db
         .update(userFcmTokens)
         .set({ isActive: false, updatedAt: new Date() })
-        .where(and(eq(userFcmTokens.userId, userId), eq(userFcmTokens.token, token.trim())));
+        .where(and(...scope, eq(userFcmTokens.token, token.trim())));
     } else {
       await this.databaseService.db
         .update(userFcmTokens)
         .set({ isActive: false, updatedAt: new Date() })
-        .where(eq(userFcmTokens.userId, userId));
+        .where(and(...scope));
     }
     return { success: true };
   }
@@ -150,6 +160,8 @@ export class FcmService {
         .where(
           and(
             eq(userFcmTokens.tenantId, tenantId),
+            eq(users.tenantId, tenantId),
+            eq(roles.tenantId, tenantId),
             eq(userFcmTokens.isActive, true),
             inArray(roles.code, roleCodes),
           ),

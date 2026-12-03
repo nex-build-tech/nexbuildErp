@@ -8,11 +8,14 @@ import {
 } from '@nestjs/common';
 import { BoqService } from './boq.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RequireModuleGuard } from '../common/guards/require-module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentTenant } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @Controller('boq')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RequireModuleGuard)
+@RequireModule('CONSTRUCTION_ERP')
 export class BoqController {
   constructor(private readonly boqService: BoqService) {}
 

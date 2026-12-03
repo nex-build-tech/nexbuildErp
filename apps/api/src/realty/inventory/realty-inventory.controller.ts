@@ -94,8 +94,8 @@ export class RealtyInventoryController {
   @Post('cron/release-expired-holds')
   @Permissions('realty.inventory.manage')
   @ApiOperation({ summary: 'Cron: scan and release all expired held units' })
-  async releaseExpiredHolds() {
-    return this.inventoryService.releaseExpiredHolds();
+  async releaseExpiredHolds(@CurrentTenant() tenant: TenantContext) {
+    return this.inventoryService.releaseExpiredHolds(tenant.id);
   }
 
   // ── 3. PARKING VIEW ────────────────────────────────────────────────────────

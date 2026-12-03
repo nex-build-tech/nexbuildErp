@@ -36,14 +36,16 @@ export class RolesService {
       .where(isSuperAdmin ? undefined : eq(roles.tenantId, tenantId))
       .orderBy(asc(roles.name));
 
-    // Get user counts per role
-    const userCounts = await this.dbService.db
+    // Get user counts per role (tenant-scoped unless Super Admin)
+    const userCountQuery = this.dbService.db
       .select({
         roleId: users.roleId,
         count: sql<number>`count(*)`.as('count'),
       })
-      .from(users)
-      .groupBy(users.roleId);
+      .from(users);
+    const userCounts = isSuperAdmin
+      ? await userCountQuery.groupBy(users.roleId)
+      : await userCountQuery.where(eq(users.tenantId, tenantId)).groupBy(users.roleId);
 
     const userCountMap = new Map<number, number>(
       userCounts.map((u) => [Number(u.roleId), Number(u.count)]),
@@ -181,7 +183,7 @@ export class RolesService {
     const [created] = await this.dbService.db
       .select()
       .from(roles)
-      .where(eq(roles.uuid, uuid))
+      .where(and(eq(roles.uuid, uuid), eq(roles.tenantId, tenantId)))
       .limit(1);
 
     if (!created) {
@@ -229,7 +231,11 @@ export class RolesService {
     await this.dbService.db
       .update(roles)
       .set(updatePayload)
-      .where(eq(roles.id, roleId));
+      .where(
+        isSuperAdmin
+          ? eq(roles.id, roleId)
+          : and(eq(roles.id, roleId), eq(roles.tenantId, tenantId)),
+      );
 
     if (dto.permissions !== undefined) {
       await this.syncRolePermissions(roleId, dto.permissions);
@@ -267,7 +273,11 @@ export class RolesService {
     const assignedUsers = await this.dbService.db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.roleId, roleId))
+      .where(
+        isSuperAdmin
+          ? eq(users.roleId, roleId)
+          : and(eq(users.roleId, roleId), eq(users.tenantId, tenantId)),
+      )
       .limit(1);
 
     if (assignedUsers.length > 0) {
@@ -282,7 +292,13 @@ export class RolesService {
       .where(eq(rolePermissions.roleId, roleId));
 
     // Delete role
-    await this.dbService.db.delete(roles).where(eq(roles.id, roleId));
+    await this.dbService.db
+      .delete(roles)
+      .where(
+        isSuperAdmin
+          ? eq(roles.id, roleId)
+          : and(eq(roles.id, roleId), eq(roles.tenantId, tenantId)),
+      );
 
     return { success: true, message: `Role '${existing.name}' deleted successfully.` };
   }

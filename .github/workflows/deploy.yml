@@ -40,8 +40,9 @@ jobs:
 
       - name: Typecheck & build @builderp/web
         env:
-          VITE_API_URL: https://nexbuilderp.com
-          VITE_SHOW_DEMO_LOGINS: "false"
+          VITE_API_URL: ""
+          VITE_ROOT_DOMAIN: nexbuilderp.com
+          VITE_SHOW_DEMO_LOGINS: "true"
         run: |
           cd apps/web
           pnpm exec tsc -b
@@ -53,12 +54,14 @@ jobs:
             package.json \
             pnpm-workspace.yaml \
             pnpm-lock.yaml \
+            ecosystem.config.example.cjs \
+            deploy \
             packages/config/package.json \
             packages/shared/package.json \
             packages/shared/dist \
             apps/api/package.json \
             apps/api/dist \
-            apps/api/drizzle/0007_trushift_production.sql \
+            apps/api/drizzle \
             apps/api/scripts/sync-trushift-schema.cjs \
             apps/web/package.json \
             apps/web/dist
@@ -92,7 +95,8 @@ jobs:
             pm2 startOrReload /var/www/builderp/ecosystem.config.cjs --update-env
             pm2 save
             for i in 1 2 3 4 5; do
-              if curl -fsS -H "X-Tenant: kings" http://127.0.0.1:3010/api/v1/health; then
+              if curl -fsS -H "X-Tenant: kings" http://127.0.0.1:3010/api/v1/health \
+                && curl -fsS -H "Host: kings.nexbuilderp.com" http://127.0.0.1:3010/api/v1/public/tenant-config | grep -Eq '"slug"[[:space:]]*:[[:space:]]*"kings"'; then
                 exit 0
               fi
               sleep 3

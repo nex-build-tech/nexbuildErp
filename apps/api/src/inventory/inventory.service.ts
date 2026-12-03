@@ -19,7 +19,7 @@ import {
   categories,
   users,
 } from '../database/schema';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { eq, and, desc, sql, isNull } from 'drizzle-orm';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -220,6 +220,38 @@ export class InventoryService {
       throw new BadRequestException('Selected Purchase Order does not exist');
     }
 
+    const targetSiteId = data.siteId || po.siteId;
+    const [siteRow] = await this.databaseService.db
+      .select({ id: sites.id })
+      .from(sites)
+      .where(and(eq(sites.tenantId, tenant.id), eq(sites.id, targetSiteId), isNull(sites.deletedAt)))
+      .limit(1);
+    if (!siteRow) {
+      throw new BadRequestException('Selected site does not belong to this workspace.');
+    }
+
+    let targetWarehouseId = data.warehouseId || po.warehouseId;
+    if (targetWarehouseId) {
+      const [whRow] = await this.databaseService.db
+        .select({ id: warehouses.id })
+        .from(warehouses)
+        .where(and(eq(warehouses.tenantId, tenant.id), eq(warehouses.id, targetWarehouseId)))
+        .limit(1);
+      if (!whRow) {
+        throw new BadRequestException('Selected warehouse does not belong to this workspace.');
+      }
+    } else {
+      const [defaultWh] = await this.databaseService.db
+        .select({ id: warehouses.id })
+        .from(warehouses)
+        .where(eq(warehouses.tenantId, tenant.id))
+        .limit(1);
+      if (!defaultWh) {
+        throw new BadRequestException('No warehouse configured for this workspace.');
+      }
+      targetWarehouseId = defaultWh.id;
+    }
+
     const grnNumber = await this.getNextDocumentNumber(tenant.id, 'GRN', 'KB/GRN');
     const uuid = uuidv4();
 
@@ -230,8 +262,8 @@ export class InventoryService {
       grnNumber,
       poId: po.id,
       vendorId: po.vendorId,
-      siteId: data.siteId || po.siteId,
-      warehouseId: data.warehouseId || po.warehouseId || 1,
+      siteId: targetSiteId,
+      warehouseId: targetWarehouseId,
       challanNo: data.challanNo || null,
       challanDate: data.challanDate ? new Date(data.challanDate) : null,
       invoiceNo: data.invoiceNo || null,
@@ -278,24 +310,25 @@ export class InventoryService {
         batchNo: line.batchNo || null,
       });
 
-      // Update PO item received quantity
+      // Update PO item received quantity (scoped strictly to parent PO)
       if (line.poItemId) {
         await this.databaseService.db
           .update(poItems)
           .set({
             receivedQuantity: sql`${poItems.receivedQuantity} + ${acceptedQty.toFixed(3)}`,
           })
-          .where(eq(poItems.id, line.poItemId));
+          .where(and(eq(poItems.id, line.poItemId), eq(poItems.poId, po.id)));
       }
 
       // Stock Ledger Entry (Inward movement)
       if (acceptedQty > 0) {
-        // Fetch current balance for running balance calculation
+        // Fetch current balance for running balance calculation (tenant-scoped)
         const [currBalance] = await this.databaseService.db
           .select()
           .from(stockBalances)
           .where(
             and(
+              eq(stockBalances.tenantId, tenant.id),
               eq(stockBalances.warehouseId, created.warehouseId),
               eq(stockBalances.itemId, line.itemId)
             )
@@ -336,7 +369,7 @@ export class InventoryService {
               totalValue: newVal.toFixed(2),
               lastMovementAt: new Date(),
             })
-            .where(eq(stockBalances.id, currBalance.id));
+            .where(and(eq(stockBalances.id, currBalance.id), eq(stockBalances.tenantId, tenant.id)));
         } else {
           await this.databaseService.db.insert(stockBalances).values({
             tenantId: tenant.id,
@@ -365,7 +398,7 @@ export class InventoryService {
     await this.databaseService.db
       .update(purchaseOrders)
       .set({ status: isFullyReceived ? 'completed' : 'partially_received' })
-      .where(eq(purchaseOrders.id, po.id));
+      .where(and(eq(purchaseOrders.id, po.id), eq(purchaseOrders.tenantId, tenant.id)));
 
     // Trigger GRN Done Notification
     try {
@@ -563,6 +596,24 @@ export class InventoryService {
   }
 
   async createMaterialIssue(tenant: TenantContext, user: any, data: any) {
+    const [siteRow] = await this.databaseService.db
+      .select({ id: sites.id })
+      .from(sites)
+      .where(and(eq(sites.tenantId, tenant.id), eq(sites.id, data.siteId), isNull(sites.deletedAt)))
+      .limit(1);
+    if (!siteRow) {
+      throw new BadRequestException('Selected site does not belong to this workspace.');
+    }
+
+    const [whRow] = await this.databaseService.db
+      .select({ id: warehouses.id })
+      .from(warehouses)
+      .where(and(eq(warehouses.tenantId, tenant.id), eq(warehouses.id, data.warehouseId)))
+      .limit(1);
+    if (!whRow) {
+      throw new BadRequestException('Selected warehouse does not belong to this workspace.');
+    }
+
     // 1. Guardrail against negative stock
     for (const line of data.items || []) {
       const requestedQty = Number(line.quantity) || 0;
@@ -571,6 +622,7 @@ export class InventoryService {
         .from(stockBalances)
         .where(
           and(
+            eq(stockBalances.tenantId, tenant.id),
             eq(stockBalances.warehouseId, data.warehouseId),
             eq(stockBalances.itemId, line.itemId)
           )
@@ -582,7 +634,7 @@ export class InventoryService {
         const [it] = await this.databaseService.db
           .select()
           .from(items)
-          .where(eq(items.id, line.itemId))
+          .where(and(eq(items.id, line.itemId), eq(items.tenantId, tenant.id)))
           .limit(1);
         throw new BadRequestException(
           `Insufficient stock for "${it?.name || 'Item'}". Available: ${availableQty.toFixed(2)}, Requested: ${requestedQty.toFixed(2)}`
@@ -645,6 +697,7 @@ export class InventoryService {
         .from(stockBalances)
         .where(
           and(
+            eq(stockBalances.tenantId, tenant.id),
             eq(stockBalances.warehouseId, data.warehouseId),
             eq(stockBalances.itemId, line.itemId)
           )
@@ -681,7 +734,7 @@ export class InventoryService {
             totalValue: (newQty * Number(balance.weightedAvgRate)).toFixed(2),
             lastMovementAt: new Date(),
           })
-          .where(eq(stockBalances.id, balance.id));
+          .where(and(eq(stockBalances.id, balance.id), eq(stockBalances.tenantId, tenant.id)));
 
         // Check low stock reorder threshold
         try {
@@ -695,7 +748,7 @@ export class InventoryService {
             })
             .from(items)
             .leftJoin(units, eq(items.unitId, units.id))
-            .where(eq(items.id, line.itemId))
+            .where(and(eq(items.id, line.itemId), eq(items.tenantId, tenant.id)))
             .limit(1);
 
           if (itemRec && Number(newQty) <= Number(itemRec.reorderLevel || 0)) {

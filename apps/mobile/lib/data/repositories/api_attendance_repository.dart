@@ -365,6 +365,13 @@ class ApiAttendanceRepository implements AttendanceRepository {
         double.tryParse(shift['minWorkHoursFullDay']?.toString() ?? '') ?? 8.0;
     final halfHrs =
         double.tryParse(shift['minWorkHoursHalfDay']?.toString() ?? '') ?? 4.0;
+    final rawWeeklyOffs = shift['weeklyOffDays'];
+    final weeklyOffDays = rawWeeklyOffs is List
+        ? rawWeeklyOffs
+            .map((e) => int.tryParse(e.toString()) ?? 0)
+            .where((d) => d >= 1 && d <= 7)
+            .toList()
+        : const <int>[];
     _activeConfig = AttendanceConfig(
       shiftStartHour: int.tryParse(startParts.first) ?? 9,
       shiftStartMinute:
@@ -376,6 +383,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
           int.tryParse(shift['gracePeriodMins']?.toString() ?? '') ?? 15,
       fullDayMinutes: (fullHrs * 60).round(),
       halfDayMinutes: (halfHrs * 60).round(),
+      weeklyOffDays: weeklyOffDays,
     );
   }
 

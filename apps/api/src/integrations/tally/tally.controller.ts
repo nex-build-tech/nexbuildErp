@@ -6,17 +6,24 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { PERMISSIONS } from '@builderp/shared';
 import { TallyService } from './tally.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../auth/guards/permissions.guard';
+import { Permissions } from '../../auth/decorators/permissions.decorator';
+import { RequireModuleGuard } from '../../common/guards/require-module.guard';
+import { RequireModule } from '../../common/decorators/require-module.decorator';
 import { CurrentTenant } from '../../auth/decorators/auth.decorators';
 import { TenantContext } from '../../common/middleware/tenant.middleware';
 
 @Controller('integrations/tally')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, RequireModuleGuard)
+@RequireModule('CONSTRUCTION_ERP')
 export class TallyController {
   constructor(private readonly tallyService: TallyService) {}
 
   @Get('purchase-vouchers-xml')
+  @Permissions(PERMISSIONS.INVOICE_EXPORT)
   async downloadPurchaseVouchersXml(
     @CurrentTenant() tenant: TenantContext,
     @Res() res: Response,

@@ -11,7 +11,13 @@ const publicRoutes: RouteObject = {
     {
       index: true,
       lazy: async () => ({
-        Component: (await import("@/app/pages/Landing")).default,
+        Component: (await import("@/app/pages/Landing/EntryRoute")).default,
+      }),
+    },
+    {
+      path: "sso",
+      lazy: async () => ({
+        Component: (await import("@/app/pages/Auth/SsoExchange")).default,
       }),
     },
     {
