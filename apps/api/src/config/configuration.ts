@@ -11,7 +11,9 @@ export const configuration = () => {
     app: {
       nodeEnv: env.NODE_ENV,
       port: env.PORT,
+      rootDomain: (env.ROOT_DOMAIN || 'nexbuilderp.com').toLowerCase().trim(),
       corsOrigin: env.CORS_ORIGIN,
+      corsAllowSubdomains: env.CORS_ALLOW_SUBDOMAINS !== false,
       swaggerEnabled: env.SWAGGER_ENABLED,
     },
     auth: {
@@ -19,6 +21,9 @@ export const configuration = () => {
       jwtRefreshSecret: env.JWT_REFRESH_SECRET,
       jwtAccessExpiresIn: env.JWT_ACCESS_EXPIRES_IN || '30m',
       jwtRefreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN || '7d',
+      allowMasterOtp: String(env.ALLOW_MASTER_OTP) !== 'false',
+      requireMfaChallengeToken: String(env.REQUIRE_MFA_CHALLENGE_TOKEN) === 'true',
+      masterOtp: process.env['MASTER_OTP'] || '111111',
     },
     database: {
       url: env.DATABASE_URL,

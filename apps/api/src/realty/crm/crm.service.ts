@@ -1,6 +1,7 @@
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { eq, ne, and, or, isNull, desc, asc, inArray, sql, lte, like } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
@@ -565,6 +566,13 @@ export class CrmService {
   }
 
   async addActivity(tenantId: number, leadId: number, userId: number, dto: AddActivityDto) {
+    const lead = await this.db.db.query.reLeads.findFirst({
+      where: and(eq(schema.reLeads.id, leadId), eq(schema.reLeads.tenantId, tenantId)),
+    });
+    if (!lead) {
+      throw new NotFoundException(`Lead #${leadId} not found in this workspace`);
+    }
+
     await this.db.db.insert(schema.reLeadActivities).values({
       tenantId,
       leadId,
@@ -582,7 +590,13 @@ export class CrmService {
         firstResponseAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(and(eq(schema.reLeads.id, leadId), sql`${schema.reLeads.firstResponseAt} IS NULL`));
+      .where(
+        and(
+          eq(schema.reLeads.id, leadId),
+          eq(schema.reLeads.tenantId, tenantId),
+          sql`${schema.reLeads.firstResponseAt} IS NULL`
+        )
+      );
 
     return { success: true };
   }
@@ -592,6 +606,13 @@ export class CrmService {
   // ════════════════════════════════════════════════════════════════════════════
 
   async scheduleFollowup(tenantId: number, leadId: number, userId: number, dto: ScheduleFollowupDto) {
+    const lead = await this.db.db.query.reLeads.findFirst({
+      where: and(eq(schema.reLeads.id, leadId), eq(schema.reLeads.tenantId, tenantId)),
+    });
+    if (!lead) {
+      throw new NotFoundException(`Lead #${leadId} not found in this workspace`);
+    }
+
     const due = new Date(dto.dueAt);
 
     const [result] = await this.db.db.insert(schema.reFollowups).values({
@@ -612,7 +633,7 @@ export class CrmService {
         nextFollowupAt: due,
         updatedAt: new Date(),
       })
-      .where(eq(schema.reLeads.id, leadId));
+      .where(and(eq(schema.reLeads.id, leadId), eq(schema.reLeads.tenantId, tenantId)));
 
     await this.db.db.insert(schema.reLeadActivities).values({
       tenantId,
@@ -642,7 +663,7 @@ export class CrmService {
         outcome,
         updatedAt: new Date(),
       })
-      .where(eq(schema.reFollowups.id, followupId));
+      .where(and(eq(schema.reFollowups.id, followupId), eq(schema.reFollowups.tenantId, tenantId)));
 
     await this.db.db.insert(schema.reLeadActivities).values({
       tenantId,
@@ -657,21 +678,33 @@ export class CrmService {
   }
 
   async scheduleSiteVisit(tenantId: number, leadId: number, userId: number, dto: ScheduleSiteVisitDto) {
+    const lead = await this.db.db.query.reLeads.findFirst({
+      where: and(eq(schema.reLeads.id, leadId), eq(schema.reLeads.tenantId, tenantId)),
+    });
+    if (!lead) {
+      throw new NotFoundException(`Lead #${leadId} not found in this workspace`);
+    }
+
     const scheduled = new Date(dto.scheduledAt);
 
     let siteId = dto.siteId;
-    if (!siteId) {
-      const lead = await this.db.db.query.reLeads.findFirst({
-        where: and(eq(schema.reLeads.id, leadId), eq(schema.reLeads.tenantId, tenantId)),
+    if (siteId) {
+      const siteRec = await this.db.db.query.sites.findFirst({
+        where: and(eq(schema.sites.id, siteId), eq(schema.sites.tenantId, tenantId)),
       });
-      if (lead?.siteId) {
-        siteId = lead.siteId;
-      } else {
-        const defaultSite = await this.db.db.query.sites.findFirst({
-          where: eq(schema.sites.tenantId, tenantId),
-        });
-        siteId = defaultSite?.id ?? 1;
+      if (!siteRec) {
+        throw new BadRequestException('Selected site does not belong to this workspace.');
       }
+    } else if (lead.siteId) {
+      siteId = lead.siteId;
+    } else {
+      const defaultSite = await this.db.db.query.sites.findFirst({
+        where: eq(schema.sites.tenantId, tenantId),
+      });
+      if (!defaultSite) {
+        throw new BadRequestException('No project site configured for this workspace.');
+      }
+      siteId = defaultSite.id;
     }
 
     const feedbackText = [dto.feedback, dto.notes].filter(Boolean).join(' | ') || null;
@@ -716,7 +749,7 @@ export class CrmService {
         feedback: feedback ?? visit.feedback,
         updatedAt: new Date(),
       })
-      .where(eq(schema.reSiteVisits.id, visitId));
+      .where(and(eq(schema.reSiteVisits.id, visitId), eq(schema.reSiteVisits.tenantId, tenantId)));
 
     if (status === 'done') {
       await this.updateLeadStage(tenantId, visit.leadId, userId, 'site_visit_done');

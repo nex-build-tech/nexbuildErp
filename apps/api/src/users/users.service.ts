@@ -156,6 +156,12 @@ export class UsersService {
     }
 
     const isSuper = this.isSuperAdmin(caller);
+    const whereClauses = [isNull(users.deletedAt)];
+    if (!isSuper) {
+      whereClauses.push(eq(users.tenantId, caller.tenantId));
+    } else if (query.tenantId) {
+      whereClauses.push(eq(users.tenantId, Number(query.tenantId)));
+    }
 
     // Fetch users with joined roles and tenants
     const rows = await this.databaseService.db
@@ -167,7 +173,7 @@ export class UsersService {
       .from(users)
       .innerJoin(roles, eq(users.roleId, roles.id))
       .leftJoin(tenants, eq(users.tenantId, tenants.id))
-      .where(isNull(users.deletedAt));
+      .where(and(...whereClauses));
 
     // Filter in-memory for precise RBAC & tenant scoping
     const filtered = rows.filter(({ user, role }) => {
@@ -342,7 +348,7 @@ export class UsersService {
     ) {
       try {
         await this.databaseService.db.insert(roles).values({
-          uuid: uuidv4(),
+          uuid: randomUUID(),
           tenantId: targetTenantId,
           name: 'Employee',
           code: 'employee',
@@ -508,15 +514,19 @@ export class UsersService {
     const isSuper = this.isSuperAdmin(caller);
     const targetTenantId = isSuper && dto.tenantId ? Number(dto.tenantId) : caller.tenantId;
 
-    // 1. Verify target role exists
+    // 1. Verify target role exists and belongs to the target tenant
     const [targetRole] = await this.databaseService.db
       .select()
       .from(roles)
-      .where(eq(roles.id, dto.roleId))
+      .where(and(eq(roles.id, dto.roleId), eq(roles.tenantId, targetTenantId)))
       .limit(1);
 
     if (!targetRole) {
       throw new NotFoundException(`Selected role ID ${dto.roleId} not found.`);
+    }
+
+    if ((targetRole as any).tenantId !== undefined && Number((targetRole as any).tenantId) !== targetTenantId) {
+      throw new ForbiddenException('Selected role does not belong to target workspace.');
     }
 
     // 2. Tenant Administrators can only create non-privileged operational roles
@@ -681,17 +691,25 @@ export class UsersService {
       }
     }
 
-    // 3. If updating roleId, verify new role permissions
+    // 3. If updating roleId, verify new role permissions and tenant ownership
     let newRoleId = targetUser.roleId;
     if (dto.roleId && dto.roleId !== targetUser.roleId) {
       const [newRole] = await this.databaseService.db
         .select()
         .from(roles)
-        .where(eq(roles.id, dto.roleId))
+        .where(
+          targetUser.tenantId !== null
+            ? and(eq(roles.id, dto.roleId), eq(roles.tenantId, targetUser.tenantId))
+            : eq(roles.id, dto.roleId),
+        )
         .limit(1);
 
       if (!newRole) {
         throw new NotFoundException(`Role with ID ${dto.roleId} not found.`);
+      }
+
+      if ((newRole as any).tenantId !== undefined && Number((newRole as any).tenantId) !== targetUser.tenantId) {
+        throw new ForbiddenException('Target role does not belong to user workspace.');
       }
 
       if (!isSuper && !isAdminAssignableRole(newRole.code)) {
@@ -852,8 +870,5 @@ export class UsersService {
       message: `User ${targetUser.username} successfully deleted.`,
     };
   }
-}
-function uuidv4(): string | import("drizzle-orm").SQL<unknown> | import("drizzle-orm").Placeholder<string, any> {
-  throw new Error('Function not implemented.');
 }
 

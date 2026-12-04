@@ -44,8 +44,34 @@ interface StaffRecord {
   shiftId: number;
   shiftLabel: string;
   geofenceEnforced: boolean;
+  weeklyOffDays?: number[];
   dailyWageRate: number;
   overtimeHourlyRate: number;
+}
+
+const WEEKDAY_OPTIONS = [
+  { value: 1, label: "Mon" },
+  { value: 2, label: "Tue" },
+  { value: 3, label: "Wed" },
+  { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" },
+  { value: 6, label: "Sat" },
+  { value: 7, label: "Sun" },
+];
+
+function formatWeeklyOffSummary(days?: number[]): string {
+  if (!days || days.length === 0) return "None (Admin date-wise)";
+  return days
+    .slice()
+    .sort((a, b) => a - b)
+    .map((d) => WEEKDAY_OPTIONS.find((w) => w.value === d)?.label || String(d))
+    .join(", ");
+}
+
+function toggleWeekdayInList(list: number[], day: number): number[] {
+  return list.includes(day)
+    ? list.filter((d) => d !== day)
+    : [...list, day].sort((a, b) => a - b);
 }
 
 interface SiteOption {
@@ -87,6 +113,7 @@ export default function TrushiftStaffPage() {
     siteIds: [] as number[],
     shiftId: "",
     geofenceEnforced: true,
+    weeklyOffDays: [] as number[],
     dailyWageRate: 0,
     overtimeHourlyRate: 0,
   });
@@ -104,6 +131,7 @@ export default function TrushiftStaffPage() {
     password: "",
     siteIds: [] as number[],
     shiftId: "",
+    weeklyOffDays: [] as number[],
     dailyWageRate: 0,
     overtimeHourlyRate: 0,
   });
@@ -152,6 +180,7 @@ export default function TrushiftStaffPage() {
       siteIds: staff.assignedSites.map((s) => s.siteId),
       shiftId: staff.shiftId ? String(staff.shiftId) : "",
       geofenceEnforced: Boolean(staff.geofenceEnforced),
+      weeklyOffDays: Array.isArray(staff.weeklyOffDays) ? staff.weeklyOffDays : [],
       dailyWageRate: Number(staff.dailyWageRate || 0),
       overtimeHourlyRate: Number(staff.overtimeHourlyRate || 0),
     });
@@ -166,6 +195,7 @@ export default function TrushiftStaffPage() {
         siteIds: policyForm.siteIds,
         ...(policyForm.shiftId ? { shiftId: Number(policyForm.shiftId) } : {}),
         geofenceEnforced: Boolean(policyForm.geofenceEnforced),
+        weeklyOffDays: policyForm.weeklyOffDays,
         dailyWageRate: Number(policyForm.dailyWageRate) || 0,
         overtimeHourlyRate: Number(policyForm.overtimeHourlyRate) || 0,
       });
@@ -190,6 +220,7 @@ export default function TrushiftStaffPage() {
       password: "",
       siteIds: [],
       shiftId: shifts[0]?.id ? String(shifts[0].id) : "",
+      weeklyOffDays: [],
       dailyWageRate: 0,
       overtimeHourlyRate: 0,
     });
@@ -217,11 +248,18 @@ export default function TrushiftStaffPage() {
         siteIds: onboardForm.siteIds,
       });
       const created = userRes.data?.data ?? userRes.data;
-      if (created?.id && (onboardForm.shiftId || onboardForm.dailyWageRate > 0 || onboardForm.overtimeHourlyRate > 0)) {
+      if (
+        created?.id &&
+        (onboardForm.shiftId ||
+          onboardForm.dailyWageRate > 0 ||
+          onboardForm.overtimeHourlyRate > 0 ||
+          onboardForm.weeklyOffDays.length > 0)
+      ) {
         await axios.put(`/trushift/staff/${created.id}/policy`, {
           siteIds: onboardForm.siteIds,
           ...(onboardForm.shiftId ? { shiftId: Number(onboardForm.shiftId) } : {}),
           geofenceEnforced: true,
+          weeklyOffDays: onboardForm.weeklyOffDays,
           dailyWageRate: Number(onboardForm.dailyWageRate) || 0,
           overtimeHourlyRate: Number(onboardForm.overtimeHourlyRate) || 0,
         });
@@ -389,6 +427,16 @@ export default function TrushiftStaffPage() {
                         <div className="text-[11px] text-gray-500 font-mono">
                           Wage ₹{Number(staff.dailyWageRate || 0)}/day • OT ₹{Number(staff.overtimeHourlyRate || 0)}/hr
                         </div>
+                        <div className="mt-1">
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold ${staff.weeklyOffDays && staff.weeklyOffDays.length > 0
+                                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                                : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
+                              }`}
+                          >
+                            WO: {formatWeeklyOffSummary(staff.weeklyOffDays)}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         {staff.geofenceEnforced ? (
@@ -448,11 +496,10 @@ export default function TrushiftStaffPage() {
                     return (
                       <label
                         key={site.id}
-                        className={`flex items-start gap-2 p-2.5 rounded-lg border text-xs cursor-pointer ${
-                          checked
+                        className={`flex items-start gap-2 p-2.5 rounded-lg border text-xs cursor-pointer ${checked
                             ? "bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800 text-indigo-950 dark:text-indigo-100"
                             : "bg-white dark:bg-dark-800 border-gray-200 dark:border-dark-600"
-                        }`}
+                          }`}
                       >
                         <input
                           type="checkbox"
@@ -515,6 +562,47 @@ export default function TrushiftStaffPage() {
                       }))
                     }
                   />
+                </div>
+
+                <div className="rounded-xl border border-gray-200 dark:border-dark-600 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold text-gray-800 dark:text-gray-100">
+                      Recurring Week Off Days (Admin Controlled)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPolicyForm((prev) => ({ ...prev, weeklyOffDays: [] }))}
+                      className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800"
+                    >
+                      Clear (No Auto WO)
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEEKDAY_OPTIONS.map((w) => {
+                      const active = policyForm.weeklyOffDays.includes(w.value);
+                      return (
+                        <button
+                          key={w.value}
+                          type="button"
+                          onClick={() =>
+                            setPolicyForm((prev) => ({
+                              ...prev,
+                              weeklyOffDays: toggleWeekdayInList(prev.weeklyOffDays, w.value),
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${active
+                              ? "bg-indigo-600 text-white border-indigo-600"
+                              : "bg-white dark:bg-dark-800 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-dark-600 hover:bg-gray-50"
+                            }`}
+                        >
+                          {w.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-gray-500">
+                    Leave empty for no automatic Week Off. You can also set date-specific WOs on Monthly Muster Roll.
+                  </p>
                 </div>
 
                 <label className="flex items-start gap-2.5 p-3 rounded-xl border border-gray-200 dark:border-dark-600 bg-gray-50/70 dark:bg-dark-800/60 cursor-pointer">
@@ -686,6 +774,44 @@ export default function TrushiftStaffPage() {
                       setOnboardForm((p) => ({ ...p, overtimeHourlyRate: Number(e.target.value) }))
                     }
                   />
+                </div>
+
+                <div className="rounded-xl border border-gray-200 dark:border-dark-600 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-gray-700 dark:text-gray-200">
+                      Recurring Week Off (Optional — Admin Decided)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOnboardForm((p) => ({ ...p, weeklyOffDays: [] }))}
+                      className="text-[11px] text-indigo-600 hover:underline"
+                    >
+                      None
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEEKDAY_OPTIONS.map((w) => {
+                      const active = onboardForm.weeklyOffDays.includes(w.value);
+                      return (
+                        <button
+                          key={w.value}
+                          type="button"
+                          onClick={() =>
+                            setOnboardForm((p) => ({
+                              ...p,
+                              weeklyOffDays: toggleWeekdayInList(p.weeklyOffDays, w.value),
+                            }))
+                          }
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${active
+                              ? "bg-indigo-600 text-white border-indigo-600"
+                              : "bg-white dark:bg-dark-800 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-dark-600"
+                            }`}
+                        >
+                          {w.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </FormSection>
 

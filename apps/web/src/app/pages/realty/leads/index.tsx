@@ -53,6 +53,7 @@ interface LeadSource {
 interface Campaign {
   id: number;
   name: string;
+  sourceId?: number;
 }
 
 export default function RealtyLeadsPage() {
@@ -66,8 +67,6 @@ export default function RealtyLeadsPage() {
     filteredSites,
     selectedCompanyId,
     selectedSiteId,
-    currentCompany,
-    currentSite,
     setSelectedCompanyId,
     setSelectedSiteId,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: true });
@@ -77,7 +76,6 @@ export default function RealtyLeadsPage() {
 
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [sources, setSources] = useState<LeadSource[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [salesMasters, setSalesMasters] = useState<{ category: string; code: string; name: string }[]>([]);
   const [unitTypes, setUnitTypes] = useState<{ id: number; code: string; name: string }[]>([]);
   const [modalCampaigns, setModalCampaigns] = useState<Campaign[]>([]);
@@ -311,21 +309,13 @@ export default function RealtyLeadsPage() {
 
   const fetchInitialData = async () => {
     try {
-      const campParams: any = {};
-      if (selectedSiteId) {
-        campParams.siteId = selectedSiteId;
-      } else if (selectedCompanyId !== "all") {
-        campParams.companyId = selectedCompanyId;
-      }
-      const [srcRes, campRes, mastersRes, unitTypesRes] = await Promise.all([
+      const [srcRes, mastersRes, unitTypesRes] = await Promise.all([
         axios.get("/realty/crm/sources").catch(() => ({ data: { data: [] } })),
-        axios.get("/realty/crm/campaigns", { params: campParams }).catch(() => ({ data: { data: [] } })),
         axios.get("/realty/setup/sales-masters").catch(() => ({ data: { data: [] } })),
         axios.get("/realty/setup/unit-types").catch(() => ({ data: { data: [] } })),
       ]);
       const loadedSources = srcRes.data?.data || [];
       const loadedMasters = mastersRes.data?.data || [];
-      setCampaigns(campRes.data?.data || []);
       setSalesMasters(loadedMasters);
       setUnitTypes(unitTypesRes.data?.data || []);
 

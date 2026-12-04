@@ -406,9 +406,10 @@ export class TrushiftService {
       photoUrl = uploaded.secureUrl;
       photoPublicId = uploaded.publicId;
     } else {
-      await fs.mkdir(this.uploadsDir, { recursive: true });
+      const tenantDir = path.join(this.uploadsDir, String(tenant.id));
+      await fs.mkdir(tenantDir, { recursive: true });
       const filename = `${uuid}.${ext}`;
-      const filePath = path.join(this.uploadsDir, filename);
+      const filePath = path.join(tenantDir, filename);
       await fs.writeFile(filePath, buffer);
       photoUrl = `/api/v1/trushift/photos/${filename}`;
     }
@@ -519,25 +520,39 @@ export class TrushiftService {
       .where(and(eq(staffAttendanceLogs.uuid, photoUuid), eq(staffAttendanceLogs.tenantId, tenant.id)))
       .limit(1);
 
-    if (record) {
-      const roleCode = (caller?.roleCode || '').toLowerCase();
-      if (caller && !ADMIN_VIEW_ROLES.has(roleCode) && record.userId !== caller.id) {
-        throw new ForbiddenException('You are not authorized to view another employee attendance photo.');
-      }
-      if (record.photoUrl.startsWith('http://') || record.photoUrl.startsWith('https://')) {
-        return { redirectUrl: record.photoUrl, contentType: 'image/jpeg' };
-      }
+    if (!record) {
+      throw new NotFoundException('Attendance photo not found.');
     }
 
-    const resolved = path.resolve(this.uploadsDir, filename);
-    if (!resolved.startsWith(this.uploadsDir + path.sep)) {
+    const roleCode = (caller?.roleCode || '').toLowerCase();
+    if (caller && !ADMIN_VIEW_ROLES.has(roleCode) && record.userId !== caller.id) {
+      throw new ForbiddenException('You are not authorized to view another employee attendance photo.');
+    }
+    if (record.photoUrl.startsWith('http://') || record.photoUrl.startsWith('https://')) {
+      return { redirectUrl: record.photoUrl, contentType: 'image/jpeg' };
+    }
+
+    const tenantDir = path.resolve(this.uploadsDir, String(tenant.id));
+    const tenantScopedPath = path.resolve(tenantDir, filename);
+    if (!tenantScopedPath.startsWith(tenantDir + path.sep)) {
       throw new BadRequestException('Invalid attendance photo path.');
     }
 
+    const legacyFlatPath = path.resolve(this.uploadsDir, filename);
+    if (!legacyFlatPath.startsWith(this.uploadsDir + path.sep)) {
+      throw new BadRequestException('Invalid attendance photo path.');
+    }
+
+    let resolved = tenantScopedPath;
     try {
-      await fs.access(resolved);
+      await fs.access(tenantScopedPath);
     } catch {
-      throw new NotFoundException('Attendance photo not found.');
+      try {
+        await fs.access(legacyFlatPath);
+        resolved = legacyFlatPath;
+      } catch {
+        throw new NotFoundException('Attendance photo not found.');
+      }
     }
 
     const ext = path.extname(filename).toLowerCase();

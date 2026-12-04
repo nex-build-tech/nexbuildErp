@@ -14,11 +14,16 @@ import { ProcurementService } from './procurement.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
-import { calculateGst, GstLineItemInput } from '@builderp/shared';
+import { PERMISSIONS, calculateGst, GstLineItemInput } from '@builderp/shared';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { Permissions } from '../auth/decorators/permissions.decorator';
+import { RequireModuleGuard } from '../common/guards/require-module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 
 @ApiTags('procurement')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, RequireModuleGuard)
+@RequireModule('CONSTRUCTION_ERP')
 @Controller('procurement')
 export class ProcurementController {
   constructor(private readonly procurementService: ProcurementService) {}
@@ -101,6 +106,7 @@ export class ProcurementController {
   }
 
   @Post('rfqs')
+  @Permissions(PERMISSIONS.PO_CREATE)
   @ApiOperation({ summary: 'Create new RFQ' })
   createRfq(
     @CurrentTenant() tenant: TenantContext,
@@ -129,6 +135,7 @@ export class ProcurementController {
   }
 
   @Post('pos')
+  @Permissions(PERMISSIONS.PO_CREATE)
   @ApiOperation({ summary: 'Create purchase order with automated series and GST' })
   createPurchaseOrder(
     @CurrentTenant() tenant: TenantContext,
@@ -139,6 +146,7 @@ export class ProcurementController {
   }
 
   @Patch('pos/:id/status')
+  @Permissions(PERMISSIONS.PO_EDIT)
   @ApiOperation({ summary: 'Update purchase order workflow status' })
   updatePurchaseOrderStatus(
     @CurrentTenant() tenant: TenantContext,
@@ -150,6 +158,7 @@ export class ProcurementController {
   }
 
   @Post('pos/:id/share-whatsapp')
+  @Permissions(PERMISSIONS.PO_EDIT)
   @ApiOperation({ summary: 'Share PO document/details directly via WhatsApp' })
   sharePoWhatsApp(
     @CurrentTenant() tenant: TenantContext,
@@ -160,6 +169,7 @@ export class ProcurementController {
   }
 
   @Post('pos/:id/request-approval-whatsapp')
+  @Permissions(PERMISSIONS.PO_EDIT)
   @ApiOperation({ summary: 'Send interactive WhatsApp approval request with buttons' })
   requestApprovalWhatsApp(
     @CurrentTenant() tenant: TenantContext,

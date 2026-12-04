@@ -8,7 +8,27 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/widgets/info_card.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/trueshift_logo.dart';
 import '../providers/auth_provider.dart';
+
+class _DemoErpAccount {
+  const _DemoErpAccount({
+    required this.label,
+    required this.username,
+    required this.password,
+  });
+
+  final String label;
+  final String username;
+  final String password;
+}
+
+const List<_DemoErpAccount> _demoErpAccounts = [
+  _DemoErpAccount(label: 'Site Mgr', username: 'sitemgr', password: 'site123'),
+  _DemoErpAccount(label: 'Admin', username: 'admin', password: 'admin123'),
+  _DemoErpAccount(label: 'Boss', username: 'boss', password: 'boss123'),
+  _DemoErpAccount(label: 'Store', username: 'store', password: 'store123'),
+];
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -18,6 +38,10 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
+  static const bool _showDemoLogins = bool.fromEnvironment(
+    'SHOW_DEMO_LOGINS',
+    defaultValue: true,
+  );
   final TextEditingController _phoneController = TextEditingController();
   final FocusNode _phoneFocusNode = FocusNode();
 
@@ -80,6 +104,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<void> _applyAndSubmitDemoAccount(_DemoErpAccount account) async {
+    ref.read(authProvider.notifier).resetError();
+    _usernameController.text = account.username;
+    _passwordController.text = account.password;
+    if (_tenantController.text.trim().isEmpty) {
+      _tenantController.text = 'kings';
+    }
+    setState(() {});
+    await _handleErpLogin();
+  }
+
+  void _fillDemoOtpPhone() {
+    ref.read(authProvider.notifier).resetError();
+    _phoneController.text = '9876543210';
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -96,29 +137,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: AppSpacing.xl),
-              // App Logo
-              Container(
-                width: 64.0,
-                height: 64.0,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: AppSpacing.borderRadiusHeroCard,
-                ),
-                child: const Icon(
-                  Icons.location_on_rounded,
-                  size: 34.0,
-                  color: AppColors.secondary,
-                ),
+              // Official TrueShift App Mark + Wordmark
+              const TrueShiftLogo(
+                size: 62.0,
+                variant: TrueShiftLogoVariant.tile,
               ),
-              const SizedBox(height: AppSpacing.xl),
-
-              // Title and Subtitle
-              Text(
-                'NexBuild Attendance',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.text,
-                ),
+              const SizedBox(height: AppSpacing.lg),
+              const TrueShiftLogo(
+                size: 26.0,
+                variant: TrueShiftLogoVariant.wordmarkPrimary,
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
@@ -319,7 +346,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: _serverUrlController,
                     decoration: const InputDecoration(
                       labelText: 'API Base URL',
-                      hintText: 'https://nexbuilderp.com/api/v1',
+                      hintText: 'https://your-server.com/api/v1',
                       border: OutlineInputBorder(
                         borderRadius: AppSpacing.borderRadiusInput,
                       ),
@@ -356,10 +383,85 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
               // Primary Action Button
               PrimaryButton(
-                text: _useErpAccount ? 'Sign In to NexBuildERP' : 'Send OTP',
+                text: _useErpAccount ? 'Sign In to TrueShift' : 'Send OTP',
                 isLoading: authState.isLoading,
                 onPressed: _useErpAccount ? _handleErpLogin : _handleSendOtp,
               ),
+
+              if (_showDemoLogins) ...[
+                const SizedBox(height: AppSpacing.md),
+                if (_useErpAccount)
+                  InfoCard(
+                    backgroundColor: AppColors.surface,
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.bolt_rounded,
+                              size: 16.0,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            Text(
+                              'Demo Logins (Tap to Sign In)',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Wrap(
+                          spacing: AppSpacing.xs,
+                          runSpacing: AppSpacing.xs,
+                          children: _demoErpAccounts
+                              .map(
+                                (acc) => ActionChip(
+                                  avatar: const Icon(
+                                    Icons.person_outline_rounded,
+                                    size: 15.0,
+                                  ),
+                                  label: Text(
+                                    '${acc.label}: ${acc.username}',
+                                    style: const TextStyle(
+                                      fontSize: 12.0,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  onPressed: authState.isLoading
+                                      ? null
+                                      : () => _applyAndSubmitDemoAccount(acc),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ActionChip(
+                      avatar: const Icon(
+                        Icons.bolt_rounded,
+                        size: 16.0,
+                        color: AppColors.primary,
+                      ),
+                      label: const Text(
+                        'Use Demo Mobile (+91 98765 43210 • OTP 123456)',
+                        style: TextStyle(
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: authState.isLoading ? null : _fillDemoOtpPhone,
+                    ),
+                  ),
+              ],
 
               const SizedBox(height: AppSpacing.xxl),
 

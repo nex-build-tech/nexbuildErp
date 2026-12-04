@@ -11,9 +11,12 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { PERMISSIONS } from '@builderp/shared';
 import { NotificationsService, CreateNotificationDto } from './notifications.service';
 import { FcmService } from './fcm.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { Permissions } from '../auth/decorators/permissions.decorator';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -41,7 +44,7 @@ class RegisterFcmTokenDto {
 
 @ApiTags('notifications')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('notifications')
 export class NotificationsController {
   constructor(
@@ -67,10 +70,11 @@ export class NotificationsController {
   @Delete('fcm-token')
   @ApiOperation({ summary: 'Unregister current device FCM push token (e.g. on logout)' })
   unregisterFcmToken(
+    @CurrentTenant() tenant: TenantContext,
     @CurrentUser('id') userId: number,
     @Query('token') token?: string,
   ) {
-    return this.fcmService.unregisterToken(userId, token);
+    return this.fcmService.unregisterToken(userId, token, tenant?.id);
   }
 
   @Get()
@@ -115,6 +119,7 @@ export class NotificationsController {
   }
 
   @Post('test')
+  @Permissions(PERMISSIONS.SETTINGS_EDIT)
   @ApiOperation({ summary: 'Send test demo notification across channels' })
   createTestNotification(
     @CurrentTenant() tenant: TenantContext,
@@ -122,12 +127,12 @@ export class NotificationsController {
   ) {
     return this.notificationsService.createNotification(tenant.id, {
       type: dto.type || 'SYSTEM',
-      title: dto.title || 'Kings Builders Construction Alert',
-      message: dto.message || 'Steel reinforcement reorder point reached for Kings Sapphire Heights.',
+      title: dto.title || `${tenant.name || 'NexBuild ERP'} System Alert`,
+      message: dto.message || 'Test alert dispatched from workspace notifications center.',
       data: dto.data || { docType: 'DEMO', link: '/inventory/stock' },
       channel: dto.channel || 'ALL',
-      recipientEmail: dto.recipientEmail || 'vikram.singh@kingsbuilders.in',
-      recipientPhone: dto.recipientPhone || '+91 98200 11111',
+      recipientEmail: dto.recipientEmail || '',
+      recipientPhone: dto.recipientPhone || '',
     });
   }
 }

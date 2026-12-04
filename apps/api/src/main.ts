@@ -23,18 +23,48 @@ async function bootstrap(): Promise<void> {
   // ── Pino logger ────────────────────────────────────────────────────────
   app.useLogger(app.get(Logger));
 
-  // ── Security middleware & body limits ──────────────────────────────────
+  // ── Security middleware, proxy trust & body limits ─────────────────────
+  app.set('trust proxy', 1);
   app.use(helmet());
   app.use(compression());
   app.use(cookieParser());
   app.useBodyParser('json', { limit: '15mb' });
   app.useBodyParser('urlencoded', { limit: '15mb', extended: true });
 
-  // ── CORS ───────────────────────────────────────────────────────────────
+  // ── CORS (supports explicit allowlist + dynamic *.nexbuilderp.com subdomains) ──
   const config = app.get(ConfigService);
-  const corsOrigin = config.get<string>('app.corsOrigin') ?? 'http://localhost:5173';
+  const corsOriginRaw = config.get<string>('app.corsOrigin') ?? 'http://localhost:5173';
+  const rootDomain = (config.get<string>('app.rootDomain') ?? 'nexbuilderp.com')
+    .toLowerCase()
+    .replace(/^\.+/, '');
+  const allowSubdomains = config.get<boolean>('app.corsAllowSubdomains') ?? true;
+  const nodeEnv = config.get<string>('app.nodeEnv') ?? 'development';
+
+  const explicitOrigins = new Set(
+    corsOriginRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  const escapedRoot = rootDomain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rootSubdomainRegex = new RegExp(`^https?:\\/\\/([a-z0-9-]+\\.)?${escapedRoot}(:\\d+)?$`, 'i');
+  const localDevRegex = /^https?:\/\/([a-z0-9-]+\.)?(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
   app.enableCors({
-    origin: corsOrigin,
+    origin: (origin, callback) => {
+      // Allow non-browser / same-origin requests without Origin header
+      if (!origin) return callback(null, true);
+      if (explicitOrigins.has(origin) || explicitOrigins.has('*')) {
+        return callback(null, true);
+      }
+      if (allowSubdomains && rootSubdomainRegex.test(origin)) {
+        return callback(null, true);
+      }
+      if (nodeEnv !== 'production' && localDevRegex.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin '${origin}' not allowed by CORS`), false);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant', 'X-Tenant-Slug'],

@@ -9,6 +9,7 @@ class AttendanceConfig {
     this.shiftStartMinute = 0,
     this.shiftEndHour = 18,
     this.shiftEndMinute = 0,
+    this.weeklyOffDays = const [],
   });
 
   final int fullDayMinutes;
@@ -18,6 +19,7 @@ class AttendanceConfig {
   final int shiftStartMinute;
   final int shiftEndHour;
   final int shiftEndMinute;
+  final List<int> weeklyOffDays;
 
   Duration get fullDayDuration => Duration(minutes: fullDayMinutes);
   Duration get halfDayDuration => Duration(minutes: halfDayMinutes);

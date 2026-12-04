@@ -11,7 +11,7 @@ import {
   sites,
   users,
 } from '../database/schema';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { eq, and, desc, sql, isNull } from 'drizzle-orm';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import { numberToIndianWords } from '@builderp/shared';
 
@@ -173,6 +173,24 @@ export class ContractorsBillingService {
   }
 
   async createWorkOrder(tenant: TenantContext, user: any, data: any) {
+    const [contractorRow] = await this.databaseService.db
+      .select({ id: contractors.id })
+      .from(contractors)
+      .where(and(eq(contractors.tenantId, tenant.id), eq(contractors.id, data.contractorId)))
+      .limit(1);
+    if (!contractorRow) {
+      throw new BadRequestException('Selected contractor does not belong to this workspace.');
+    }
+
+    const [siteRow] = await this.databaseService.db
+      .select({ id: sites.id })
+      .from(sites)
+      .where(and(eq(sites.tenantId, tenant.id), eq(sites.id, data.siteId), isNull(sites.deletedAt)))
+      .limit(1);
+    if (!siteRow) {
+      throw new BadRequestException('Selected site does not belong to this workspace.');
+    }
+
     const woNumber = await this.getNextDocumentNumber(tenant.id, 'WO', 'KB/WO');
     const uuid = uuidv4();
 
@@ -407,14 +425,14 @@ export class ContractorsBillingService {
         amount: Number(m.amount).toFixed(2),
       });
 
-      // Update executed quantity on WO item
+      // Update executed quantity on WO item (scoped strictly to parent WO)
       if (m.woItemId) {
         await this.databaseService.db
           .update(woItems)
           .set({
             executedQty: sql`${woItems.executedQty} + ${Number(m.totalQty).toFixed(3)}`,
           })
-          .where(eq(woItems.id, m.woItemId));
+          .where(and(eq(woItems.id, m.woItemId), eq(woItems.woId, wo.id)));
       }
     }
 

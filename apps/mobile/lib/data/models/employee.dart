@@ -16,7 +16,7 @@ class Employee {
     required this.phone,
     this.reportingManager = 'Site Admin',
     this.deviceBound = true,
-    this.tenantName = 'NexBuild ERP',
+    this.tenantName = 'TrueShift',
     this.deviceLabel,
   });
 

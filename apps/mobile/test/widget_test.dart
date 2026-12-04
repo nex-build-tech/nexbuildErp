@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trueshift/app/app.dart';
+import 'package:trueshift/core/widgets/trueshift_logo.dart';
 
 void main() {
   testWidgets('Complete Phase 1 Onboarding & Auth flow to Home',
@@ -12,15 +13,15 @@ void main() {
       ),
     );
 
-    // 1. Initial frame: Splash Screen
-    expect(find.text('TrueShift'), findsOneWidget);
+    // 1. Initial frame: Splash Screen with centered official logo pack
+    expect(find.byType(TrueShiftLogo), findsAtLeastNWidgets(2));
     expect(find.text('Real hours. Real shifts.'), findsOneWidget);
 
-    // 2. Advance past 1.5s splash delay -> routes to LoginScreen
+    // 2. Advance past splash delay -> routes to LoginScreen
     await tester.pump(const Duration(milliseconds: 1600));
     await tester.pumpAndSettle();
 
-    expect(find.text('NexBuild Attendance'), findsOneWidget);
+    expect(find.byType(TrueShiftLogo), findsAtLeastNWidgets(2));
     expect(find.text('+91'), findsOneWidget);
     expect(find.text('Send OTP'), findsOneWidget);
 

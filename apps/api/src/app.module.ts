@@ -8,6 +8,7 @@ import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
 import { configuration } from './config/configuration';
 import { envSchema } from './config/env.schema';
 import { HealthModule } from './health/health.module';
+import { PublicModule } from './public/public.module';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
 import { MastersModule } from './masters/masters.module';
@@ -76,6 +77,7 @@ const pinoParams: Params = {
     DatabaseModule,
     StorageModule,
     HealthModule,
+    PublicModule,
     AuthModule,
     MastersModule,
     ProcurementModule,

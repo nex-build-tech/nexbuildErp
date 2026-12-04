@@ -9,6 +9,11 @@ export interface TenantInfo {
   tagline?: string;
   logoUrl?: string | null;
   primaryColor?: string | null;
+  secondaryColor?: string | null;
+  accentColor?: string | null;
+  loginBackgroundUrl?: string | null;
+  faviconUrl?: string | null;
+  loginHeading?: string | null;
   mfaEnabled?: boolean | null;
   modules?: Array<{ moduleCode: string; enabled: boolean }> | string[];
 }
@@ -19,6 +24,7 @@ export interface OtpChallenge {
   fullName?: string;
   phone?: string;
   message?: string;
+  mfaChallengeToken?: string;
 }
 
 export interface AuthContextType {
@@ -30,8 +36,9 @@ export interface AuthContextType {
   user: User | null;
   tenant: TenantInfo | null;
   login: (credentials: { username: string; password: string; otpCode?: string }) => Promise<OtpChallenge | void>;
-  verifyOtp: (payload: { userId: number; otp: string }) => Promise<void>;
-  resendOtp: (userId: number) => Promise<{ success: boolean; message: string }>;
+  verifyOtp: (payload: { userId: number; otp: string; mfaChallengeToken?: string }) => Promise<void>;
+  resendOtp: (userId: number, mfaChallengeToken?: string) => Promise<{ success: boolean; message: string }>;
+  exchangeSsoHandoff: (code: string) => Promise<void>;
   cancelOtp: () => void;
   logout: (reason?: string) => Promise<void>;
   refreshUser: () => Promise<User | null>;

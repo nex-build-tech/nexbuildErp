@@ -80,7 +80,7 @@ class _WidgetGalleryScreenState extends State<WidgetGalleryScreen> {
                   Text('Good evening, Ramesh', style: theme.textTheme.titleLarge),
                   const Text('titleLarge · 22 / 700', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
                   const SizedBox(height: AppSpacing.md),
-                  Text('NexBuild Attendance', style: theme.textTheme.titleMedium),
+                  Text('TrueShift', style: theme.textTheme.titleMedium),
                   const Text('titleMedium · 18 / 600', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
                   const SizedBox(height: AppSpacing.md),
                   Text('Green Valley – Tower B', style: theme.textTheme.titleSmall),
@@ -96,9 +96,9 @@ class _WidgetGalleryScreenState extends State<WidgetGalleryScreen> {
             ),
             const SizedBox(height: AppSpacing.xl),
 
-            // --- 3. Geofence Map Placeholder ---
+            // --- 3. Geofence Map (OpenStreetMap) ---
             SectionHeader(
-              title: 'Geofence Map (CustomPainter)',
+              title: 'Geofence Map (Live OpenStreetMap)',
               isUppercase: true,
               trailing: TextButton.icon(
                 icon: Icon(_isInsideGeofence ? Icons.check_circle : Icons.warning_amber_rounded, size: 16),

@@ -7,6 +7,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/widgets/avatar_initials.dart';
+import '../../../core/widgets/trueshift_logo.dart';
 import '../../../data/models/employee.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/home_dashboard_provider.dart';
@@ -40,10 +41,17 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 74.0,
+        titleSpacing: AppSpacing.screenHorizontal,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            const TrueShiftLogo(
+              size: 21.0,
+              variant: TrueShiftLogoVariant.wordmarkPrimary,
+            ),
+            const SizedBox(height: 3.0),
             Text(
               dateStr,
               maxLines: 1,
@@ -51,6 +59,7 @@ class HomeScreen extends ConsumerWidget {
               style: theme.textTheme.labelMedium?.copyWith(
                 color: AppColors.textMuted,
                 fontWeight: FontWeight.w500,
+                fontSize: 11.5,
               ),
             ),
             Text(
@@ -59,6 +68,7 @@ class HomeScreen extends ConsumerWidget {
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
+                fontSize: 15.5,
               ),
             ),
           ],
@@ -227,6 +237,9 @@ class HomeScreen extends ConsumerWidget {
                             !state.siteMissingCoordinates &&
                             state.locationError == null,
                         distanceMeters: state.currentDistanceMeters,
+                        userLatitude: state.lastLatitude,
+                        userLongitude: state.lastLongitude,
+                        gpsAccuracyMeters: state.gpsAccuracyMeters,
                         onLocationChanged: (loc) =>
                             notifier.selectLocation(loc),
                       ),

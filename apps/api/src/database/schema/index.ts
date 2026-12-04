@@ -35,6 +35,11 @@ export const tenants = mysqlTable(
     address: text('address'),
     logoUrl: text('logo_url'),
     primaryColor: varchar('primary_color', { length: 20 }).default('#c5a04e'), // Kings gold
+    secondaryColor: varchar('secondary_color', { length: 20 }),
+    accentColor: varchar('accent_color', { length: 20 }),
+    loginBackgroundUrl: text('login_background_url'),
+    faviconUrl: text('favicon_url'),
+    loginHeading: varchar('login_heading', { length: 200 }),
     tagline: varchar('tagline', { length: 255 }).default('Builders & Developers'),
     mfaEnabled: boolean('mfa_enabled').default(false).notNull(),
     branding: text('branding'),
@@ -45,6 +50,30 @@ export const tenants = mysqlTable(
   (table) => [
     uniqueIndex('slug_idx').on(table.slug),
     uniqueIndex('uuid_idx').on(table.uuid),
+  ]
+);
+
+// ── 1C. TENANT DOMAINS & SUBDOMAIN MAPPING ─────────────────────────────────
+export const tenantDomains = mysqlTable(
+  'tenant_domains',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    hostname: varchar('hostname', { length: 255 }).notNull(), // lowercase host without port, e.g. kings.nexbuilderp.com
+    subdomain: varchar('subdomain', { length: 63 }),
+    domainType: mysqlEnum('domain_type', ['subdomain', 'custom']).default('subdomain').notNull(),
+    isPrimary: boolean('is_primary').default(false).notNull(),
+    verificationStatus: mysqlEnum('verification_status', ['pending', 'verified', 'failed']).default('verified').notNull(),
+    verificationToken: varchar('verification_token', { length: 128 }),
+    verifiedAt: timestamp('verified_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('tenant_domains_hostname_idx').on(table.hostname),
+    index('tenant_domains_tenant_idx').on(table.tenantId, table.isPrimary),
+    index('tenant_domains_subdomain_idx').on(table.subdomain),
   ]
 );
 
@@ -184,14 +213,36 @@ export const refreshTokens = mysqlTable(
   'refresh_tokens',
   {
     id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
     userId: bigint('user_id', { mode: 'number' }).notNull(),
     tokenHash: varchar('token_hash', { length: 255 }).notNull(),
+    tokenLookupHash: varchar('token_lookup_hash', { length: 64 }), // SHA-256 index prefix for fast O(1) lookup
     expiresAt: timestamp('expires_at').notNull(),
     revokedAt: timestamp('revoked_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
     index('refresh_user_idx').on(table.userId),
+    index('refresh_tenant_lookup_idx').on(table.tenantId, table.tokenLookupHash),
+  ]
+);
+
+// ── 7B. WORKSPACE HANDOFF TOKENS (SUPER ADMIN ONE-TIME SSO) ────────────────
+export const workspaceHandoffTokens = mysqlTable(
+  'workspace_handoff_tokens',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    tokenHash: varchar('token_hash', { length: 128 }).notNull(),
+    superAdminUserId: bigint('super_admin_user_id', { mode: 'number' }).notNull(),
+    targetTenantId: bigint('target_tenant_id', { mode: 'number' }).notNull(),
+    targetUserId: bigint('target_user_id', { mode: 'number' }).notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    usedAt: timestamp('used_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('handoff_token_hash_idx').on(table.tokenHash),
+    index('handoff_target_tenant_idx').on(table.targetTenantId, table.expiresAt),
   ]
 );
 
@@ -769,7 +820,7 @@ export const stockBalances = mysqlTable(
   },
   (table) => [
     index('stock_tenant_idx').on(table.tenantId),
-    uniqueIndex('wh_item_unique_idx').on(table.warehouseId, table.itemId),
+    uniqueIndex('wh_item_unique_idx').on(table.tenantId, table.warehouseId, table.itemId),
   ]
 );
 
@@ -1163,6 +1214,7 @@ export const userShiftAssignments = mysqlTable(
     userId: bigint('user_id', { mode: 'number' }).primaryKey(),
     tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
     shiftId: bigint('shift_id', { mode: 'number' }).notNull(),
+    weeklyOffDays: varchar('weekly_off_days', { length: 32 }), // Comma-separated ISO weekdays 1..7 set by Admin (null/empty = no recurring WO)
     geofenceEnforced: boolean('geofence_enforced').default(true).notNull(),
     dailyWageRate: decimal('daily_wage_rate', { precision: 10, scale: 2 }).default('0.00').notNull(),
     overtimeHourlyRate: decimal('overtime_hourly_rate', { precision: 10, scale: 2 }).default('0.00').notNull(),
@@ -1315,6 +1367,26 @@ export const musterRollLocks = mysqlTable(
   ]
 );
 
+// ── 49B. ADMIN-DECIDED PER-USER DATE WEEK OFF OVERRIDES ─────────────────────
+export const userWeekOffOverrides = mysqlTable(
+  'user_week_off_overrides',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    userId: bigint('user_id', { mode: 'number' }).notNull(),
+    offDate: varchar('off_date', { length: 10 }).notNull(), // YYYY-MM-DD (IST)
+    overrideType: mysqlEnum('override_type', ['wo', 'working']).default('wo').notNull(),
+    note: varchar('note', { length: 255 }),
+    assignedById: bigint('assigned_by_id', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_wo_override_unique_idx').on(table.tenantId, table.userId, table.offDate),
+    index('user_wo_override_tenant_date_idx').on(table.tenantId, table.offDate),
+  ]
+);
+
 // ── 50. USER FCM PUSH NOTIFICATION TOKENS ───────────────────────────────────
 export const userFcmTokens = mysqlTable(
   'user_fcm_tokens',
@@ -1332,7 +1404,7 @@ export const userFcmTokens = mysqlTable(
   },
   (table) => [
     index('fcm_tenant_user_idx').on(table.tenantId, table.userId, table.isActive),
-    uniqueIndex('fcm_user_token_idx').on(table.userId, table.token),
+    uniqueIndex('fcm_user_token_idx').on(table.tenantId, table.userId, table.token),
   ]
 );
 

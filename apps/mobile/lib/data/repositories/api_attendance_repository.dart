@@ -123,7 +123,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
           if (d is Map<String, dynamic> && d['date']?.toString() == dateKey) {
             final rawPunches = d['punches'];
             if (rawPunches is List) {
-              return rawPunches
+              final mapped = rawPunches
                   .whereType<Map<String, dynamic>>()
                   .map((p) {
                 final ts =
@@ -133,6 +133,15 @@ class ApiAttendanceRepository implements AttendanceRepository {
                 return _mapLogToPunch(p, ts);
               }).toList()
                 ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+              final hasCoordinates = mapped.any(
+                (p) => p.latitude.abs() > 0.0001 || p.longitude.abs() > 0.0001,
+              );
+              // Older backend deployments omit lat/lng in `/trushift/my-summary`;
+              // fall through to `/trushift/logs` when summary punches lack coords.
+              if (mapped.isEmpty || hasCoordinates) {
+                return mapped;
+              }
             }
           }
         }
@@ -356,6 +365,13 @@ class ApiAttendanceRepository implements AttendanceRepository {
         double.tryParse(shift['minWorkHoursFullDay']?.toString() ?? '') ?? 8.0;
     final halfHrs =
         double.tryParse(shift['minWorkHoursHalfDay']?.toString() ?? '') ?? 4.0;
+    final rawWeeklyOffs = shift['weeklyOffDays'];
+    final weeklyOffDays = rawWeeklyOffs is List
+        ? rawWeeklyOffs
+            .map((e) => int.tryParse(e.toString()) ?? 0)
+            .where((d) => d >= 1 && d <= 7)
+            .toList()
+        : const <int>[];
     _activeConfig = AttendanceConfig(
       shiftStartHour: int.tryParse(startParts.first) ?? 9,
       shiftStartMinute:
@@ -367,6 +383,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
           int.tryParse(shift['gracePeriodMins']?.toString() ?? '') ?? 15,
       fullDayMinutes: (fullHrs * 60).round(),
       halfDayMinutes: (halfHrs * 60).round(),
+      weeklyOffDays: weeklyOffDays,
     );
   }
 

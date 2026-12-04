@@ -122,9 +122,10 @@ class TodayScreen extends ConsumerWidget {
                 // 3. Map Snippet of Punch Locations
                 PunchLocationMapSnippet(
                   punches: state.todayPunches,
-                  location: state.locations.isNotEmpty
-                      ? state.locations.first
-                      : null,
+                  location: state.getLocation(state.todayPunches.first.locationId) ??
+                      (state.locations.isNotEmpty
+                          ? state.locations.first
+                          : null),
                 ),
 
                 const SizedBox(height: AppSpacing.md),

@@ -53,8 +53,8 @@ abstract final class WatermarkService {
     final frame = await codec.getNextFrame();
     final sourceImage = frame.image;
 
-    const maxWidth = 900.0;
-    const maxHeight = 1200.0;
+    const maxWidth = 720.0;
+    const maxHeight = 960.0;
     final srcWidth = sourceImage.width.toDouble();
     final srcHeight = sourceImage.height.toDouble();
     final scaleW = srcWidth > maxWidth ? maxWidth / srcWidth : 1.0;
@@ -74,7 +74,7 @@ abstract final class WatermarkService {
       sourceImage,
       ui.Rect.fromLTWH(0, 0, srcWidth, srcHeight),
       ui.Rect.fromLTWH(0, 0, outWidth.toDouble(), outHeight.toDouble()),
-      Paint()..filterQuality = FilterQuality.medium,
+      Paint()..filterQuality = FilterQuality.low,
     );
 
     final barHeight = math.max(102.0, outHeight * 0.16);
@@ -99,7 +99,7 @@ abstract final class WatermarkService {
         ui.Rect.fromLTWH(badgeX, badgeY, badgeSize, badgeSize),
         const Radius.circular(10.0),
       ),
-      Paint()..color = const Color(0xFF1E293B),
+      Paint()..color = const Color(0xFF17365D),
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -109,16 +109,16 @@ abstract final class WatermarkService {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5
-        ..color = const Color(0xFFC5A04E),
+        ..color = const Color(0xFFF5A524),
     );
 
-    _drawCrownMark(
+    _drawTrueShiftMark(
       canvas,
       ui.Rect.fromLTWH(
-        badgeX + 8.0,
-        badgeY + 8.0,
-        badgeSize - 16.0,
-        badgeSize - 16.0,
+        badgeX + 6.0,
+        badgeY + 6.0,
+        badgeSize - 12.0,
+        badgeSize - 12.0,
       ),
     );
 
@@ -128,10 +128,12 @@ abstract final class WatermarkService {
     final timestampLabel =
         DateFormat('dd MMM yyyy, hh:mm:ss a').format(capturedAt);
 
-    final brandPrefix = (payload.tenantName != null &&
-            payload.tenantName!.trim().isNotEmpty)
-        ? payload.tenantName!.trim().toUpperCase()
-        : 'NEXBUILD ERP';
+    final rawBrand = payload.tenantName?.trim() ?? '';
+    final brandPrefix = rawBrand.isEmpty ||
+            rawBrand.toLowerCase().contains('nexbuild') ||
+            rawBrand.toLowerCase() == 'trushift'
+        ? 'TRUESHIFT'
+        : rawBrand.toUpperCase();
 
     final siteLabel = payload.siteCode != null && payload.siteCode!.isNotEmpty
         ? '${payload.siteName} (${payload.siteCode})'
@@ -240,66 +242,33 @@ abstract final class WatermarkService {
     painter.paint(canvas, offset);
   }
 
-  static void _drawCrownMark(Canvas canvas, Rect rect) {
+  static void _drawTrueShiftMark(Canvas canvas, Rect rect) {
     canvas.save();
     canvas.translate(rect.left, rect.top);
     canvas.scale(rect.width / 32.0, rect.height / 32.0);
 
-    final outerPath = Path()
-      ..moveTo(16, 4.5)
-      ..lineTo(21.5, 12.5)
-      ..lineTo(28.5, 7.5)
-      ..lineTo(25.5, 22.5)
-      ..quadraticBezierTo(25.5, 24, 24, 24)
-      ..lineTo(8, 24)
-      ..quadraticBezierTo(6.5, 24, 6.5, 22.5)
-      ..lineTo(3.5, 7.5)
-      ..lineTo(10.5, 12.5)
+    // Bold geometric "t" mark matching TrueShift-Logo-Pack
+    final whitePaint = Paint()..color = Colors.white;
+    final stemPath = Path()
+      ..moveTo(8.5, 4.0)
+      ..lineTo(13.5, 4.0)
+      ..lineTo(13.5, 20.5)
+      ..quadraticBezierTo(13.5, 22.8, 15.8, 22.8)
+      ..lineTo(18.5, 22.8)
+      ..lineTo(18.5, 27.2)
+      ..lineTo(14.5, 27.2)
+      ..quadraticBezierTo(8.5, 27.2, 8.5, 21.0)
       ..close();
+    canvas.drawPath(stemPath, whitePaint);
 
-    final outerPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFFF59E0B), Color(0xFFD97706), Color(0xFF92400E)],
-      ).createShader(const Rect.fromLTWH(4, 4, 24, 24));
-    canvas.drawPath(outerPath, outerPaint);
+    // Crossbar
+    canvas.drawRect(const Rect.fromLTWH(5.5, 9.8, 12.2, 4.4), whitePaint);
 
-    canvas.drawPath(
-      outerPath,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.75
-        ..color = const Color(0xFFB45309),
+    // Signature Safety Amber (#F5A524) square full stop
+    canvas.drawRect(
+      const Rect.fromLTWH(20.5, 21.4, 5.8, 5.8),
+      Paint()..color = const Color(0xFFF5A524),
     );
-
-    final innerPath = Path()
-      ..moveTo(16, 7.5)
-      ..lineTo(19.5, 13)
-      ..lineTo(24, 9.5)
-      ..lineTo(22, 21)
-      ..lineTo(10, 21)
-      ..lineTo(8, 9.5)
-      ..lineTo(12.5, 13)
-      ..close();
-
-    canvas.drawPath(
-      innerPath,
-      Paint()..color = const Color(0xD9FBBF24),
-    );
-
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(7, 24, 18, 3.5),
-        const Radius.circular(1),
-      ),
-      Paint()..color = const Color(0xFF78350F),
-    );
-
-    final jewelFill = Paint()..color = const Color(0xFFFEF3C7);
-    canvas.drawCircle(const Offset(16, 4.5), 1.5, jewelFill);
-    canvas.drawCircle(const Offset(3.5, 7.5), 1.2, jewelFill);
-    canvas.drawCircle(const Offset(28.5, 7.5), 1.2, jewelFill);
 
     canvas.restore();
   }

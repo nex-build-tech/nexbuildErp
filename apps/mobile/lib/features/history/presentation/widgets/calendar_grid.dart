@@ -118,11 +118,9 @@ class CalendarGrid extends StatelessWidget {
                         } catch (_) {}
 
                         final status = summary?.status ??
-                            (cellDate.weekday == DateTime.sunday
-                                ? DayStatus.weeklyOff
-                                : (isFuture
-                                    ? DayStatus.upcoming
-                                    : DayStatus.absent));
+                            (isFuture
+                                ? DayStatus.upcoming
+                                : DayStatus.absent);
 
                         return _CalendarDayCell(
                           dayNumber: dayNumber,

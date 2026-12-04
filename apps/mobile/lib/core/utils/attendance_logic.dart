@@ -127,14 +127,14 @@ abstract final class AttendanceLogic {
     final isFuture = dateStart.isAfter(todayStart);
 
     DayStatus status;
-    if (date.weekday == DateTime.sunday) {
-      status = DayStatus.weeklyOff;
-    } else if (isFuture && punches.isEmpty) {
-      status = DayStatus.upcoming;
-    } else if (totalWorked >= config.fullDayDuration) {
+    if (totalWorked >= config.fullDayDuration) {
       status = isLate ? DayStatus.late : DayStatus.present;
     } else if (totalWorked >= config.halfDayDuration) {
       status = DayStatus.halfDay;
+    } else if (punches.isEmpty && config.weeklyOffDays.contains(date.weekday)) {
+      status = DayStatus.weeklyOff;
+    } else if (isFuture && punches.isEmpty) {
+      status = DayStatus.upcoming;
     } else {
       status = DayStatus.absent;
     }

@@ -196,13 +196,15 @@ export class PostSalesController {
   async deleteApplicant(
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) bookingId: number,
     @Param('applicantId', ParseIntPipe) applicantId: number,
   ) {
     return this.postSalesService.deleteApplicant(
       tenant.id,
       applicantId,
       user.id,
-      user.fullName || user.username || 'User'
+      user.fullName || user.username || 'User',
+      bookingId,
     );
   }
 

@@ -97,6 +97,11 @@ class DeviceCameraService implements CameraService {
             : ImageFormatGroup.bgra8888,
       );
       await ctrl.initialize();
+      try {
+        await ctrl.setFlashMode(FlashMode.off);
+      } catch (_) {
+        // Front camera may not support flash control on all devices.
+      }
       _controller = ctrl;
     } on CameraException catch (e) {
       throw _mapCameraException(e);
@@ -110,7 +115,9 @@ class DeviceCameraService implements CameraService {
 
   @override
   Future<String> takePicture() async {
-    await initialize();
+    if (!isInitialized) {
+      await initialize();
+    }
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) {
       throw const CameraCaptureException('Live camera is not ready yet.');
@@ -134,7 +141,9 @@ class DeviceCameraService implements CameraService {
 
   @override
   Future<Uint8List?> takePictureBytes() async {
-    await initialize();
+    if (!isInitialized) {
+      await initialize();
+    }
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) {
       throw const CameraCaptureException('Live camera is not ready yet.');

@@ -1,14 +1,29 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { JWT_HOST_API } from "@/configs/auth";
 import { setSession } from "./jwt";
+import { isPlatformHostname } from "./tenantHost";
 
 const axiosInstance = axios.create({
   baseURL: JWT_HOST_API,
   withCredentials: true,
-  headers: {
-    "X-Tenant": "kings",
-  },
 });
+
+function shouldAttachHeaderFallback(url?: string): string | null {
+  if (typeof window === "undefined") return null;
+  const hostname = window.location.hostname.toLowerCase();
+  // On real tenant subdomains or verified custom domains, Host header is authoritative.
+  if (!isPlatformHostname(hostname)) {
+    return null;
+  }
+  const cleanUrl = url || "";
+  if (
+    cleanUrl.includes("/public/tenant-config") ||
+    cleanUrl.startsWith("/super-admin")
+  ) {
+    return null;
+  }
+  return localStorage.getItem("active_tenant_slug");
+}
 
 axiosInstance.interceptors.request.use((config) => {
   // Strip duplicate /api/v1 prefix if provided in url since baseURL already includes it
@@ -18,13 +33,14 @@ axiosInstance.interceptors.request.use((config) => {
     config.url = config.url.replace(/^api\/v1/, "");
   }
 
-  // Attach active tenant slug if available
-  const activeTenant =
-    typeof window !== "undefined"
-      ? localStorage.getItem("active_tenant_slug")
-      : null;
-  if (activeTenant && config.headers) {
-    config.headers["X-Tenant"] = activeTenant;
+  // Attach X-Tenant only on platform/localhost apex fallback when active_tenant_slug is explicitly set
+  const tenantSlugHeader = shouldAttachHeaderFallback(config.url);
+  if (config.headers) {
+    if (tenantSlugHeader) {
+      config.headers["X-Tenant"] = tenantSlugHeader;
+    } else {
+      delete config.headers["X-Tenant"];
+    }
   }
 
   return config;
@@ -58,7 +74,10 @@ axiosInstance.interceptors.response.use(
       originalRequest?.url?.includes("/auth/login") ||
       originalRequest?.url?.includes("/auth/refresh") ||
       originalRequest?.url?.includes("/auth/2fa") ||
-      originalRequest?.url?.includes("/auth/otp");
+      originalRequest?.url?.includes("/auth/otp") ||
+      originalRequest?.url?.includes("/auth/sso/exchange") ||
+      originalRequest?.url?.includes("/auth/password/") ||
+      originalRequest?.url?.includes("/public/tenant-config");
 
     // Seamless silent refresh on 401 Unauthorized
     if (status === 401 && originalRequest && !originalRequest._retry && !isAuthUrl) {
@@ -100,17 +119,15 @@ axiosInstance.interceptors.response.use(
       isRefreshing = true;
 
       try {
+        const refreshTenantHeader = shouldAttachHeaderFallback("/auth/refresh");
         const refreshResponse = await axios.post(
           `${JWT_HOST_API}/auth/refresh`,
           { refreshToken },
           {
             withCredentials: true,
-            headers: {
-              "X-Tenant":
-                (typeof window !== "undefined"
-                  ? localStorage.getItem("active_tenant_slug")
-                  : null) || "kings",
-            },
+            ...(refreshTenantHeader
+              ? { headers: { "X-Tenant": refreshTenantHeader } }
+              : {}),
           }
         );
 

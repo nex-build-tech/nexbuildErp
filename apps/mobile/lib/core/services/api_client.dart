@@ -125,7 +125,7 @@ class ErpApiClient {
       rethrow;
     } catch (e) {
       throw ApiException(
-        'Cannot reach NexBuildERP server at $_baseUrl. Please check your connection ($e).',
+        'Cannot reach TrueShift server. Please check your connection ($e).',
       );
     }
 
@@ -291,6 +291,7 @@ class ErpApiClient {
   Future<Map<String, dynamic>> verifyOtp({
     required int userId,
     required String otp,
+    String? mfaChallengeToken,
   }) async {
     final data = await _request(
       'POST',
@@ -299,6 +300,8 @@ class ErpApiClient {
       body: {
         'userId': userId,
         'otp': otp.trim(),
+        if (mfaChallengeToken != null && mfaChallengeToken.trim().isNotEmpty)
+          'mfaChallengeToken': mfaChallengeToken.trim(),
       },
     );
     _captureTokensFromPayload(data);
@@ -308,6 +311,7 @@ class ErpApiClient {
   Future<Map<String, dynamic>> verify2fa({
     required int userId,
     required String code,
+    String? mfaChallengeToken,
   }) async {
     final data = await _request(
       'POST',
@@ -316,18 +320,27 @@ class ErpApiClient {
       body: {
         'userId': userId,
         'code': code.trim(),
+        if (mfaChallengeToken != null && mfaChallengeToken.trim().isNotEmpty)
+          'mfaChallengeToken': mfaChallengeToken.trim(),
       },
     );
     _captureTokensFromPayload(data);
     return data;
   }
 
-  Future<Map<String, dynamic>> resendOtp(int userId) {
+  Future<Map<String, dynamic>> resendOtp(
+    int userId, {
+    String? mfaChallengeToken,
+  }) {
     return _request(
       'POST',
       '/auth/otp/resend',
       includeAuth: false,
-      body: {'userId': userId},
+      body: {
+        'userId': userId,
+        if (mfaChallengeToken != null && mfaChallengeToken.trim().isNotEmpty)
+          'mfaChallengeToken': mfaChallengeToken.trim(),
+      },
     );
   }
 

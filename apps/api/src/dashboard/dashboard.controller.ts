@@ -1,13 +1,16 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { PERMISSIONS } from '@builderp/shared';
 import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { Permissions } from '../auth/decorators/permissions.decorator';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('dashboard')
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
@@ -43,6 +46,7 @@ export class DashboardController {
   }
 
   @Get('audit-logs')
+  @Permissions(PERMISSIONS.AUDIT_LOG_VIEW)
   @ApiOperation({ summary: 'Audit log viewer with before/after diff for Owner & Admin' })
   getAuditLogs(
     @CurrentTenant() tenant: TenantContext,

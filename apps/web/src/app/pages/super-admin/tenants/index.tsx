@@ -19,15 +19,25 @@ import {
 } from "@heroicons/react/24/outline";
 import {
   THEME_PRESETS,
-  applyThemePalette,
   generateShades,
 } from "@/utils/themePalette";
+import { buildWorkspaceUrl, getRootDomain } from "@/utils/tenantHost";
+
+interface TenantDomainItem {
+  id: number;
+  hostname: string;
+  domainType: string;
+  isPrimary: boolean;
+  verificationStatus: string;
+}
 
 interface TenantItem {
   id: number;
   uuid: string;
   name: string;
   slug: string;
+  primaryHostname?: string;
+  domains?: TenantDomainItem[];
   status: "active" | "trial" | "suspended" | "cancelled";
   plan: string;
   maxUsers?: number;
@@ -35,7 +45,12 @@ interface TenantItem {
   stateCode?: string | null;
   address?: string | null;
   primaryColor: string;
+  secondaryColor?: string | null;
+  accentColor?: string | null;
   logoUrl?: string | null;
+  loginBackgroundUrl?: string | null;
+  faviconUrl?: string | null;
+  loginHeading?: string | null;
   tagline?: string | null;
   createdAt: string;
   metrics: {
@@ -61,10 +76,26 @@ export default function SuperAdminTenantsPage() {
   });
   const [savingModules, setSavingModules] = useState(false);
 
-  // Palette Customizer Modal State
+  // Palette & Branding Modal State
   const [paletteModalOpen, setPaletteModalOpen] = useState(false);
   const [activeColor, setActiveColor] = useState<string>("#c5a04e");
+  const [secondaryColor, setSecondaryColor] = useState<string>("#0f172a");
+  const [accentColor, setAccentColor] = useState<string>("#f59e0b");
+  const [brandingFields, setBrandingFields] = useState({
+    tagline: "",
+    loginHeading: "",
+    logoUrl: "",
+    loginBackgroundUrl: "",
+    faviconUrl: "",
+  });
   const [savingPalette, setSavingPalette] = useState(false);
+
+  // Domains Modal State
+  const [domainsModalOpen, setDomainsModalOpen] = useState(false);
+  const [tenantDomainsList, setTenantDomainsList] = useState<TenantDomainItem[]>([]);
+  const [newDomainHost, setNewDomainHost] = useState("");
+  const [newDomainPrimary, setNewDomainPrimary] = useState(false);
+  const [savingDomain, setSavingDomain] = useState(false);
 
   // Tier & User Seat Quota Modal State
   const [tierModalOpen, setTierModalOpen] = useState(false);
@@ -78,6 +109,7 @@ export default function SuperAdminTenantsPage() {
   const [createdResultModal, setCreatedResultModal] = useState<{
     tenantName: string;
     slug: string;
+    primaryHostname?: string;
     boss: { username: string; email: string; temporaryPassword: string; phone: string };
     admin: { username: string; email: string; temporaryPassword: string; phone: string };
   } | null>(null);
@@ -91,6 +123,7 @@ export default function SuperAdminTenantsPage() {
     stateCode: "27",
     primaryColor: "#2563eb",
     tagline: "Premier Infrastructure & Commercial EPC",
+    modules: ["REALTY_SALES", "CONSTRUCTION_ERP", "ATTENDANCE"] as string[],
     // Boss credentials
     bossUsername: "",
     bossEmail: "",
@@ -102,6 +135,8 @@ export default function SuperAdminTenantsPage() {
     adminPassword: "Admin123!",
     adminPhone: "+91 98200 22222",
   });
+
+  const rootDomain = getRootDomain();
 
   useEffect(() => {
     fetchTenants();
@@ -127,6 +162,15 @@ export default function SuperAdminTenantsPage() {
   const handleOpenPaletteModal = (tenant: TenantItem) => {
     setSelectedTenant(tenant);
     setActiveColor(tenant.primaryColor || "#c5a04e");
+    setSecondaryColor(tenant.secondaryColor || "#0f172a");
+    setAccentColor(tenant.accentColor || tenant.primaryColor || "#f59e0b");
+    setBrandingFields({
+      tagline: tenant.tagline || "",
+      loginHeading: tenant.loginHeading || "",
+      logoUrl: tenant.logoUrl || "",
+      loginBackgroundUrl: tenant.loginBackgroundUrl || "",
+      faviconUrl: tenant.faviconUrl || "",
+    });
     setPaletteModalOpen(true);
   };
 
@@ -134,26 +178,82 @@ export default function SuperAdminTenantsPage() {
     if (!selectedTenant) return;
     setSavingPalette(true);
     try {
-      await axios.patch(`/super-admin/tenants/${selectedTenant.id}/branding`, {
+      const payload = {
         primaryColor: activeColor,
-      });
+        secondaryColor,
+        accentColor,
+        tagline: brandingFields.tagline,
+        loginHeading: brandingFields.loginHeading,
+        logoUrl: brandingFields.logoUrl,
+        loginBackgroundUrl: brandingFields.loginBackgroundUrl,
+        faviconUrl: brandingFields.faviconUrl,
+      };
+      await axios.patch(`/super-admin/tenants/${selectedTenant.id}/branding`, payload);
 
-      // Immediately apply to DOM
-      applyThemePalette(activeColor);
-
-      // Update local state
       setTenants((prev) =>
         prev.map((t) =>
-          t.id === selectedTenant.id ? { ...t, primaryColor: activeColor } : t
+          t.id === selectedTenant.id ? { ...t, ...payload } : t
         )
       );
 
       setPaletteModalOpen(false);
-      alert(`✅ Theme palette updated for ${selectedTenant.name}! Applied everywhere.`);
-    } catch {
-      alert("Failed to update theme palette.");
+      alert(`✅ Brand identity & palette updated for ${selectedTenant.name}!`);
+    } catch (err: any) {
+      alert(err?.message || "Failed to update tenant branding.");
     } finally {
       setSavingPalette(false);
+    }
+  };
+
+  const handleOpenDomainsModal = async (tenant: TenantItem) => {
+    setSelectedTenant(tenant);
+    setTenantDomainsList(tenant.domains || []);
+    setNewDomainHost("");
+    setNewDomainPrimary(false);
+    setDomainsModalOpen(true);
+    try {
+      const res = await axios.get(`/super-admin/tenants/${tenant.id}/domains`);
+      const list = res.data?.data ?? res.data;
+      if (Array.isArray(list)) {
+        setTenantDomainsList(list);
+      }
+    } catch {
+      // Keep cached list if fetch fails
+    }
+  };
+
+  const handleAddDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenant || !newDomainHost.trim()) return;
+    setSavingDomain(true);
+    try {
+      const res = await axios.post(`/super-admin/tenants/${selectedTenant.id}/domains`, {
+        hostname: newDomainHost.trim().toLowerCase(),
+        domainType: "custom",
+        isPrimary: newDomainPrimary,
+      });
+      const updatedList = res.data?.data ?? res.data;
+      if (Array.isArray(updatedList)) {
+        setTenantDomainsList(updatedList);
+      }
+      setNewDomainHost("");
+      setNewDomainPrimary(false);
+      void fetchTenants();
+    } catch (err: any) {
+      alert(err?.message || "Failed to bind custom domain.");
+    } finally {
+      setSavingDomain(false);
+    }
+  };
+
+  const handleRemoveDomain = async (domainId: number) => {
+    if (!selectedTenant) return;
+    try {
+      await axios.delete(`/super-admin/tenants/${selectedTenant.id}/domains/${domainId}`);
+      setTenantDomainsList((prev) => prev.filter((d) => d.id !== domainId));
+      void fetchTenants();
+    } catch (err: any) {
+      alert(err?.message || "Failed to remove domain binding.");
     }
   };
 
@@ -266,6 +366,7 @@ export default function SuperAdminTenantsPage() {
         stateCode: "27",
         primaryColor: "#2563eb",
         tagline: "Premier Infrastructure & Commercial EPC",
+        modules: ["REALTY_SALES", "CONSTRUCTION_ERP", "ATTENDANCE"],
         bossUsername: "",
         bossEmail: "",
         bossPassword: "Boss123!",
@@ -279,8 +380,9 @@ export default function SuperAdminTenantsPage() {
 
       if (resData?.boss && resData?.admin) {
         setCreatedResultModal({
-          tenantName: newTenantData.name,
-          slug: newTenantData.slug,
+          tenantName: resData.tenant?.name || newTenantData.name,
+          slug: resData.tenant?.slug || newTenantData.slug,
+          primaryHostname: resData.domain?.hostname || `${newTenantData.slug}.${rootDomain}`,
           boss: resData.boss,
           admin: resData.admin,
         });
@@ -294,21 +396,32 @@ export default function SuperAdminTenantsPage() {
     }
   };
 
-  const handleImpersonate = async (tenantId: number) => {
+  const handleOpenWorkspace = async (tenantId: number) => {
+    // Open window synchronously during user click to avoid async popup blocking
+    const targetWindow = window.open("about:blank", "_blank");
     try {
-      const res = await axios.post(`/super-admin/tenants/${tenantId}/impersonate`);
-      const token = res.data?.data?.accessToken;
-      const targetTenant = res.data?.data?.tenant;
+      const res = await axios.post(`/super-admin/tenants/${tenantId}/handoff`);
+      const data = res.data?.data ?? res.data;
+      const handoffCode = data?.handoffCode;
+      const targetHostname = data?.targetHostname;
 
-      if (token) {
-        window.localStorage.setItem("authToken", token);
-        if (targetTenant?.primaryColor) {
-          applyThemePalette(targetTenant.primaryColor);
+      if (handoffCode && targetHostname) {
+        const ssoUrl = buildWorkspaceUrl(
+          targetHostname,
+          `/sso?code=${encodeURIComponent(handoffCode)}`,
+        );
+        if (targetWindow) {
+          targetWindow.location.replace(ssoUrl);
+        } else {
+          window.location.assign(ssoUrl);
         }
-        window.location.href = "/dashboards";
+        return;
       }
-    } catch {
-      alert("Failed to switch workspace.");
+      if (targetWindow) targetWindow.close();
+      alert("Unable to generate workspace handoff link.");
+    } catch (err: any) {
+      if (targetWindow) targetWindow.close();
+      alert(err?.message || "Failed to open tenant workspace.");
     }
   };
 
@@ -476,7 +589,7 @@ export default function SuperAdminTenantsPage() {
                         <div className="flex items-center gap-2 mt-2">
                           <span className="text-[11px] font-mono text-slate-500 flex items-center gap-1 bg-slate-100 dark:bg-dark-700 px-2 py-0.5 rounded">
                             <GlobeAltIcon className="size-3.5" />
-                            {tenant.slug}.builderp.in
+                            {tenant.primaryHostname || `${tenant.slug}.${rootDomain}`}
                           </span>
                           <span className="text-[11px] font-mono text-slate-500 bg-slate-100 dark:bg-dark-700 px-2 py-0.5 rounded uppercase">
                             GSTIN: {tenant.gstin || "URP"}
@@ -561,7 +674,15 @@ export default function SuperAdminTenantsPage() {
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-dark-700">
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-dark-700">
+                    <Button
+                      onClick={() => handleOpenDomainsModal(tenant)}
+                      variant="outlined"
+                      className="text-xs flex items-center gap-1.5 py-1.5 px-3"
+                      title="Manage workspace subdomains & custom domains"
+                    >
+                      <GlobeAltIcon className="size-4" /> Domains
+                    </Button>
                     <Button
                       onClick={() => handleOpenTierModal(tenant)}
                       variant="outlined"
@@ -582,13 +703,13 @@ export default function SuperAdminTenantsPage() {
                       variant="outlined"
                       className="text-xs flex items-center gap-1.5 py-1.5 px-3"
                     >
-                      <PaintBrushIcon className="size-4" /> Theme &amp; Palette
+                      <PaintBrushIcon className="size-4" /> Branding
                     </Button>
                     <Button
                       color="primary"
-                      onClick={() => handleImpersonate(tenant.id)}
+                      onClick={() => handleOpenWorkspace(tenant.id)}
                       className="text-xs flex items-center gap-1.5 py-1.5 px-3 font-semibold"
-                      title="Switch to this tenant workspace"
+                      title="Open isolated workspace via one-time SSO handoff"
                     >
                       <ArrowTopRightOnSquareIcon className="size-4" /> Open Workspace
                     </Button>
@@ -865,24 +986,129 @@ export default function SuperAdminTenantsPage() {
                 </div>
               </div>
 
-              {/* Custom Hex Picker Input */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-dark-750 border border-slate-200 dark:border-dark-700 space-y-3">
-                <label className="text-xs font-bold text-slate-700 dark:text-dark-300 uppercase tracking-wider flex items-center justify-between">
-                  <span>Custom Primary Color</span>
-                  <span className="font-mono text-slate-400">{activeColor}</span>
-                </label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="color"
-                    value={activeColor}
-                    onChange={(e) => setActiveColor(e.target.value)}
-                    className="size-11 rounded-xl cursor-pointer border border-slate-300 dark:border-dark-600 bg-transparent"
-                  />
+              {/* Custom Colors & Brand Assets */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-dark-750 border border-slate-200 dark:border-dark-700">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-dark-300 uppercase mb-1.5 block">
+                    Primary Color
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={activeColor}
+                      onChange={(e) => setActiveColor(e.target.value)}
+                      className="size-9 rounded-lg cursor-pointer border border-slate-300 dark:border-dark-600 bg-transparent shrink-0"
+                    />
+                    <Input
+                      value={activeColor}
+                      onChange={(e) => setActiveColor(e.target.value)}
+                      placeholder="#c5a04e"
+                      className="font-mono text-xs uppercase flex-1"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-dark-300 uppercase mb-1.5 block">
+                    Secondary Color
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={secondaryColor}
+                      onChange={(e) => setSecondaryColor(e.target.value)}
+                      className="size-9 rounded-lg cursor-pointer border border-slate-300 dark:border-dark-600 bg-transparent shrink-0"
+                    />
+                    <Input
+                      value={secondaryColor}
+                      onChange={(e) => setSecondaryColor(e.target.value)}
+                      placeholder="#0f172a"
+                      className="font-mono text-xs uppercase flex-1"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-dark-300 uppercase mb-1.5 block">
+                    Accent Color
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      className="size-9 rounded-lg cursor-pointer border border-slate-300 dark:border-dark-600 bg-transparent shrink-0"
+                    />
+                    <Input
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      placeholder="#f59e0b"
+                      className="font-mono text-xs uppercase flex-1"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
+                    Tagline
+                  </label>
                   <Input
-                    value={activeColor}
-                    onChange={(e) => setActiveColor(e.target.value)}
-                    placeholder="#c5a04e"
-                    className="font-mono text-sm uppercase flex-1"
+                    value={brandingFields.tagline}
+                    onChange={(e) =>
+                      setBrandingFields({ ...brandingFields, tagline: e.target.value })
+                    }
+                    placeholder="Builders & Developers"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
+                    Login Page Heading
+                  </label>
+                  <Input
+                    value={brandingFields.loginHeading}
+                    onChange={(e) =>
+                      setBrandingFields({ ...brandingFields, loginHeading: e.target.value })
+                    }
+                    placeholder="Welcome back"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
+                    Logo URL
+                  </label>
+                  <Input
+                    value={brandingFields.logoUrl}
+                    onChange={(e) =>
+                      setBrandingFields({ ...brandingFields, logoUrl: e.target.value })
+                    }
+                    placeholder="https://... or /assets/logo.svg"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
+                    Favicon URL
+                  </label>
+                  <Input
+                    value={brandingFields.faviconUrl}
+                    onChange={(e) =>
+                      setBrandingFields({ ...brandingFields, faviconUrl: e.target.value })
+                    }
+                    placeholder="https://... or /favicon.svg"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
+                    Login Hero Background Image URL
+                  </label>
+                  <Input
+                    value={brandingFields.loginBackgroundUrl}
+                    onChange={(e) =>
+                      setBrandingFields({
+                        ...brandingFields,
+                        loginBackgroundUrl: e.target.value,
+                      })
+                    }
+                    placeholder="https://..."
                   />
                 </div>
               </div>
@@ -958,6 +1184,90 @@ export default function SuperAdminTenantsPage() {
                   {savingPalette ? "Applying Palette..." : "Save & Apply Everywhere"}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Custom Domains Manager Modal */}
+        {domainsModalOpen && selectedTenant && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-fade-in">
+            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-lg shadow-2xl overflow-hidden p-6 space-y-5">
+              <div className="flex items-start justify-between border-b pb-4 dark:border-dark-700">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                    Workspace Domains: {selectedTenant.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-dark-400 mt-0.5">
+                    Default subdomain + optional custom CNAME domains bound to this tenant.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setDomainsModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 text-xl font-bold px-2"
+                >
+                  &times;
+                </button>
+              </div>
+
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {tenantDomainsList.map((dom) => (
+                  <div
+                    key={dom.id}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-900 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-slate-800 dark:text-dark-100 truncate">
+                        {dom.hostname}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <Badge color={dom.isPrimary ? "primary" : "neutral"} size="sm">
+                          {dom.isPrimary ? "Primary" : dom.domainType}
+                        </Badge>
+                        <Badge color="success" size="sm">
+                          {dom.verificationStatus}
+                        </Badge>
+                      </div>
+                    </div>
+                    {!dom.isPrimary && (
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        className="text-xs py-1 px-2.5"
+                        onClick={() => handleRemoveDomain(dom.id)}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <form onSubmit={handleAddDomain} className="space-y-3 pt-2 border-t dark:border-dark-700 text-xs">
+                <label className="font-bold text-slate-700 dark:text-dark-200 block">
+                  Add Custom Domain (CNAME to {selectedTenant.slug}.{rootDomain})
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    required
+                    value={newDomainHost}
+                    onChange={(e) => setNewDomainHost(e.target.value)}
+                    placeholder="erp.clientdomain.com"
+                    className="font-mono flex-1"
+                  />
+                  <Button type="submit" color="primary" disabled={savingDomain}>
+                    {savingDomain ? "Binding..." : "Add Domain"}
+                  </Button>
+                </div>
+                <label className="flex items-center gap-2 text-slate-600 dark:text-dark-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newDomainPrimary}
+                    onChange={(e) => setNewDomainPrimary(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Make this the primary SSO workspace URL
+                </label>
+              </form>
             </div>
           </div>
         )}
@@ -1039,7 +1349,7 @@ export default function SuperAdminTenantsPage() {
                         }}
                         className="font-mono"
                       />
-                      <span className="text-[11px] text-slate-400 font-mono ml-2">.builderp.in</span>
+                      <span className="text-[11px] text-slate-400 font-mono ml-2">.{rootDomain}</span>
                     </div>
                   </div>
                 </div>
@@ -1092,41 +1402,80 @@ export default function SuperAdminTenantsPage() {
                   </div>
                 </div>
 
-                {/* Primary Theme Picker */}
-                <div className="text-xs space-y-2">
-                  <label className="font-bold text-slate-700 dark:text-dark-200 block">
-                    Brand Theme Palette
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={newTenantData.primaryColor}
-                      onChange={(e) =>
-                        setNewTenantData({ ...newTenantData, primaryColor: e.target.value })
-                      }
-                      className="size-10 rounded-xl cursor-pointer border bg-transparent"
-                    />
-                    <Input
-                      value={newTenantData.primaryColor}
-                      onChange={(e) =>
-                        setNewTenantData({ ...newTenantData, primaryColor: e.target.value })
-                      }
-                      placeholder="#2563eb"
-                      className="font-mono text-xs uppercase w-32"
-                    />
-                    <div className="flex items-center gap-2">
-                      {THEME_PRESETS.slice(0, 4).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() =>
-                            setNewTenantData({ ...newTenantData, primaryColor: p.primaryColor })
-                          }
-                          className="size-6 rounded-full border border-white shadow-sm"
-                          style={{ backgroundColor: p.primaryColor }}
-                          title={p.name}
-                        />
-                      ))}
+                {/* Primary Theme Picker + Initial Modules */}
+                <div className="text-xs space-y-3">
+                  <div className="space-y-2">
+                    <label className="font-bold text-slate-700 dark:text-dark-200 block">
+                      Brand Theme Palette
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="color"
+                        value={newTenantData.primaryColor}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, primaryColor: e.target.value })
+                        }
+                        className="size-10 rounded-xl cursor-pointer border bg-transparent"
+                      />
+                      <Input
+                        value={newTenantData.primaryColor}
+                        onChange={(e) =>
+                          setNewTenantData({ ...newTenantData, primaryColor: e.target.value })
+                        }
+                        placeholder="#2563eb"
+                        className="font-mono text-xs uppercase w-32"
+                      />
+                      <div className="flex items-center gap-2">
+                        {THEME_PRESETS.slice(0, 4).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() =>
+                              setNewTenantData({ ...newTenantData, primaryColor: p.primaryColor })
+                            }
+                            className="size-6 rounded-full border border-white shadow-sm"
+                            style={{ backgroundColor: p.primaryColor }}
+                            title={p.name}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 dark:text-dark-200 mb-1.5 block">
+                      Enabled SaaS Modules
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { code: "REALTY_SALES", label: "Realty Sales & CRM" },
+                        { code: "CONSTRUCTION_ERP", label: "Construction & Material ERP" },
+                        { code: "ATTENDANCE", label: "TruShift Attendance" },
+                        { code: "REALTY_CP_PORTAL", label: "Channel Partner Portal" },
+                      ].map((m) => {
+                        const checked = newTenantData.modules.includes(m.code);
+                        return (
+                          <label
+                            key={m.code}
+                            className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-900 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...newTenantData.modules, m.code]
+                                  : newTenantData.modules.filter((c) => c !== m.code);
+                                setNewTenantData({ ...newTenantData, modules: next });
+                              }}
+                              className="rounded border-slate-300"
+                            />
+                            <span className="font-medium text-slate-700 dark:text-dark-200">
+                              {m.label}
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -1323,8 +1672,10 @@ export default function SuperAdminTenantsPage() {
                     Tenant &amp; Credentials Provisioned!
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Both Boss and Admin credentials are live for{" "}
-                    <strong>{createdResultModal.tenantName}</strong> ({createdResultModal.slug}).
+                    Workspace URL:{" "}
+                    <strong className="font-mono text-primary-600">
+                      https://{createdResultModal.primaryHostname || `${createdResultModal.slug}.${rootDomain}`}
+                    </strong>
                   </p>
                 </div>
               </div>

@@ -322,5 +322,69 @@ void main() {
       expect(summary.totalWorked.inMinutes, equals(630)); // 10h 30m
       expect(summary.status, equals(DayStatus.present));
     });
+
+    test('calculateDaySummary only marks weeklyOff when weekday is in config.weeklyOffDays and no punches exist', () {
+      // 2026-12-06 is Sunday (weekday 7); without weeklyOffDays set by admin it is Absent (past) / Upcoming (future)
+      final sundayPast = DateTime(2026, 12, 6);
+      final mondayNow = DateTime(2026, 12, 7, 10, 0);
+
+      final defaultNoWo = AttendanceLogic.calculateDaySummary(
+        [],
+        config,
+        sundayPast,
+        now: mondayNow,
+      );
+      expect(defaultNoWo.status, equals(DayStatus.absent));
+
+      // When Admin configures Wednesday (3) in weeklyOffDays:
+      const wednesdayWoConfig = AttendanceConfig(
+        fullDayMinutes: 480,
+        halfDayMinutes: 240,
+        gracePeriodMinutes: 15,
+        shiftStartHour: 9,
+        shiftStartMinute: 0,
+        shiftEndHour: 18,
+        shiftEndMinute: 0,
+        weeklyOffDays: [DateTime.wednesday],
+      );
+      final wednesday = DateTime(2026, 12, 9);
+      final wedOff = AttendanceLogic.calculateDaySummary(
+        [],
+        wednesdayWoConfig,
+        wednesday,
+        now: mondayNow,
+      );
+      expect(wedOff.status, equals(DayStatus.weeklyOff));
+
+      // Punches on configured weeklyOffDay still mark present (not hidden as weeklyOff)
+      final workedOnWo = AttendanceLogic.calculateDaySummary(
+        [
+          Punch(
+            id: 'wo-1',
+            employeeId: 'emp_01',
+            locationId: 'loc_01',
+            punchType: PunchType.punchIn,
+            timestamp: DateTime(2026, 12, 9, 9, 0),
+            latitude: 18.0,
+            longitude: 73.0,
+            distanceFromCenterM: 20,
+          ),
+          Punch(
+            id: 'wo-2',
+            employeeId: 'emp_01',
+            locationId: 'loc_01',
+            punchType: PunchType.punchOut,
+            timestamp: DateTime(2026, 12, 9, 18, 0),
+            latitude: 18.0,
+            longitude: 73.0,
+            distanceFromCenterM: 20,
+          ),
+        ],
+        wednesdayWoConfig,
+        wednesday,
+        now: DateTime(2026, 12, 10, 10, 0),
+      );
+      expect(workedOnWo.status, equals(DayStatus.present));
+    });
   });
 }

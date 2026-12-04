@@ -19,6 +19,8 @@ export interface MusterPunchInput {
   siteId: number;
   punchType: 'check_in' | 'check_out';
   punchedAt: Date;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
   distanceMeters: number;
   geofenceVerified: boolean;
   photoUrl: string;
@@ -41,6 +43,12 @@ export interface LeaveInput {
   isPaid: boolean;
 }
 
+export interface WeekOffOverrideInput {
+  offDate: string; // YYYY-MM-DD
+  overrideType: 'wo' | 'working';
+  note?: string | null;
+}
+
 export interface ComputedDaySummary {
   date: string; // YYYY-MM-DD
   code: 'P' | 'LT' | 'HD' | 'A' | 'L' | 'WO' | 'H' | '-';
@@ -58,6 +66,8 @@ export interface ComputedDaySummary {
     siteId: number;
     punchType: 'check_in' | 'check_out';
     punchedAt: string;
+    latitude: number | null;
+    longitude: number | null;
     distanceMeters: number;
     geofenceVerified: boolean;
     photoUrl: string;
@@ -94,6 +104,36 @@ export function parseHhMmMinutes(hhmm: string, fallback: number): number {
   return h * 60 + m;
 }
 
+/** Parses CSV weekday strings ("6,7") or numeric arrays into sorted ISO weekdays (1=Mon..7=Sun). */
+export function parseWeeklyOffDays(raw?: string | number[] | null): number[] {
+  const items = Array.isArray(raw)
+    ? raw.map((n) => Number(n))
+    : typeof raw === 'string'
+      ? raw.split(',').map((part) => Number(part.trim()))
+      : [];
+  return Array.from(new Set(items.filter((n) => Number.isInteger(n) && n >= 1 && n <= 7))).sort(
+    (a, b) => a - b,
+  );
+}
+
+/** Serializes ISO weekdays (1..7) into canonical DB storage string or null when empty. */
+export function serializeWeeklyOffDays(days?: number[] | null): string | null {
+  const normalized = parseWeeklyOffDays(days);
+  return normalized.length > 0 ? normalized.join(',') : null;
+}
+
+/** Verifies YYYY-MM-DD is a genuine calendar date (e.g. rejects 2026-02-30). */
+export function isValidIsoDateKey(dateKey: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m! - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
 export function computeMonthlyEmployeeSummaries(params: {
   monthKey: string; // YYYY-MM
   shift: ShiftRule;
@@ -101,6 +141,8 @@ export function computeMonthlyEmployeeSummaries(params: {
   holidays: HolidayInput[];
   approvedLeaves: LeaveInput[];
   userSiteIds?: number[];
+  weeklyOffDays?: number[]; // Admin-decided recurring ISO weekdays per user (when omitted, falls back to shift.weeklyOffDay)
+  weekOffOverrides?: WeekOffOverrideInput[];
   now?: Date;
 }): ComputedDaySummary[] {
   const [yearNum, monthNum] = params.monthKey.split('-').map(Number);
@@ -133,6 +175,18 @@ export function computeMonthlyEmployeeSummaries(params: {
   const graceDeadlineMins = shiftStartMins + params.shift.gracePeriodMins;
   const fullDayMins = Math.round(params.shift.minWorkHoursFullDay * 60);
   const halfDayMins = Math.round(params.shift.minWorkHoursHalfDay * 60);
+
+  const recurringOffSet = new Set<number>(
+    params.weeklyOffDays !== undefined
+      ? parseWeeklyOffDays(params.weeklyOffDays)
+      : params.shift.weeklyOffDay >= 1 && params.shift.weeklyOffDay <= 7
+        ? [params.shift.weeklyOffDay]
+        : [],
+  );
+  const weekOffOverrideMap = new Map<string, WeekOffOverrideInput>();
+  for (const ov of params.weekOffOverrides ?? []) {
+    weekOffOverrideMap.set(ov.offDate, ov);
+  }
 
   const summaries: ComputedDaySummary[] = [];
 
@@ -195,7 +249,10 @@ export function computeMonthlyEmployeeSummaries(params: {
       (l) => dateKey >= l.fromDate && dateKey <= l.toDate,
     );
     const isoWeekday = getIsoWeekdayForDateKey(dateKey);
-    const isWeeklyOff = isoWeekday === params.shift.weeklyOffDay;
+    const weekOffOverride = weekOffOverrideMap.get(dateKey);
+    const isWeeklyOff = weekOffOverride
+      ? weekOffOverride.overrideType === 'wo'
+      : recurringOffSet.has(isoWeekday);
     const isFuture = dateKey > todayKey;
 
     let code: ComputedDaySummary['code'] = 'A';
@@ -225,6 +282,9 @@ export function computeMonthlyEmployeeSummaries(params: {
         code = 'A';
         status = 'absent';
       }
+      if (!note && isWeeklyOff) {
+        note = 'Worked on Week Off';
+      }
     } else if (leave) {
       code = leave.halfDayPart ? 'HD' : 'L';
       status = leave.halfDayPart ? 'half_day' : 'leave';
@@ -236,6 +296,7 @@ export function computeMonthlyEmployeeSummaries(params: {
     } else if (isWeeklyOff) {
       code = 'WO';
       status = 'weekly_off';
+      note = weekOffOverride?.note?.trim() || null;
     } else if (isFuture) {
       code = '-';
       status = 'upcoming';
@@ -263,6 +324,8 @@ export function computeMonthlyEmployeeSummaries(params: {
         siteId: p.siteId,
         punchType: p.punchType,
         punchedAt: p.punchedAt.toISOString(),
+        latitude: p.latitude !== undefined && p.latitude !== null ? Number(p.latitude) : null,
+        longitude: p.longitude !== undefined && p.longitude !== null ? Number(p.longitude) : null,
         distanceMeters: p.distanceMeters,
         geofenceVerified: p.geofenceVerified,
         photoUrl: p.photoUrl,

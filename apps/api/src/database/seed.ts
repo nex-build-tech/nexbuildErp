@@ -60,6 +60,22 @@ async function seed() {
     }
     console.log(`✅ Tenant ID: ${tenant.id} (${tenant.name})`);
 
+    for (const moduleCode of ['REALTY_SALES', 'CONSTRUCTION_ERP', 'ATTENDANCE']) {
+      const hasMod = await db.query.tenantModules.findFirst({
+        where: and(
+          eq(schema.tenantModules.tenantId, tenant.id),
+          eq(schema.tenantModules.moduleCode, moduleCode),
+        ),
+      });
+      if (!hasMod) {
+        await db.insert(schema.tenantModules).values({
+          tenantId: tenant.id,
+          moduleCode,
+          enabled: true,
+        });
+      }
+    }
+
     // ── 3. SEED ROLES FOR KINGS BUILDERS ────────────────────────────────
     console.log('📌 Seeding roles...');
     const roleDefinitions = [

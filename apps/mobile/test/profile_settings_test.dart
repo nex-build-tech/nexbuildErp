@@ -103,6 +103,7 @@ void main() {
         find.text('Bound to this verified device'),
         findsOneWidget,
       );
+      expect(find.text('Bound to this verified device'), findsOneWidget);
 
       // 4. Verify Settings & Logout Button
       expect(find.byType(SettingsCard), findsOneWidget);

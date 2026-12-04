@@ -10,14 +10,20 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { PERMISSIONS } from '@builderp/shared';
 import { ContractorsBillingService } from './contractors-billing.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { Permissions } from '../auth/decorators/permissions.decorator';
+import { RequireModuleGuard } from '../common/guards/require-module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { CurrentTenant, CurrentUser } from '../auth/decorators/auth.decorators';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 
 @ApiTags('contractors-billing')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, RequireModuleGuard)
+@RequireModule('CONSTRUCTION_ERP')
 @Controller('contractors-billing')
 export class ContractorsBillingController {
   constructor(private readonly billingService: ContractorsBillingService) {}
@@ -87,6 +93,7 @@ export class ContractorsBillingController {
   }
 
   @Patch('ra-bills/:id/status')
+  @Permissions(PERMISSIONS.PAYMENT_APPROVE)
   @ApiOperation({ summary: 'Update RA bill certification & approval status' })
   updateRaBillStatus(
     @CurrentTenant() tenant: TenantContext,

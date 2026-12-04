@@ -287,6 +287,20 @@ class PunchNotifier extends Notifier<PunchState> {
 
     try {
       final repo = ref.read(attendanceRepositoryProvider);
+      final cameraService = ref.read(cameraServiceProvider);
+
+      // Start camera shutter, GPS verification, and device metadata in parallel
+      // so the photo captures immediately on tap rather than waiting for GPS lock.
+      Object? cameraError;
+      final cameraFuture = cameraService.takePictureBytes().then<Uint8List?>(
+        (bytes) => bytes,
+        onError: (Object err) {
+          cameraError = err;
+          return null;
+        },
+      );
+      final metaFuture = ref.read(deviceMetadataServiceProvider).load();
+
       final pos = await repo.getCurrentPosition();
       final locResult =
           repo is ApiAttendanceRepository ? repo.lastLocationResult : null;
@@ -345,8 +359,10 @@ class PunchNotifier extends Notifier<PunchState> {
         return false;
       }
 
-      final cameraService = ref.read(cameraServiceProvider);
-      final rawBytes = await cameraService.takePictureBytes();
+      final rawBytes = await cameraFuture;
+      if (cameraError != null) {
+        throw cameraError!;
+      }
       if (rawBytes == null || rawBytes.isEmpty) {
         state = state.copyWith(isCapturing: false);
         return false;
@@ -363,7 +379,7 @@ class PunchNotifier extends Notifier<PunchState> {
         return false;
       }
 
-      final meta = await ref.read(deviceMetadataServiceProvider).load();
+      final meta = await metaFuture;
       final clientReqId =
           '${auth.userId ?? 0}_${DateTime.now().toUtc().microsecondsSinceEpoch}';
 

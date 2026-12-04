@@ -122,16 +122,34 @@ class GeolocatorLocationService implements LocationService {
     final isAndroid =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+    // Fast path: reuse a very recent high-accuracy OS fix (<= 8s old) so
+    // shutter capture does not stall waiting on a redundant satellite lock.
+    if (isAndroid) {
+      try {
+        final recent = await Geolocator.getLastKnownPosition();
+        if (recent != null &&
+            !recent.isMocked &&
+            recent.accuracy <= 35.0 &&
+            DateTime.now()
+                    .toUtc()
+                    .difference(recent.timestamp.toUtc())
+                    .inSeconds <=
+                8) {
+          return _mapPosition(recent);
+        }
+      } catch (_) {}
+    }
+
     try {
       final position = await Geolocator.getCurrentPosition(
         locationSettings: isAndroid
             ? AndroidSettings(
                 accuracy: LocationAccuracy.high,
-                timeLimit: const Duration(seconds: 15),
+                timeLimit: const Duration(seconds: 8),
               )
             : const LocationSettings(
                 accuracy: LocationAccuracy.high,
-                timeLimit: Duration(seconds: 15),
+                timeLimit: Duration(seconds: 8),
               ),
       );
       return _mapPosition(position);
@@ -154,7 +172,7 @@ class GeolocatorLocationService implements LocationService {
             locationSettings: AndroidSettings(
               accuracy: LocationAccuracy.high,
               forceLocationManager: true,
-              timeLimit: const Duration(seconds: 12),
+              timeLimit: const Duration(seconds: 6),
             ),
           );
           return _mapPosition(fallbackPosition);
