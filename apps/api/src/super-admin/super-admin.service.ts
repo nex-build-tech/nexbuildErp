@@ -22,9 +22,12 @@ import {
 } from '../database/schema';
 import { eq, desc, count, and, isNull, inArray, ne } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
 import { RESERVED_SUBDOMAINS } from '../common/middleware/tenant.middleware';
+import { CloudinaryService } from '../common/storage/cloudinary.service';
 import {
   AddTenantDomainDto,
   CreateTenantDto,
@@ -41,6 +44,7 @@ export class SuperAdminService {
     private readonly databaseService: DatabaseService,
     private readonly jwtService: JwtService,
     @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly cloudinaryService?: CloudinaryService,
   ) {}
 
   private getRootDomain(): string {
@@ -703,6 +707,105 @@ export class SuperAdminService {
       .limit(1);
 
     return updated;
+  }
+
+  /**
+   * Upload a tenant branding asset (logo, loginBackground, favicon) to Cloudinary or local storage
+   */
+  async uploadTenantAsset(
+    id: number,
+    file: { buffer: Buffer; mimetype: string; originalname: string; size: number },
+    assetType: 'logo' | 'loginBackground' | 'favicon',
+    callerId?: number,
+  ) {
+    const tenant = await this.findTenantOrThrow(id);
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Please select an image file to upload.');
+    }
+
+    const allowedRules: Record<
+      'logo' | 'loginBackground' | 'favicon',
+      { maxBytes: number; maxLabel: string; mimes: Record<string, string> }
+    > = {
+      logo: {
+        maxBytes: 2 * 1024 * 1024,
+        maxLabel: '2 MB',
+        mimes: {
+          'image/png': 'png',
+          'image/jpeg': 'jpg',
+          'image/jpg': 'jpg',
+          'image/webp': 'webp',
+          'image/svg+xml': 'svg',
+        },
+      },
+      loginBackground: {
+        maxBytes: 5 * 1024 * 1024,
+        maxLabel: '5 MB',
+        mimes: {
+          'image/png': 'png',
+          'image/jpeg': 'jpg',
+          'image/jpg': 'jpg',
+          'image/webp': 'webp',
+        },
+      },
+      favicon: {
+        maxBytes: 512 * 1024,
+        maxLabel: '512 KB',
+        mimes: {
+          'image/png': 'png',
+          'image/x-icon': 'ico',
+          'image/vnd.microsoft.icon': 'ico',
+          'image/svg+xml': 'svg',
+        },
+      },
+    };
+
+    const rule = allowedRules[assetType];
+    if (!rule) {
+      throw new BadRequestException('Invalid assetType. Must be logo, loginBackground, or favicon.');
+    }
+
+    const ext = rule.mimes[(file.mimetype || '').toLowerCase()];
+    if (!ext) {
+      throw new BadRequestException(
+        `Unsupported file format (${file.mimetype}). Allowed formats: ${Object.values(rule.mimes).join(', ').toUpperCase()}.`,
+      );
+    }
+
+    if (file.size > rule.maxBytes) {
+      throw new BadRequestException(
+        `File is too large for ${assetType}. Maximum allowed size is ${rule.maxLabel}.`,
+      );
+    }
+
+    let url: string;
+    if (this.cloudinaryService?.isConfigured) {
+      const uploaded = await this.cloudinaryService.uploadTenantAsset(file.buffer, {
+        tenantSlug: tenant.slug,
+        assetType,
+        ext,
+      });
+      url = uploaded.secureUrl;
+    } else {
+      const uploadsDir = path.resolve(process.cwd(), 'uploads', 'tenants', String(tenant.id));
+      await fs.promises.mkdir(uploadsDir, { recursive: true });
+      const filename = `${assetType}-${Date.now()}-${randomBytes(4).toString('hex')}.${ext}`;
+      await fs.promises.writeFile(path.join(uploadsDir, filename), file.buffer);
+      url = `/api/v1/public/tenant-assets/${tenant.id}/${filename}`;
+    }
+
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: id,
+        userId: callerId,
+        action: 'super_admin.tenant_asset_upload',
+        entity: 'tenant',
+        entityId: String(id),
+        diffJson: { assetType, url },
+      });
+    }
+
+    return { url, assetType };
   }
 
   /**

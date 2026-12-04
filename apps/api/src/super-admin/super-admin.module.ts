@@ -4,10 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { SuperAdminController } from './super-admin.controller';
 import { SuperAdminService } from './super-admin.service';
 import { DatabaseModule } from '../database/database.module';
+import { StorageModule } from '../common/storage/storage.module';
 
 @Module({
   imports: [
     DatabaseModule,
+    StorageModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

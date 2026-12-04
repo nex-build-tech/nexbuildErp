@@ -4,12 +4,15 @@ import {
   ForbiddenException,
   NotFoundException,
   BadRequestException,
+  Optional,
   Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { createHash, randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import * as QRCode from 'qrcode';
 import { DatabaseService } from '../database/database.service';
@@ -29,6 +32,7 @@ import {
 import { eq, and, or, gt, isNull, ne } from 'drizzle-orm';
 import { LoginDto, UpdateProfileDto } from './dto/login.dto';
 import { TenantContext } from '../common/middleware/tenant.middleware';
+import { CloudinaryService } from '../common/storage/cloudinary.service';
 
 @Injectable()
 export class AuthService {
@@ -38,6 +42,7 @@ export class AuthService {
     private readonly databaseService: DatabaseService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @Optional() private readonly cloudinaryService?: CloudinaryService,
   ) {}
 
   private computeTokenLookupHash(rawToken: string): string {
@@ -1235,6 +1240,80 @@ export class AuthService {
     }
 
     return this.getMe(userId);
+  }
+
+  /**
+   * Uploads and persists a profile avatar photo for the current user
+   */
+  async uploadProfileAvatar(
+    userId: number,
+    file: { buffer: Buffer; mimetype: string; originalname: string; size: number },
+  ) {
+    const [existing] = await this.databaseService.db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Please select an image file to upload.');
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+      throw new BadRequestException('Profile photo must be smaller than 3 MB.');
+    }
+
+    const allowedMimes: Record<string, string> = {
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/jpg': 'jpg',
+      'image/webp': 'webp',
+    };
+    const ext = allowedMimes[file.mimetype];
+    if (!ext) {
+      throw new BadRequestException('Only PNG, JPG, and WEBP images are supported.');
+    }
+
+    let avatarUrl: string;
+    if (this.cloudinaryService?.isConfigured) {
+      const uploaded = await this.cloudinaryService.uploadUserAvatar(file.buffer, {
+        userId,
+        ext,
+      });
+      avatarUrl = uploaded.secureUrl;
+    } else {
+      const uploadsDir = path.resolve(process.cwd(), 'uploads', 'avatars', String(userId));
+      await fs.promises.mkdir(uploadsDir, { recursive: true });
+      const filename = `avatar-${Date.now()}-${randomBytes(4).toString('hex')}.${ext}`;
+      await fs.promises.writeFile(path.join(uploadsDir, filename), file.buffer);
+      avatarUrl = `/api/v1/public/user-avatars/${userId}/${filename}`;
+    }
+
+    const now = new Date();
+    await this.databaseService.db
+      .update(users)
+      .set({
+        avatarUrl,
+        updatedAt: now,
+      })
+      .where(eq(users.id, userId));
+
+    if (existing.tenantId !== null) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: existing.tenantId,
+        userId,
+        action: 'auth.avatar_upload',
+        entity: 'user',
+        entityId: String(userId),
+        diffJson: { avatarUrl },
+      });
+    }
+
+    return { avatarUrl };
   }
 
   /**

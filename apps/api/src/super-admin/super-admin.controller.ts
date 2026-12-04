@@ -6,9 +6,13 @@ import {
   Delete,
   Param,
   Body,
+  Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
   ParseIntPipe,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SuperAdminService } from './super-admin.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -70,6 +74,18 @@ export class SuperAdminController {
     @CurrentUser('id') callerId: number,
   ) {
     return this.superAdminService.updateTenantBranding(id, dto, callerId);
+  }
+
+  @Post('tenants/:id/assets/upload')
+  @ApiOperation({ summary: 'Upload tenant branding asset file (logo, loginBackground, favicon)' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  async uploadTenantAsset(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string; size: number },
+    @Query('assetType') assetType: 'logo' | 'loginBackground' | 'favicon' = 'logo',
+    @CurrentUser('id') callerId: number,
+  ) {
+    return this.superAdminService.uploadTenantAsset(id, file, assetType, callerId);
   }
 
   @Patch('tenants/:id/status')

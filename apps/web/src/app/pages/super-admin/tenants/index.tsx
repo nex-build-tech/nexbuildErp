@@ -18,6 +18,7 @@ import {
   DocumentCheckIcon,
   PencilSquareIcon,
   PowerIcon,
+  ArrowUpTrayIcon,
 } from "@heroicons/react/24/outline";
 import {
   THEME_PRESETS,
@@ -114,6 +115,9 @@ export default function SuperAdminTenantsPage() {
   // Full Edit Tenant Modal State
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingAssetType, setUploadingAssetType] = useState<
+    "logo" | "loginBackground" | "favicon" | null
+  >(null);
   const [editTenantData, setEditTenantData] = useState({
     name: "",
     slug: "",
@@ -365,6 +369,75 @@ export default function SuperAdminTenantsPage() {
       mfaEnabled: Boolean(tenant.mfaEnabled),
     });
     setEditModalOpen(true);
+  };
+
+  const ASSET_UPLOAD_SPECS = {
+    logo: {
+      label: "Company Logo",
+      accept: "image/png,image/jpeg,image/webp,image/svg+xml",
+      maxBytes: 2 * 1024 * 1024,
+      maxLabel: "2 MB",
+      sizeHint: "Recommended: 400 × 120 px (transparent PNG, SVG, WebP) • Max 2 MB",
+    },
+    loginBackground: {
+      label: "Login Background Image",
+      accept: "image/png,image/jpeg,image/webp",
+      maxBytes: 5 * 1024 * 1024,
+      maxLabel: "5 MB",
+      sizeHint: "Recommended: 1920 × 1080 px (16:9 JPG, WebP, PNG) • Max 5 MB",
+    },
+    favicon: {
+      label: "Favicon",
+      accept: "image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml",
+      maxBytes: 512 * 1024,
+      maxLabel: "512 KB",
+      sizeHint: "Recommended: 32 × 32 px or 64 × 64 px (PNG, ICO, SVG) • Max 512 KB",
+    },
+  } as const;
+
+  const handleUploadTenantAsset = async (
+    file: File | undefined,
+    assetType: "logo" | "loginBackground" | "favicon",
+    target: "edit" | "branding",
+  ) => {
+    if (!file || !selectedTenant) return;
+    const spec = ASSET_UPLOAD_SPECS[assetType];
+    if (file.size > spec.maxBytes) {
+      alert(`${spec.label} is too large. Maximum allowed size is ${spec.maxLabel}.`);
+      return;
+    }
+
+    setUploadingAssetType(assetType);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await axios.post(
+        `/super-admin/tenants/${selectedTenant.id}/assets/upload?assetType=${assetType}`,
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" } },
+      );
+      const uploadedUrl = res.data?.data?.url || res.data?.url;
+      if (!uploadedUrl) {
+        throw new Error("Upload succeeded without returning an asset URL.");
+      }
+
+      const fieldKey =
+        assetType === "logo"
+          ? "logoUrl"
+          : assetType === "loginBackground"
+          ? "loginBackgroundUrl"
+          : "faviconUrl";
+
+      if (target === "edit") {
+        setEditTenantData((p) => ({ ...p, [fieldKey]: uploadedUrl }));
+      } else {
+        setBrandingFields((p) => ({ ...p, [fieldKey]: uploadedUrl }));
+      }
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || `Failed to upload ${spec.label}.`);
+    } finally {
+      setUploadingAssetType(null);
+    }
   };
 
   const handleSaveEditTenant = async (e: React.FormEvent) => {
@@ -1257,9 +1330,25 @@ export default function SuperAdminTenantsPage() {
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
-                    Logo URL
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700 dark:text-dark-200 block">
+                      Logo URL or Upload
+                    </label>
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 cursor-pointer hover:bg-primary-100 transition">
+                      <ArrowUpTrayIcon className="size-3.5" />
+                      {uploadingAssetType === "logo" ? "Uploading..." : "Upload File"}
+                      <input
+                        type="file"
+                        accept={ASSET_UPLOAD_SPECS.logo.accept}
+                        className="hidden"
+                        disabled={uploadingAssetType !== null}
+                        onChange={(e) => {
+                          void handleUploadTenantAsset(e.target.files?.[0], "logo", "branding");
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
                   <Input
                     value={brandingFields.logoUrl}
                     onChange={(e) =>
@@ -1267,11 +1356,30 @@ export default function SuperAdminTenantsPage() {
                     }
                     placeholder="https://... or /assets/logo.svg"
                   />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {ASSET_UPLOAD_SPECS.logo.sizeHint}
+                  </p>
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
-                    Favicon URL
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700 dark:text-dark-200 block">
+                      Favicon URL or Upload
+                    </label>
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 cursor-pointer hover:bg-primary-100 transition">
+                      <ArrowUpTrayIcon className="size-3.5" />
+                      {uploadingAssetType === "favicon" ? "Uploading..." : "Upload File"}
+                      <input
+                        type="file"
+                        accept={ASSET_UPLOAD_SPECS.favicon.accept}
+                        className="hidden"
+                        disabled={uploadingAssetType !== null}
+                        onChange={(e) => {
+                          void handleUploadTenantAsset(e.target.files?.[0], "favicon", "branding");
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
                   <Input
                     value={brandingFields.faviconUrl}
                     onChange={(e) =>
@@ -1279,11 +1387,30 @@ export default function SuperAdminTenantsPage() {
                     }
                     placeholder="https://... or /favicon.svg"
                   />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {ASSET_UPLOAD_SPECS.favicon.sizeHint}
+                  </p>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
-                    Login Hero Background Image URL
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700 dark:text-dark-200 block">
+                      Login Hero Background Image URL or Upload
+                    </label>
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 cursor-pointer hover:bg-primary-100 transition">
+                      <ArrowUpTrayIcon className="size-3.5" />
+                      {uploadingAssetType === "loginBackground" ? "Uploading..." : "Upload File"}
+                      <input
+                        type="file"
+                        accept={ASSET_UPLOAD_SPECS.loginBackground.accept}
+                        className="hidden"
+                        disabled={uploadingAssetType !== null}
+                        onChange={(e) => {
+                          void handleUploadTenantAsset(e.target.files?.[0], "loginBackground", "branding");
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
                   <Input
                     value={brandingFields.loginBackgroundUrl}
                     onChange={(e) =>
@@ -1294,6 +1421,9 @@ export default function SuperAdminTenantsPage() {
                     }
                     placeholder="https://..."
                   />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {ASSET_UPLOAD_SPECS.loginBackground.sizeHint}
+                  </p>
                 </div>
               </div>
 
@@ -2074,22 +2204,74 @@ export default function SuperAdminTenantsPage() {
                       onChange={(e) => setEditTenantData((p) => ({ ...p, accentColor: e.target.value }))}
                     />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <Input
-                      label="Logo URL"
-                      value={editTenantData.logoUrl}
-                      onChange={(e) => setEditTenantData((p) => ({ ...p, logoUrl: e.target.value }))}
-                    />
-                    <Input
-                      label="Login Background URL"
-                      value={editTenantData.loginBackgroundUrl}
-                      onChange={(e) => setEditTenantData((p) => ({ ...p, loginBackgroundUrl: e.target.value }))}
-                    />
-                    <Input
-                      label="Favicon URL"
-                      value={editTenantData.faviconUrl}
-                      onChange={(e) => setEditTenantData((p) => ({ ...p, faviconUrl: e.target.value }))}
-                    />
+                  <div className="grid grid-cols-1 gap-4">
+                    {(
+                      [
+                        {
+                          key: "logoUrl" as const,
+                          assetType: "logo" as const,
+                          label: "Company Logo",
+                        },
+                        {
+                          key: "loginBackgroundUrl" as const,
+                          assetType: "loginBackground" as const,
+                          label: "Login Background Image",
+                        },
+                        {
+                          key: "faviconUrl" as const,
+                          assetType: "favicon" as const,
+                          label: "Favicon",
+                        },
+                      ]
+                    ).map((item) => {
+                      const spec = ASSET_UPLOAD_SPECS[item.assetType];
+                      const currentVal = editTenantData[item.key];
+                      return (
+                        <div
+                          key={item.key}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-900/40 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-700 dark:text-dark-200">
+                              {item.label}
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-primary-50 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 cursor-pointer hover:bg-primary-100 transition">
+                              <ArrowUpTrayIcon className="size-3.5" />
+                              {uploadingAssetType === item.assetType ? "Uploading..." : "Upload File"}
+                              <input
+                                type="file"
+                                accept={spec.accept}
+                                className="hidden"
+                                disabled={uploadingAssetType !== null}
+                                onChange={(e) => {
+                                  void handleUploadTenantAsset(e.target.files?.[0], item.assetType, "edit");
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {currentVal && (
+                              <img
+                                src={currentVal}
+                                alt={item.label}
+                                className="size-10 rounded-lg object-contain bg-white dark:bg-dark-800 border border-slate-200 dark:border-dark-700 p-0.5 shrink-0"
+                              />
+                            )}
+                            <div className="grow">
+                              <Input
+                                value={currentVal}
+                                placeholder="Paste image URL or upload a file above"
+                                onChange={(e) =>
+                                  setEditTenantData((p) => ({ ...p, [item.key]: e.target.value }))
+                                }
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-slate-400">{spec.sizeHint}</p>
+                        </div>
+                      );
+                    })}
                   </div>
                   <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-dark-200 pt-1 cursor-pointer">
                     <input

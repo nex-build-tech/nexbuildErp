@@ -73,6 +73,7 @@ export function Profile() {
         as={Avatar}
         size={12}
         role="button"
+        src={user?.avatarUrl || undefined}
         alt={displayName}
         indicator={
           <AvatarDot color="success" className="ltr:right-0 rtl:left-0" />
@@ -81,6 +82,7 @@ export function Profile() {
         classNames={{
           root: "rounded-full",
           display: "!bg-[#c5a04e] !text-white font-bold",
+          image: "object-cover",
         }}
       >
         {initials}
@@ -101,9 +103,18 @@ export function Profile() {
             <>
               {/* User Info */}
               <div className="flex items-center gap-4 rounded-t-lg bg-gray-100 px-4 py-5 dark:bg-dark-800">
-                <div className="size-12 rounded-xl bg-[#c5a04e] text-white flex items-center justify-center font-bold text-base shadow-sm">
+                <Avatar
+                  size={12}
+                  src={user?.avatarUrl || undefined}
+                  alt={displayName}
+                  classNames={{
+                    root: "rounded-xl shrink-0 shadow-sm",
+                    display: "rounded-xl !bg-[#c5a04e] !text-white font-bold text-base",
+                    image: "object-cover",
+                  }}
+                >
                   {initials}
-                </div>
+                </Avatar>
                 <div className="truncate">
                   <div className="text-sm font-bold text-gray-800 dark:text-dark-100 truncate">
                     {displayName}

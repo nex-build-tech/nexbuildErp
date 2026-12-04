@@ -120,4 +120,97 @@ export class CloudinaryService {
       uploadStream.end(buffer);
     });
   }
+
+  /**
+   * Uploads a tenant branding asset (logo, loginBackground, favicon) to Cloudinary.
+   */
+  async uploadTenantAsset(
+    buffer: Buffer,
+    opts: {
+      tenantSlug: string;
+      assetType: 'logo' | 'loginBackground' | 'favicon';
+      ext: string;
+    },
+  ): Promise<CloudinaryUploadResult> {
+    if (!this.configured) {
+      throw new ServiceUnavailableException('Cloudinary storage is not configured.');
+    }
+
+    const safeTenant = opts.tenantSlug.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const folder = `${this.baseFolder}/${safeTenant}/branding`;
+
+    return new Promise<CloudinaryUploadResult>((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder,
+          public_id: `${opts.assetType}-${Date.now()}`,
+          resource_type: 'image',
+          overwrite: true,
+          tags: ['tenant-branding', safeTenant, opts.assetType],
+        },
+        (error, result?: UploadApiResponse) => {
+          if (error || !result?.secure_url) {
+            reject(
+              error || new Error('Cloudinary upload failed without returning a URL.'),
+            );
+            return;
+          }
+          resolve({
+            secureUrl: result.secure_url,
+            publicId: result.public_id,
+            bytes: result.bytes,
+            format: result.format,
+          });
+        },
+      );
+
+      uploadStream.end(buffer);
+    });
+  }
+
+  /**
+   * Uploads a user profile avatar image to Cloudinary.
+   */
+  async uploadUserAvatar(
+    buffer: Buffer,
+    opts: {
+      userId: number;
+      ext: string;
+    },
+  ): Promise<CloudinaryUploadResult> {
+    if (!this.configured) {
+      throw new ServiceUnavailableException('Cloudinary storage is not configured.');
+    }
+
+    const folder = `${this.baseFolder}/avatars`;
+
+    return new Promise<CloudinaryUploadResult>((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder,
+          public_id: `user-${opts.userId}-${Date.now()}`,
+          resource_type: 'image',
+          overwrite: true,
+          quality: 'auto:good',
+          tags: ['user-avatar', `user-${opts.userId}`],
+        },
+        (error, result?: UploadApiResponse) => {
+          if (error || !result?.secure_url) {
+            reject(
+              error || new Error('Cloudinary upload failed without returning a URL.'),
+            );
+            return;
+          }
+          resolve({
+            secureUrl: result.secure_url,
+            publicId: result.public_id,
+            bytes: result.bytes,
+            format: result.format,
+          });
+        },
+      );
+
+      uploadStream.end(buffer);
+    });
+  }
 }

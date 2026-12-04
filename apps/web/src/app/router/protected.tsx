@@ -2,7 +2,6 @@ import { Navigate, Outlet, RouteObject } from "react-router";
 
 import AuthGuard from "@/middleware/AuthGuard";
 import { DynamicLayout } from "../layouts/DynamicLayout";
-import { AppLayout } from "../layouts/AppLayout";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { getRoleCode, isCpPortalEnabled, isAttendanceEnabled } from "@/app/navigation";
 
@@ -686,12 +685,6 @@ const protectedRoutes: RouteObject = {
             },
           ],
         },
-      ],
-    },
-    // The app layout supports only the main layout. Avoid using it for other layouts.
-    {
-      Component: AppLayout,
-      children: [
         {
           path: "settings",
           lazy: async () => ({

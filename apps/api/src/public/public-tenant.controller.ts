@@ -1,8 +1,10 @@
-import { Controller, Get, Header, Req } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Param, ParseIntPipe, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { and, eq } from 'drizzle-orm';
-import { Request } from 'express';
+import { Request, Response } from 'express';
+import * as fs from 'fs';
+import * as path from 'path';
 import { DatabaseService } from '../database/database.service';
 import { tenantModules } from '../database/schema';
 
@@ -78,5 +80,43 @@ export class PublicTenantController {
         modules: enabledModuleRows.map((m) => m.moduleCode),
       },
     };
+  }
+
+  @Get('tenant-assets/:tenantId/:filename')
+  @Header('Cache-Control', 'public, max-age=86400')
+  @ApiOperation({ summary: 'Serve locally stored tenant branding asset' })
+  async getTenantAsset(
+    @Param('tenantId', ParseIntPipe) tenantId: number,
+    @Param('filename') filename: string,
+    @Res() res: Response,
+  ) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+      throw new NotFoundException('Asset not found.');
+    }
+    const baseDir = path.resolve(process.cwd(), 'uploads', 'tenants', String(tenantId));
+    const filePath = path.resolve(baseDir, filename);
+    if (!filePath.startsWith(baseDir + path.sep) || !fs.existsSync(filePath)) {
+      throw new NotFoundException('Asset not found.');
+    }
+    return res.sendFile(filePath);
+  }
+
+  @Get('user-avatars/:userId/:filename')
+  @Header('Cache-Control', 'public, max-age=86400')
+  @ApiOperation({ summary: 'Serve locally stored user profile avatar' })
+  async getUserAvatar(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Param('filename') filename: string,
+    @Res() res: Response,
+  ) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+      throw new NotFoundException('Avatar not found.');
+    }
+    const baseDir = path.resolve(process.cwd(), 'uploads', 'avatars', String(userId));
+    const filePath = path.resolve(baseDir, filename);
+    if (!filePath.startsWith(baseDir + path.sep) || !fs.existsSync(filePath)) {
+      throw new NotFoundException('Avatar not found.');
+    }
+    return res.sendFile(filePath);
   }
 }
