@@ -14,6 +14,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -269,4 +270,103 @@ export class AddTenantDomainDto {
   @IsOptional()
   @IsIn(['subdomain', 'custom'])
   domainType?: 'subdomain' | 'custom';
+}
+
+export class UpdateTenantDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(50)
+  @Matches(SLUG_REGEX, {
+    message: 'Subdomain slug must be 2–50 lowercase alphanumeric or hyphen characters',
+  })
+  slug?: string;
+
+  @IsOptional()
+  @IsIn(['trial', 'active', 'suspended', 'cancelled'])
+  status?: 'trial' | 'active' | 'suspended' | 'cancelled';
+
+  @IsOptional()
+  @IsIn(['starter', 'growth', 'enterprise', 'trial', 'custom'])
+  plan?: 'starter' | 'growth' | 'enterprise' | 'trial' | 'custom';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  maxUsers?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  gstin?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  pan?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  stateCode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  address?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  tagline?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  loginHeading?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null && v !== undefined && v !== '')
+  @IsString()
+  @Matches(HEX_COLOR_REGEX, { message: 'primaryColor must be a valid hex color' })
+  primaryColor?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null && v !== undefined && v !== '')
+  @IsString()
+  @Matches(HEX_COLOR_REGEX, { message: 'secondaryColor must be a valid hex color' })
+  secondaryColor?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null && v !== undefined && v !== '')
+  @IsString()
+  @Matches(HEX_COLOR_REGEX, { message: 'accentColor must be a valid hex color' })
+  accentColor?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  logoUrl?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  loginBackgroundUrl?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  faviconUrl?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  mfaEnabled?: boolean;
 }

@@ -2,6 +2,8 @@ import { ReactNode, useLayoutEffect } from "react";
 
 // Local Imports
 import { useLocalStorage, useMediaQuery } from "@/hooks/index";
+import { useAuthContext } from "@/app/contexts/auth/context";
+import { getRoleCode } from "@/app/navigation";
 import { ThemeContext, type ThemeContextValue } from "./context";
 import {
   CardSkin,
@@ -43,6 +45,8 @@ const _html = document?.documentElement;
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const isDarkOS = useMediaQuery(COLOR_SCHEME_QUERY);
+  const { user } = useAuthContext();
+  const isSuperAdmin = getRoleCode(user?.role) === "super_admin";
 
   const [settings, setSettings] = useLocalStorage<ThemeConfig>("settings", {
     themeMode: initialState.themeMode,
@@ -70,10 +74,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }));
   };
 
+  const effectiveThemeLayout: ThemeLayout = isSuperAdmin
+    ? settings.themeLayout
+    : "sideblock";
+
   const setThemeLayout = (val: ThemeLayout) => {
     setSettings((prevSettings) => ({
       ...prevSettings,
-      themeLayout: val,
+      themeLayout: isSuperAdmin ? val : "sideblock",
     }));
   };
 
@@ -213,8 +221,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [settings.cardSkin]);
 
   useLayoutEffect(() => {
-    if (document) document.body.dataset.layout = settings.themeLayout;
-  }, [settings.themeLayout]);
+    if (document) document.body.dataset.layout = effectiveThemeLayout;
+  }, [effectiveThemeLayout]);
 
   if (!children) {
     return null;
@@ -222,6 +230,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const contextValue: ThemeContextValue = {
     ...settings,
+    themeLayout: effectiveThemeLayout,
     isDark,
     setMonochromeMode,
     setThemeMode,

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate } from "react-router";
 import {
   CheckCircleIcon,
   EnvelopeIcon,
@@ -16,7 +16,6 @@ import NexBuildLogo from "@/assets/nexbuildLogo.svg?react";
 export default function ProfileSetupPage() {
   const { user, tenant, logout, refreshUser } = useAuthContext();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
   const [fullName, setFullName] = useState(user?.fullName || "");
   const [phone, setPhone] = useState(user?.phone || "");
@@ -57,10 +56,7 @@ export default function ProfileSetupPage() {
         email: email.trim(),
       });
       await refreshUser();
-      const target = searchParams.get("redirect");
-      const safeTarget =
-        target && target.startsWith("/") && target !== "/profile-setup" ? target : "/dashboard";
-      navigate(safeTarget, { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to complete profile setup.");
     } finally {

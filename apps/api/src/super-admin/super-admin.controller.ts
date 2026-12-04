@@ -18,6 +18,7 @@ import {
   AddTenantDomainDto,
   CreateTenantDto,
   UpdateBrandingDto,
+  UpdateTenantDto,
   UpdateTenantModulesDto,
   UpdateTenantPlanDto,
   UpdateTenantStatusDto,
@@ -40,6 +41,16 @@ export class SuperAdminController {
   @ApiOperation({ summary: 'Get single tenant dossier' })
   async getTenantById(@Param('id', ParseIntPipe) id: number) {
     return this.superAdminService.getTenantById(id);
+  }
+
+  @Patch('tenants/:id')
+  @ApiOperation({ summary: 'Update all tenant details (info, tax, status, plan, quota, and branding)' })
+  async updateTenant(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTenantDto,
+    @CurrentUser('id') callerId: number,
+  ) {
+    return this.superAdminService.updateTenant(id, dto, callerId);
   }
 
   @Post('tenants')

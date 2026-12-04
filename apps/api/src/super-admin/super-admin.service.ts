@@ -20,7 +20,7 @@ import {
   auditLogs,
   workspaceHandoffTokens,
 } from '../database/schema';
-import { eq, desc, count, and, isNull, inArray } from 'drizzle-orm';
+import { eq, desc, count, and, isNull, inArray, ne } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
@@ -29,6 +29,7 @@ import {
   AddTenantDomainDto,
   CreateTenantDto,
   UpdateBrandingDto,
+  UpdateTenantDto,
   UpdateTenantPlanDto,
 } from './dto/super-admin.dto';
 
@@ -497,6 +498,157 @@ export class SuperAdminService {
         phone: adminPhone,
       },
     };
+  }
+
+  private normalizeNullableText(value?: string | null): string | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  /**
+   * Update all editable tenant attributes (org info, tax, status, plan, quota, and branding)
+   */
+  async updateTenant(id: number, dto: UpdateTenantDto, callerId?: number) {
+    const existing = await this.findTenantOrThrow(id);
+    const updates: Partial<typeof tenants.$inferInsert> = {};
+
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      if (!trimmedName) {
+        throw new BadRequestException('Organization name cannot be empty.');
+      }
+      updates.name = trimmedName;
+    }
+
+    let nextSlug: string | undefined;
+    let nextPrimaryHostname: string | undefined;
+    if (dto.slug !== undefined) {
+      const cleanSlug = dto.slug.trim().toLowerCase();
+      if (RESERVED_SUBDOMAINS.has(cleanSlug)) {
+        throw new BadRequestException(`The subdomain '${cleanSlug}' is reserved.`);
+      }
+      if (cleanSlug !== existing.slug) {
+        const [slugConflict] = await this.databaseService.db
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(and(eq(tenants.slug, cleanSlug), ne(tenants.id, id)))
+          .limit(1);
+        if (slugConflict) {
+          throw new BadRequestException(`Subdomain slug '${cleanSlug}' is already in use.`);
+        }
+
+        nextPrimaryHostname = `${cleanSlug}.${this.getRootDomain()}`;
+        const [hostConflict] = await this.databaseService.db
+          .select({ id: tenantDomains.id, tenantId: tenantDomains.tenantId })
+          .from(tenantDomains)
+          .where(and(eq(tenantDomains.hostname, nextPrimaryHostname), ne(tenantDomains.tenantId, id)))
+          .limit(1);
+        if (hostConflict) {
+          throw new BadRequestException(`Hostname '${nextPrimaryHostname}' is already bound to another tenant.`);
+        }
+        nextSlug = cleanSlug;
+        updates.slug = cleanSlug;
+      }
+    }
+
+    if (dto.status !== undefined) updates.status = dto.status;
+    if (dto.plan !== undefined) updates.plan = dto.plan;
+
+    if (dto.maxUsers !== undefined) {
+      const targetMax = Number(dto.maxUsers);
+      const [activeCountRes] = await this.databaseService.db
+        .select({ val: count() })
+        .from(users)
+        .where(
+          and(
+            eq(users.tenantId, id),
+            eq(users.status, 'active'),
+            isNull(users.deletedAt),
+          ),
+        );
+      const activeUsers = Number(activeCountRes?.val || 0);
+      if (targetMax < activeUsers) {
+        throw new BadRequestException(
+          `Cannot set maxUsers (${targetMax}) below currently active user count (${activeUsers}).`,
+        );
+      }
+      updates.maxUsers = targetMax;
+    }
+
+    if (dto.gstin !== undefined) {
+      const val = this.normalizeNullableText(dto.gstin);
+      updates.gstin = val ? val.toUpperCase() : val;
+    }
+    if (dto.pan !== undefined) {
+      const val = this.normalizeNullableText(dto.pan);
+      updates.pan = val ? val.toUpperCase() : val;
+    }
+    if (dto.stateCode !== undefined) updates.stateCode = this.normalizeNullableText(dto.stateCode);
+    if (dto.address !== undefined) updates.address = this.normalizeNullableText(dto.address);
+    if (dto.tagline !== undefined) updates.tagline = this.normalizeNullableText(dto.tagline);
+    if (dto.loginHeading !== undefined) updates.loginHeading = this.normalizeNullableText(dto.loginHeading);
+
+    if (dto.primaryColor !== undefined) {
+      updates.primaryColor = this.normalizeNullableText(dto.primaryColor) || '#c5a04e';
+    }
+    if (dto.secondaryColor !== undefined) updates.secondaryColor = this.normalizeNullableText(dto.secondaryColor);
+    if (dto.accentColor !== undefined) updates.accentColor = this.normalizeNullableText(dto.accentColor);
+    if (dto.logoUrl !== undefined) updates.logoUrl = this.assertSafeAssetUrl(dto.logoUrl, 'logoUrl');
+    if (dto.loginBackgroundUrl !== undefined) {
+      updates.loginBackgroundUrl = this.assertSafeAssetUrl(dto.loginBackgroundUrl, 'loginBackgroundUrl');
+    }
+    if (dto.faviconUrl !== undefined) updates.faviconUrl = this.assertSafeAssetUrl(dto.faviconUrl, 'faviconUrl');
+    if (dto.mfaEnabled !== undefined) updates.mfaEnabled = dto.mfaEnabled;
+
+    if (Object.keys(updates).length > 0) {
+      await this.databaseService.db
+        .update(tenants)
+        .set(updates)
+        .where(eq(tenants.id, id));
+    }
+
+    if (nextSlug && nextPrimaryHostname) {
+      const existingSubdomains = await this.databaseService.db
+        .select()
+        .from(tenantDomains)
+        .where(and(eq(tenantDomains.tenantId, id), eq(tenantDomains.domainType, 'subdomain')));
+      const targetDomain = existingSubdomains.find((d) => d.subdomain === existing.slug) || existingSubdomains[0];
+      if (targetDomain) {
+        await this.databaseService.db
+          .update(tenantDomains)
+          .set({
+            subdomain: nextSlug,
+            hostname: nextPrimaryHostname,
+          })
+          .where(eq(tenantDomains.id, targetDomain.id));
+      } else {
+        await this.databaseService.db.insert(tenantDomains).values({
+          uuid: uuidv4(),
+          tenantId: id,
+          hostname: nextPrimaryHostname,
+          subdomain: nextSlug,
+          domainType: 'subdomain',
+          isPrimary: true,
+          verificationStatus: 'verified',
+          verifiedAt: new Date(),
+        });
+      }
+    }
+
+    if (callerId) {
+      await this.databaseService.db.insert(auditLogs).values({
+        tenantId: id,
+        userId: callerId,
+        action: 'super_admin.tenant_update',
+        entity: 'tenant',
+        entityId: String(id),
+        diffJson: dto,
+      });
+    }
+
+    return this.getTenantById(id);
   }
 
   /**

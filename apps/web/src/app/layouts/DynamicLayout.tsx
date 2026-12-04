@@ -22,7 +22,7 @@ export function DynamicLayout() {
 
   const CurrentLayout = useMemo(() => {
     return Loadable(
-      themeLayouts[themeLayout] || themeLayouts["main-layout"],
+      themeLayouts[themeLayout] || themeLayouts["sideblock"],
       SplashScreen,
     );
   }, [themeLayout]);

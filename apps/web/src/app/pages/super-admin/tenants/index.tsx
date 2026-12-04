@@ -16,6 +16,8 @@ import {
   UserGroupIcon,
   MapPinIcon,
   DocumentCheckIcon,
+  PencilSquareIcon,
+  PowerIcon,
 } from "@heroicons/react/24/outline";
 import {
   THEME_PRESETS,
@@ -42,6 +44,7 @@ interface TenantItem {
   plan: string;
   maxUsers?: number;
   gstin?: string | null;
+  pan?: string | null;
   stateCode?: string | null;
   address?: string | null;
   primaryColor: string;
@@ -52,6 +55,7 @@ interface TenantItem {
   faviconUrl?: string | null;
   loginHeading?: string | null;
   tagline?: string | null;
+  mfaEnabled?: boolean;
   createdAt: string;
   metrics: {
     sitesCount: number;
@@ -102,6 +106,34 @@ export default function SuperAdminTenantsPage() {
   const [tierPlan, setTierPlan] = useState<string>("growth");
   const [tierMaxUsers, setTierMaxUsers] = useState<number>(25);
   const [savingTier, setSavingTier] = useState(false);
+
+  // Filter & Status Toggle State
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "trial" | "inactive">("all");
+  const [togglingStatusId, setTogglingStatusId] = useState<number | null>(null);
+
+  // Full Edit Tenant Modal State
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editTenantData, setEditTenantData] = useState({
+    name: "",
+    slug: "",
+    status: "active" as "active" | "trial" | "suspended" | "cancelled",
+    plan: "enterprise",
+    maxUsers: 25,
+    gstin: "",
+    pan: "",
+    stateCode: "27",
+    address: "",
+    tagline: "",
+    loginHeading: "",
+    primaryColor: "#c5a04e",
+    secondaryColor: "",
+    accentColor: "",
+    logoUrl: "",
+    loginBackgroundUrl: "",
+    faviconUrl: "",
+    mfaEnabled: false,
+  });
 
   // New Tenant Onboarding Modal State
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -285,6 +317,93 @@ export default function SuperAdminTenantsPage() {
       alert(err.response?.data?.message || "Failed to update tenant tier.");
     } finally {
       setSavingTier(false);
+    }
+  };
+
+  const handleToggleTenantStatus = async (tenant: TenantItem) => {
+    const isCurrentlyActive = tenant.status === "active" || tenant.status === "trial";
+    const nextStatus = isCurrentlyActive ? "suspended" : "active";
+    const actionLabel = isCurrentlyActive ? "deactivate (suspend)" : "activate";
+    if (!window.confirm(`Are you sure you want to ${actionLabel} "${tenant.name}"?`)) {
+      return;
+    }
+    setTogglingStatusId(tenant.id);
+    try {
+      await axios.patch(`/super-admin/tenants/${tenant.id}/status`, {
+        status: nextStatus,
+      });
+      setTenants((prev) =>
+        prev.map((t) => (t.id === tenant.id ? { ...t, status: nextStatus } : t))
+      );
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || "Failed to update tenant status.");
+    } finally {
+      setTogglingStatusId(null);
+    }
+  };
+
+  const handleOpenEditModal = (tenant: TenantItem) => {
+    setSelectedTenant(tenant);
+    setEditTenantData({
+      name: tenant.name || "",
+      slug: tenant.slug || "",
+      status: tenant.status || "active",
+      plan: tenant.plan || "enterprise",
+      maxUsers: tenant.maxUsers || 25,
+      gstin: tenant.gstin || "",
+      pan: tenant.pan || "",
+      stateCode: tenant.stateCode || "27",
+      address: tenant.address || "",
+      tagline: tenant.tagline || "",
+      loginHeading: tenant.loginHeading || "",
+      primaryColor: tenant.primaryColor || "#c5a04e",
+      secondaryColor: tenant.secondaryColor || "",
+      accentColor: tenant.accentColor || "",
+      logoUrl: tenant.logoUrl || "",
+      loginBackgroundUrl: tenant.loginBackgroundUrl || "",
+      faviconUrl: tenant.faviconUrl || "",
+      mfaEnabled: Boolean(tenant.mfaEnabled),
+    });
+    setEditModalOpen(true);
+  };
+
+  const handleSaveEditTenant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenant) return;
+    if (!editTenantData.name.trim() || !editTenantData.slug.trim()) {
+      alert("Organization name and subdomain slug are required.");
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const payload = {
+        name: editTenantData.name.trim(),
+        slug: editTenantData.slug.trim().toLowerCase(),
+        status: editTenantData.status,
+        plan: editTenantData.plan,
+        maxUsers: Number(editTenantData.maxUsers),
+        gstin: editTenantData.gstin.trim() || null,
+        pan: editTenantData.pan.trim() || null,
+        stateCode: editTenantData.stateCode.trim() || null,
+        address: editTenantData.address.trim() || null,
+        tagline: editTenantData.tagline.trim() || null,
+        loginHeading: editTenantData.loginHeading.trim() || null,
+        primaryColor: editTenantData.primaryColor.trim() || "#c5a04e",
+        secondaryColor: editTenantData.secondaryColor.trim() || null,
+        accentColor: editTenantData.accentColor.trim() || null,
+        logoUrl: editTenantData.logoUrl.trim() || null,
+        loginBackgroundUrl: editTenantData.loginBackgroundUrl.trim() || null,
+        faviconUrl: editTenantData.faviconUrl.trim() || null,
+        mfaEnabled: editTenantData.mfaEnabled,
+      };
+      await axios.patch(`/super-admin/tenants/${selectedTenant.id}`, payload);
+      setEditModalOpen(false);
+      await fetchTenants();
+      alert(`✅ Updated all details for ${payload.name}!`);
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || "Failed to update tenant.");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -548,23 +667,61 @@ export default function SuperAdminTenantsPage() {
 
         {/* Tenant Cards List */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-sm font-bold text-slate-900 dark:text-dark-100 uppercase tracking-wider">
               Onboarded Builder Organizations ({tenants.length})
             </h3>
-            <span className="text-xs text-slate-400">
-              Click &quot;Theme &amp; Palette&quot; to change brand colors in real time
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: `All (${tenants.length})` },
+                  { id: "active", label: `Active (${tenants.filter((t) => t.status === "active").length})` },
+                  { id: "trial", label: `Trial (${tenants.filter((t) => t.status === "trial").length})` },
+                  { id: "inactive", label: `Inactive (${tenants.filter((t) => t.status === "suspended" || t.status === "cancelled").length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                    statusFilter === tab.id
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-slate-100 dark:bg-dark-700 text-slate-600 dark:text-dark-300 hover:bg-slate-200 dark:hover:bg-dark-600"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {loading ? (
             <TableSkeleton rows={3} columns={5} />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {tenants.map((tenant) => (
+              {tenants
+                .filter((t) => {
+                  if (statusFilter === "all") return true;
+                  if (statusFilter === "inactive") return t.status === "suspended" || t.status === "cancelled";
+                  return t.status === statusFilter;
+                })
+                .map((tenant) => {
+                  const isInactive = tenant.status === "suspended" || tenant.status === "cancelled";
+                  const statusBadgeClass =
+                    tenant.status === "active"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
+                      : tenant.status === "trial"
+                      ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800"
+                      : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800";
+                  return (
                 <div
                   key={tenant.id}
-                  className="bg-white dark:bg-dark-800 rounded-2xl border border-slate-200 dark:border-dark-700 p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-5"
+                  className={`bg-white dark:bg-dark-800 rounded-2xl border p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-5 ${
+                    isInactive
+                      ? "border-rose-200/80 dark:border-rose-900/50 opacity-85"
+                      : "border-slate-200 dark:border-dark-700"
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3.5">
@@ -579,8 +736,8 @@ export default function SuperAdminTenantsPage() {
                           <h4 className="font-bold text-base text-slate-900 dark:text-dark-100">
                             {tenant.name}
                           </h4>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            {tenant.status}
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${statusBadgeClass}`}>
+                            {tenant.status === "suspended" ? "Inactive (Suspended)" : tenant.status}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-dark-400 mt-0.5">
@@ -676,6 +833,32 @@ export default function SuperAdminTenantsPage() {
                   {/* Action Buttons */}
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-dark-700">
                     <Button
+                      onClick={() => handleOpenEditModal(tenant)}
+                      variant="outlined"
+                      className="text-xs flex items-center gap-1.5 py-1.5 px-3"
+                      title="Edit all tenant details (organization, tax, status, plan, branding)"
+                    >
+                      <PencilSquareIcon className="size-4" /> Edit Tenant
+                    </Button>
+                    <Button
+                      onClick={() => handleToggleTenantStatus(tenant)}
+                      disabled={togglingStatusId === tenant.id}
+                      variant="outlined"
+                      className={`text-xs flex items-center gap-1.5 py-1.5 px-3 ${
+                        isInactive
+                          ? "border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                          : "border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                      }`}
+                      title={isInactive ? "Activate tenant workspace" : "Deactivate (suspend) tenant workspace"}
+                    >
+                      <PowerIcon className="size-4" />
+                      {togglingStatusId === tenant.id
+                        ? "Updating..."
+                        : isInactive
+                        ? "Activate"
+                        : "Set Inactive"}
+                    </Button>
+                    <Button
                       onClick={() => handleOpenDomainsModal(tenant)}
                       variant="outlined"
                       className="text-xs flex items-center gap-1.5 py-1.5 px-3"
@@ -715,7 +898,8 @@ export default function SuperAdminTenantsPage() {
                     </Button>
                   </div>
                 </div>
-              ))}
+                  );
+                })}
             </div>
           )}
         </div>
@@ -1723,6 +1907,220 @@ export default function SuperAdminTenantsPage() {
                   Done
                 </Button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Comprehensive Edit Tenant Modal */}
+        {editModalOpen && selectedTenant && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-fade-in">
+            <div className="bg-white dark:bg-dark-800 rounded-3xl border border-slate-200 dark:border-dark-700 w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+              <div className="flex items-start justify-between border-b px-6 py-4 dark:border-dark-700">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-2xl bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 flex items-center justify-center">
+                    <PencilSquareIcon className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
+                      Edit Tenant: {selectedTenant.name}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-dark-400">
+                      Update organization details, status, subscription quota, tax profile, and branding.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 text-xl font-bold px-2"
+                >
+                  &times;
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEditTenant} className="p-6 space-y-5 overflow-y-auto">
+                {/* Organization & Status */}
+                <div className="space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Organization &amp; Lifecycle Status
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Input
+                      label="Organization Name *"
+                      value={editTenantData.name}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, name: e.target.value }))}
+                      required
+                    />
+                    <Input
+                      label="Subdomain Slug *"
+                      value={editTenantData.slug}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, slug: e.target.value.toLowerCase() }))}
+                      required
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1.5">
+                        Account Status
+                      </label>
+                      <select
+                        value={editTenantData.status}
+                        onChange={(e) =>
+                          setEditTenantData((p) => ({
+                            ...p,
+                            status: e.target.value as "active" | "trial" | "suspended" | "cancelled",
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-900 px-3 py-2 text-xs text-slate-800 dark:text-dark-100"
+                      >
+                        <option value="active">Active</option>
+                        <option value="trial">Trial</option>
+                        <option value="suspended">Inactive (Suspended)</option>
+                        <option value="cancelled">Inactive (Cancelled)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1.5">
+                        Subscription Plan
+                      </label>
+                      <select
+                        value={editTenantData.plan}
+                        onChange={(e) => setEditTenantData((p) => ({ ...p, plan: e.target.value }))}
+                        className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-900 px-3 py-2 text-xs text-slate-800 dark:text-dark-100"
+                      >
+                        <option value="starter">Starter</option>
+                        <option value="growth">Growth</option>
+                        <option value="enterprise">Enterprise</option>
+                        <option value="trial">Trial</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <Input
+                      label="Max User Seats"
+                      type="number"
+                      min={1}
+                      max={100000}
+                      value={String(editTenantData.maxUsers)}
+                      onChange={(e) =>
+                        setEditTenantData((p) => ({ ...p, maxUsers: Number(e.target.value) || 1 }))
+                      }
+                    />
+                  </div>
+                </div>
+
+                {/* Tax & Address */}
+                <div className="space-y-3 pt-3 border-t dark:border-dark-700">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Tax &amp; Registered Address
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <Input
+                      label="GSTIN"
+                      value={editTenantData.gstin}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, gstin: e.target.value }))}
+                      maxLength={15}
+                    />
+                    <Input
+                      label="PAN"
+                      value={editTenantData.pan}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, pan: e.target.value }))}
+                      maxLength={10}
+                    />
+                    <Input
+                      label="State Code"
+                      value={editTenantData.stateCode}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, stateCode: e.target.value }))}
+                      maxLength={2}
+                    />
+                  </div>
+                  <Input
+                    label="Registered Address"
+                    value={editTenantData.address}
+                    onChange={(e) => setEditTenantData((p) => ({ ...p, address: e.target.value }))}
+                  />
+                </div>
+
+                {/* Branding & Security */}
+                <div className="space-y-3 pt-3 border-t dark:border-dark-700">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Branding, Assets &amp; Security
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Input
+                      label="Tagline"
+                      value={editTenantData.tagline}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, tagline: e.target.value }))}
+                    />
+                    <Input
+                      label="Login Heading"
+                      value={editTenantData.loginHeading}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, loginHeading: e.target.value }))}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <Input
+                      label="Primary Color (Hex)"
+                      value={editTenantData.primaryColor}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, primaryColor: e.target.value }))}
+                    />
+                    <Input
+                      label="Secondary Color (Hex)"
+                      value={editTenantData.secondaryColor}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, secondaryColor: e.target.value }))}
+                    />
+                    <Input
+                      label="Accent Color (Hex)"
+                      value={editTenantData.accentColor}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, accentColor: e.target.value }))}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <Input
+                      label="Logo URL"
+                      value={editTenantData.logoUrl}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, logoUrl: e.target.value }))}
+                    />
+                    <Input
+                      label="Login Background URL"
+                      value={editTenantData.loginBackgroundUrl}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, loginBackgroundUrl: e.target.value }))}
+                    />
+                    <Input
+                      label="Favicon URL"
+                      value={editTenantData.faviconUrl}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, faviconUrl: e.target.value }))}
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-dark-200 pt-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editTenantData.mfaEnabled}
+                      onChange={(e) => setEditTenantData((p) => ({ ...p, mfaEnabled: e.target.checked }))}
+                      className="rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                    />
+                    Require MFA / OTP verification for tenant logins
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-4 border-t dark:border-dark-700">
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    onClick={() => setEditModalOpen(false)}
+                    className="text-xs px-4 py-2"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    color="primary"
+                    disabled={savingEdit}
+                    className="text-xs font-bold px-5 py-2 rounded-xl"
+                  >
+                    {savingEdit ? "Saving..." : "Save Tenant Changes"}
+                  </Button>
+                </div>
+              </form>
             </div>
           </div>
         )}

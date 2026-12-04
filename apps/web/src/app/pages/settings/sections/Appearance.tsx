@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 // Local Imports
 import { useThemeContext } from "@/app/contexts/theme/context";
+import { useAuthContext } from "@/app/contexts/auth/context";
+import { getRoleCode } from "@/app/navigation";
 import { useState, useRef } from "react";
 import { ArrowUpTrayIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 import { CoBrandLogo } from "@/components/shared/CoBrandLogo";
@@ -78,6 +80,8 @@ const MAX_NOTIFICATION_COUNT = 5;
 
 export default function Appearance() {
   const theme = useThemeContext();
+  const { user } = useAuthContext();
+  const isSuperAdmin = getRoleCode(user?.role) === "super_admin";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -294,24 +298,25 @@ export default function Appearance() {
           </RadioGroup>
         </div>
 
-        {/* Navigation Menu Layout Selection */}
-        <div>
+        {/* Navigation Menu Layout Selection (Super Admin only) */}
+        {isSuperAdmin && (
           <div>
-            <p className="dark:text-dark-100 text-base font-medium text-gray-800">
-              Navigation Menu Layout
-            </p>
-            <p className="mt-0.5 text-sm text-gray-500 dark:text-dark-300">
-              Choose your preferred sidebar layout: Template Main Menu (Dual-Panel with Icon Rail + Drawer) or Sideblock (Single Sidebar).
-            </p>
-          </div>
-          <RadioGroup
-            value={theme.themeLayout}
-            onChange={(val) => {
-              theme.setThemeLayout(val);
-              toast.success("Navigation layout updated");
-            }}
-            className="mt-4"
-          >
+            <div>
+              <p className="dark:text-dark-100 text-base font-medium text-gray-800">
+                Navigation Menu Layout
+              </p>
+              <p className="mt-0.5 text-sm text-gray-500 dark:text-dark-300">
+                Choose your preferred sidebar layout: Template Main Menu (Dual-Panel with Icon Rail + Drawer) or Sideblock (Single Sidebar).
+              </p>
+            </div>
+            <RadioGroup
+              value={theme.themeLayout}
+              onChange={(val) => {
+                theme.setThemeLayout(val);
+                toast.success("Navigation layout updated");
+              }}
+              className="mt-4"
+            >
             <Label className="sr-only">Navigation Menu Layout</Label>
             <div className="mt-2 flex flex-wrap gap-6">
               {/* Option 1: Template Main Layout (Dual-Panel) */}
@@ -409,7 +414,8 @@ export default function Appearance() {
               </Radio>
             </div>
           </RadioGroup>
-        </div>
+          </div>
+        )}
 
         {/* Tenant Brand Logo Customization */}
         <div className="rounded-2xl border border-slate-200 dark:border-dark-700 bg-slate-50/70 dark:bg-dark-850 p-5 space-y-4">

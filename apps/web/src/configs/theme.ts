@@ -14,7 +14,7 @@ const DEFAULT_PRIMARY_COLOR: PrimaryColor = "blue";
 export const defaultTheme: ThemeConfig = {
   themeMode: "system",
   isMonochrome: false,
-  themeLayout: "main-layout",
+  themeLayout: "sideblock",
   cardSkin: "bordered",
   tenantLogo: null,
 
