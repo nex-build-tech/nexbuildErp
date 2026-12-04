@@ -74,6 +74,15 @@ function SalesMasterGuard() {
   return <Outlet />;
 }
 
+function NonAdminMastersGuard() {
+  const { user } = useAuthContext();
+  const roleCode = getRoleCode(user?.role);
+  if (roleCode === "admin" || roleCode === "administrator") {
+    return <Navigate to="/realty/dashboard" replace />;
+  }
+  return <Outlet />;
+}
+
 /**
  * Protected routes configuration
  * These routes require authentication to access
@@ -122,6 +131,7 @@ const protectedRoutes: RouteObject = {
         },
         {
           path: "masters",
+          Component: NonAdminMastersGuard,
           children: [
             {
               index: true,
@@ -468,6 +478,7 @@ const protectedRoutes: RouteObject = {
             },
             {
               path: "setup",
+              Component: SalesMasterGuard,
               children: [
                 {
                   path: "companies",

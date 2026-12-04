@@ -309,7 +309,10 @@ function HeroPanel({ tenant }: { tenant: TenantBrandConfig }) {
       {/* Content on top */}
       <div className="relative z-10 flex flex-col h-full px-10 py-10">
         {/* Top: NexBuild Product Identity */}
-        <div className="flex items-center gap-3">
+        <a
+          href="https://nexbuilderp.com/"
+          className="flex items-center gap-3 w-fit transition-opacity hover:opacity-90"
+        >
           {/* Dark glass pill so icon is always readable over any tinted overlay */}
           <div
             className="rounded-xl p-2.5 flex items-center justify-center shrink-0 shadow-lg"
@@ -335,7 +338,7 @@ function HeroPanel({ tenant }: { tenant: TenantBrandConfig }) {
               Construction &amp; Realty Platform
             </p>
           </div>
-        </div>
+        </a>
 
         {/* Middle: Tenant Brand */}
         <div className="flex-1 flex flex-col justify-center">
@@ -346,7 +349,16 @@ function HeroPanel({ tenant }: { tenant: TenantBrandConfig }) {
                 src={tenant.logoUrl}
                 alt={tenant.name}
                 className="max-h-full max-w-full object-contain"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  img.style.display = "none";
+                  const fallback = img.nextElementSibling as HTMLElement | null;
+                  if (fallback) fallback.style.display = "flex";
+                }}
               />
+              <span className="hidden items-center justify-center text-xl font-black text-gray-800">
+                {tenant.logoInitials}
+              </span>
             </div>
           ) : (
             <div
@@ -429,6 +441,7 @@ export default function SignIn() {
   const reason = searchParams.get("reason");
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [showPassword, setShowPassword] = useState(false);
+  const [showOtp, setShowOtp] = useState(false);
   const [showDemoPanel, setShowDemoPanel] = useState(false);
 
   // OTP State
@@ -714,24 +727,40 @@ export default function SignIn() {
                       <label className="block text-center text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                         Enter 6-Digit Code
                       </label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        autoFocus
-                        value={otpValue}
-                        onChange={(e) => {
-                          const val = e.target.value.replace(/\D/g, "");
-                          setOtpValue(val);
-                          if (otpError) setOtpError(null);
-                        }}
-                        placeholder="••••••"
-                        className="w-full text-center text-2xl tracking-[0.5em] font-mono font-bold py-3 rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-300 focus:outline-none focus:ring-2 transition-all"
-                        style={
-                          {
-                            "--tw-ring-color": `${tenant.accentColor}80`,
-                          } as React.CSSProperties
-                        }
-                      />
+                      <div className="relative">
+                        <input
+                          type={showOtp ? "text" : "password"}
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          autoFocus
+                          value={otpValue}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/\D/g, "");
+                            setOtpValue(val);
+                            if (otpError) setOtpError(null);
+                          }}
+                          placeholder="••••••"
+                          className="w-full text-center text-2xl tracking-[0.5em] font-mono font-bold py-3 px-10 rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-white placeholder:text-slate-300 focus:outline-none focus:ring-2 transition-all"
+                          style={
+                            {
+                              "--tw-ring-color": `${tenant.accentColor}80`,
+                            } as React.CSSProperties
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowOtp((prev) => !prev)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                          aria-label={showOtp ? "Hide OTP" : "Show OTP"}
+                        >
+                          {showOtp ? (
+                            <EyeSlashIcon className="size-4.5" />
+                          ) : (
+                            <EyeIcon className="size-4.5" />
+                          )}
+                        </button>
+                      </div>
                       {(otpError || errorMessage) && (
                         <p className="mt-2 text-xs text-center text-red-500 font-medium">
                           {otpError || errorMessage}
@@ -1168,9 +1197,12 @@ export default function SignIn() {
             {/* Footer */}
             <div className="mt-8 text-center text-[11px] text-slate-400 dark:text-slate-500">
               © {new Date().getFullYear()} {tenant.name} &bull; Powered by{" "}
-              <span className="font-bold text-slate-600 dark:text-slate-300">
+              <a
+                href="https://nexbuilderp.com/"
+                className="font-bold text-slate-600 dark:text-slate-300 hover:underline"
+              >
                 NexBuild ERP
-              </span>{" "}
+              </a>{" "}
               &bull; All rights reserved
             </div>
           </div>

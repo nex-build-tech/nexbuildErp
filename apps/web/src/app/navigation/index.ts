@@ -184,12 +184,11 @@ export function getNavigationForRole(
     return [bossOverview];
   }
 
-  // 3. Tenant Admin: "admin pre, post sales, setup.. trushift attendance."
+  // 3. Tenant Admin: pre-sales, post-sales, and optional trushift attendance (Realty Setup & Masters are Super Admin only).
   if (code === "admin" || code === "administrator") {
     return [
       realtySales,
       realtyPostSales,
-      realtySetup,
       ...(attendanceOn ? [trushiftAttendance] : []),
     ];
   }

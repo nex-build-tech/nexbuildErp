@@ -1,4 +1,5 @@
 import type { PublicTenantConfig } from "@/app/contexts/tenant/context";
+import kingsLogoUrl from "@/assets/kingsLogo.svg";
 import {
   extractSubdomainSlug,
   getBrowserHostname,
@@ -29,19 +30,20 @@ export const TENANT_REGISTRY: Record<string, TenantBrandConfig> = {
   kings: {
     slug: "kings",
     name: "Kings Builders & Developers",
-    tagline: "Crafting Landmark Residences Since 1998",
+    tagline: "Shaping Mumbai's Skyline with Quality & Trust",
     loginHeading: "Welcome back",
-    location: "Pune, Maharashtra, India",
+    location: "Mumbai, Maharashtra, India",
     heroImage:
-      "https://images.unsplash.com/photo-1486325212027-8081e485255e?w=1200&q=80&fm=webp",
+      "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1400&q=85&fm=webp",
+    logoUrl: kingsLogoUrl,
     accentColor: "#C5A04E",
     accentColorDark: "#A07A2A",
     logoInitials: "KB",
     pattern: "grid",
     stats: [
-      { label: "Projects Delivered", value: "120+" },
-      { label: "Happy Homeowners", value: "8,500+" },
-      { label: "Years of Trust", value: "26 Yrs" },
+      { label: "Years of Legacy", value: "33+ Yrs" },
+      { label: "Homes Delivered", value: "302+" },
+      { label: "On-Time OC", value: "100%" },
     ],
   },
 
@@ -137,7 +139,7 @@ export function buildDynamicTenantBrandConfig(
       logoUrl:
         apiTenant.logoUrl && apiTenant.logoUrl !== "/assets/kings-logo.svg"
           ? apiTenant.logoUrl
-          : null,
+          : preset?.logoUrl || null,
       accentColor: primaryHex,
       accentColorDark: secondaryHex,
       logoInitials: preset?.logoInitials || getInitials(apiTenant.name),
