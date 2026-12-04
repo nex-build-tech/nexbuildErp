@@ -302,3 +302,10 @@ export class LockMusterRollDto {
   @MaxLength(255)
   notes?: string;
 }
+
+export class RequestAccountDeletionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}

@@ -1,6 +1,13 @@
 # Keep Flutter plugin registrants and Android entrypoints for R8 release builds
 -keep class io.flutter.plugins.** { *; }
--keep class com.baseflow.geolocator.** { *; }
+-keep class com.baseflow.** { *; }
 -keep class com.trueshift.trueshift.** { *; }
 -keep class com.github.dart_lang.jni.** { *; }
 -keep class com.github.dart_lang.jni_flutter.** { *; }
+-keep class com.dexterous.flutterlocalnotifications.** { *; }
+-keep class com.it_nomads.fluttersecurestorage.** { *; }
+-keep class com.google_mlkit_commons.** { *; }
+-keep class com.google_mlkit_face_detection.** { *; }
+-keep class com.fluttercandies.flutter_image_compress.** { *; }
+-keep class dev.fluttercommunity.plus.** { *; }
+-keep class com.google.gson.** { *; }

@@ -25,6 +25,7 @@ export interface CreateNotificationDto {
     | 'TRUSHIFT_LEAVE'
     | 'TRUSHIFT_REGULARIZATION'
     | 'TRUSHIFT_OVERRIDE'
+    | 'TRUSHIFT_ACCOUNT_DELETION'
     | 'SYSTEM';
   title: string;
   message: string;

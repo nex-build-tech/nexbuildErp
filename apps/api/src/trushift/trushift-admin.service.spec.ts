@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { computeMonthlyEmployeeSummaries, ShiftRule } from './trushift-muster.util';
 import { TrushiftAdminService } from './trushift-admin.service';
 import { TenantContext } from '../common/middleware/tenant.middleware';
@@ -150,5 +150,123 @@ describe('TrushiftAdminService & Muster Calculations', () => {
         reason: 'Forgot check-out',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deactivates user immediately when requesting account deletion and notifies admin', async () => {
+    const selectResults: any[] = [
+      [{ user: { id: 6, uuid: 'u-6', username: 'sahil', fullName: 'Sahil', status: 'active' }, roleCode: 'employee' }],
+      [],
+    ];
+    const updatePayloads: any[] = [];
+    const insertPayloads: any[] = [];
+
+    const db: any = {
+      select: jest.fn(() => {
+        const next = selectResults.shift() ?? [];
+        const chain: any = {
+          from: jest.fn(() => chain),
+          innerJoin: jest.fn(() => chain),
+          where: jest.fn(() => chain),
+          limit: jest.fn(async () => next),
+        };
+        return chain;
+      }),
+      update: jest.fn(() => ({
+        set: jest.fn((values: any) => {
+          updatePayloads.push(values);
+          return { where: jest.fn(async () => ({})) };
+        }),
+      })),
+      insert: jest.fn(() => ({
+        values: jest.fn(async (values: any) => {
+          insertPayloads.push(values);
+          return {};
+        }),
+      })),
+    };
+
+    const notifications = { createNotification: jest.fn(async () => ({})) };
+    const service = new TrushiftAdminService({ db } as any, notifications as any);
+
+    const res = await service.requestAccountDeletion(TENANT, 6, { reason: 'Leaving company' });
+
+    expect(res.status).toBe('pending');
+    expect(res.accountStatus).toBe('inactive');
+    expect(updatePayloads.some((p) => p.status === 'inactive')).toBe(true);
+    expect(insertPayloads.some((p) => p.status === 'pending' && p.userId === 6)).toBe(true);
+    expect(notifications.createNotification).toHaveBeenCalledWith(
+      TENANT.id,
+      expect.objectContaining({
+        roleCode: 'admin',
+        type: 'TRUSHIFT_ACCOUNT_DELETION',
+      }),
+    );
+  });
+
+  it('soft-deletes user ID on admin approval and reactivates on admin rejection', async () => {
+    const buildDb = (reqRow: any, userRow: any) => {
+      const selectResults = [[reqRow], [userRow]];
+      const updatePayloads: any[] = [];
+      const db: any = {
+        select: jest.fn(() => {
+          const next = selectResults.shift() ?? [];
+          const chain: any = {
+            from: jest.fn(() => chain),
+            where: jest.fn(() => chain),
+            limit: jest.fn(async () => next),
+          };
+          return chain;
+        }),
+        update: jest.fn(() => ({
+          set: jest.fn((values: any) => {
+            updatePayloads.push(values);
+            return { where: jest.fn(async () => ({})) };
+          }),
+        })),
+        delete: jest.fn(() => ({ where: jest.fn(async () => ({})) })),
+        insert: jest.fn(() => ({ values: jest.fn(async () => ({})) })),
+      };
+      return { db, updatePayloads };
+    };
+
+    // Approve case
+    const approveDb = buildDb(
+      { id: 4, uuid: 'del-1', tenantId: 1, userId: 6, status: 'pending' },
+      { id: 6, uuid: 'u-6', tenantId: 1, deletedAt: null, status: 'inactive' },
+    );
+    const approveService = new TrushiftAdminService({ db: approveDb.db } as any);
+    const approved = await approveService.decideAccountDeletionRequest(TENANT, 4, 1, {
+      status: 'approved',
+      reviewerNote: 'Verified offboarding',
+    });
+    expect(approved.status).toBe('approved');
+    expect(approved.accountStatus).toBe('deleted');
+    expect(
+      approveDb.updatePayloads.some((p) => p.deletedAt instanceof Date && p.status === 'inactive'),
+    ).toBe(true);
+
+    // Reject case
+    const rejectDb = buildDb(
+      { id: 5, uuid: 'del-2', tenantId: 1, userId: 6, status: 'pending' },
+      { id: 6, uuid: 'u-6', tenantId: 1, deletedAt: null, status: 'inactive' },
+    );
+    const rejectService = new TrushiftAdminService({ db: rejectDb.db } as any);
+    const rejected = await rejectService.decideAccountDeletionRequest(TENANT, 5, 1, {
+      status: 'rejected',
+      reviewerNote: 'Active employee',
+    });
+    expect(rejected.status).toBe('rejected');
+    expect(rejected.accountStatus).toBe('active');
+    expect(rejectDb.updatePayloads.some((p) => p.status === 'active')).toBe(true);
+
+    // Self-decision guard
+    const selfDb = buildDb(
+      { id: 6, uuid: 'del-3', tenantId: 1, userId: 6, status: 'pending' },
+      { id: 6, uuid: 'u-6', tenantId: 1, deletedAt: null, status: 'inactive' },
+    );
+    const selfService = new TrushiftAdminService({ db: selfDb.db } as any);
+    await expect(
+      selfService.decideAccountDeletionRequest(TENANT, 6, 6, { status: 'approved' }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

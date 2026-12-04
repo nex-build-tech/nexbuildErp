@@ -7,6 +7,7 @@ import 'package:trueshift/app/theme/app_theme.dart';
 import 'package:trueshift/features/auth/providers/auth_provider.dart';
 import 'package:trueshift/features/profile/presentation/profile_screen.dart';
 import 'package:trueshift/features/profile/presentation/widgets/assigned_locations_card.dart';
+import 'package:trueshift/features/profile/presentation/widgets/delete_account_dialog.dart';
 import 'package:trueshift/features/profile/presentation/widgets/employment_info_card.dart';
 import 'package:trueshift/features/profile/presentation/widgets/logout_dialog.dart';
 import 'package:trueshift/features/profile/presentation/widgets/profile_header.dart';
@@ -232,6 +233,44 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify user logged out and navigated to Login Screen
+      expect(container.read(authProvider).isAuthenticated, isFalse);
+      expect(find.text('Login Screen'), findsOneWidget);
+    });
+
+    testWidgets('Delete Account opens confirmation dialog, deactivates session, and routes to /login',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(authProvider.notifier).authenticateForDemo();
+      expect(container.read(authProvider).isAuthenticated, isTrue);
+
+      await tester.pumpWidget(
+        _createProfileTestApp(container: container),
+      );
+      await tester.pumpAndSettle();
+
+      final deleteBtnFinder = find.text('Delete Account');
+      expect(deleteBtnFinder, findsOneWidget);
+      await tester.ensureVisible(deleteBtnFinder);
+      await tester.tap(deleteBtnFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DeleteAccountDialog), findsOneWidget);
+      expect(find.text('Delete account?'), findsOneWidget);
+
+      final confirmBtn = find.descendant(
+        of: find.byType(DeleteAccountDialog),
+        matching: find.text('Deactivate & Delete'),
+      );
+      expect(confirmBtn, findsOneWidget);
+      await tester.tap(confirmBtn);
+      await tester.pumpAndSettle();
+
       expect(container.read(authProvider).isAuthenticated, isFalse);
       expect(find.text('Login Screen'), findsOneWidget);
     });

@@ -12,6 +12,8 @@ import {
   ExclamationTriangleIcon,
   ShieldExclamationIcon,
   Cog6ToothIcon,
+  TrashIcon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
   FormModal,
@@ -69,8 +71,25 @@ interface RoleOption {
   name: string;
 }
 
+interface AccountDeletionRequestRecord {
+  id: number;
+  uuid: string;
+  userId: number;
+  reason?: string | null;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+  userName: string;
+  username: string;
+  userEmail: string;
+  userPhone?: string | null;
+  userStatus: string;
+  roleName?: string | null;
+}
+
 export default function TrushiftStaffPage() {
   const [staffList, setStaffList] = useState<StaffRecord[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>([]);
+  const [processingDeletionId, setProcessingDeletionId] = useState<number | null>(null);
   const [sites, setSites] = useState<SiteOption[]>([]);
   const [shifts, setShifts] = useState<ShiftOption[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -116,11 +135,12 @@ export default function TrushiftStaffPage() {
       if (selectedSiteId !== "all") params.siteId = Number(selectedSiteId);
       if (search.trim()) params.search = search.trim();
 
-      const [staffRes, sitesRes, shiftsRes, rolesRes] = await Promise.all([
+      const [staffRes, sitesRes, shiftsRes, rolesRes, delReqRes] = await Promise.all([
         axios.get("/trushift/staff", { params }),
         axios.get("/masters/sites").catch(() => ({ data: [] })),
         axios.get("/trushift/shifts").catch(() => ({ data: [] })),
         axios.get("/users/roles").catch(() => ({ data: [] })),
+        axios.get("/trushift/account-deletion-requests", { params: { status: "pending" } }).catch(() => ({ data: [] })),
       ]);
 
       const stData = staffRes.data?.data ?? staffRes.data;
@@ -134,6 +154,9 @@ export default function TrushiftStaffPage() {
 
       const roData = rolesRes.data?.data ?? rolesRes.data;
       setRoles(Array.isArray(roData) ? roData : []);
+
+      const delData = delReqRes.data?.data ?? delReqRes.data;
+      setDeletionRequests(Array.isArray(delData) ? delData : []);
     } catch (err: any) {
       setError(err?.message || err?.response?.data?.error?.message || err?.response?.data?.message || "Failed to load staff directory.");
       setStaffList([]);
@@ -236,6 +259,34 @@ export default function TrushiftStaffPage() {
     }
   };
 
+  const handleDeletionDecision = async (
+    req: AccountDeletionRequestRecord,
+    decision: "approved" | "rejected",
+  ) => {
+    const msg =
+      decision === "approved"
+        ? `Approve permanent account deletion for ${req.userName} (@${req.username})? Their user ID will be permanently deleted.`
+        : `Reject deletion request and reactivate ${req.userName} (@${req.username})?`;
+    if (!window.confirm(msg)) return;
+
+    setProcessingDeletionId(req.id);
+    try {
+      await axios.patch(`/trushift/account-deletion-requests/${req.id}/decision`, {
+        status: decision,
+      });
+      await fetchData();
+    } catch (err: any) {
+      alert(
+        err?.message ||
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          "Failed to process account deletion request.",
+      );
+    } finally {
+      setProcessingDeletionId(null);
+    }
+  };
+
   return (
     <Page title="Trushift - Staff & Policy Directory">
       <div className="space-y-6 p-6">
@@ -281,6 +332,73 @@ export default function TrushiftStaffPage() {
               Retry
             </Button>
           </div>
+        )}
+
+        {/* Pending Account Deletion Requests */}
+        {deletionRequests.length > 0 && (
+          <Card className="p-4 border border-rose-200 dark:border-rose-900 bg-rose-50/40 dark:bg-rose-950/20 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <TrashIcon className="w-5 h-5 text-rose-600" />
+                <h2 className="text-sm font-bold text-rose-950 dark:text-rose-200">
+                  Account Deletion Requests ({deletionRequests.length})
+                </h2>
+              </div>
+              <span className="text-[11px] text-rose-700 dark:text-rose-300 font-medium">
+                Accounts are deactivated until you approve or reject
+              </span>
+            </div>
+
+            <div className="divide-y divide-rose-200/70 dark:divide-rose-900/50">
+              {deletionRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                >
+                  <div className="space-y-0.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-gray-900 dark:text-gray-100">
+                        {req.userName}
+                      </span>
+                      <span className="font-mono text-[11px] text-gray-500">
+                        @{req.username}
+                      </span>
+                      <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                        {req.userStatus === "inactive" ? "Deactivated" : req.userStatus}
+                      </Badge>
+                    </div>
+                    <div className="text-[11px] text-gray-600 dark:text-gray-400">
+                      {req.userEmail} • {req.userPhone || "No phone"} •{" "}
+                      {new Date(req.createdAt).toLocaleString()}
+                    </div>
+                    {req.reason && (
+                      <div className="text-[11px] text-gray-700 dark:text-gray-300 italic">
+                        Reason: {req.reason}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="outlined"
+                      disabled={processingDeletionId === req.id}
+                      onClick={() => void handleDeletionDecision(req, "rejected")}
+                      className="text-xs inline-flex items-center gap-1"
+                    >
+                      <XMarkIcon className="w-3.5 h-3.5" /> Reject &amp; Reactivate
+                    </Button>
+                    <Button
+                      disabled={processingDeletionId === req.id}
+                      onClick={() => void handleDeletionDecision(req, "approved")}
+                      className="bg-rose-600 hover:bg-rose-700 text-white text-xs inline-flex items-center gap-1"
+                    >
+                      <TrashIcon className="w-3.5 h-3.5" /> Approve &amp; Delete ID
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
         )}
 
         {/* Search & Filter Bar */}

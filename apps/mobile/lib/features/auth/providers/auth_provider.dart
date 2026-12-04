@@ -736,6 +736,34 @@ class AuthNotifier extends Notifier<AuthState> {
     unawaited(_clearPersistedSession());
     state = AuthState(apiBaseUrl: _api.baseUrl);
   }
+
+  Future<({bool ok, String message})> requestAccountDeletion({
+    String? reason,
+  }) async {
+    try {
+      String message =
+          'Account deactivated. Deletion request sent to administrator.';
+      if (state.isLiveErpSession) {
+        final response = await _api.requestAccountDeletion(reason: reason);
+        final serverMsg = response['message']?.toString().trim();
+        if (serverMsg != null && serverMsg.isNotEmpty) {
+          message = serverMsg;
+        }
+      }
+      _countdownTimer?.cancel();
+      _api.configure(clearToken: true, tenantSlug: 'kings');
+      unawaited(_clearPersistedSession());
+      state = AuthState(apiBaseUrl: _api.baseUrl);
+      return (ok: true, message: message);
+    } on ApiException catch (e) {
+      return (ok: false, message: e.message);
+    } catch (e) {
+      return (
+        ok: false,
+        message: 'Unable to submit account deletion request ($e).',
+      );
+    }
+  }
 }
 
 final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
