@@ -47,7 +47,7 @@ interface UnitItem {
   baseRate: string;
   floorRiseRate: string;
   plcAmount: string;
-  status: "available" | "hold" | "blocked" | "booked" | "agreement" | "registered" | "possession";
+  status: "available" | "hold" | "blocked" | "booked" | "agreement" | "registered" | "possession" | "not_for_sale";
   holdBy?: number | null;
   holdTill?: string | null;
   isInvestor?: boolean;
@@ -513,12 +513,16 @@ export default function RealtyInventoryPage() {
               className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 font-semibold"
             >
               <option value="all">All Typologies</option>
+              <option value="SHOP">Shop</option>
+              <option value="COM">Commercial</option>
               <option value="COMM-SHOP">Commercial Shops</option>
               <option value="1BHK">1 BHK</option>
               <option value="2BHK">2 BHK</option>
               <option value="2.5BHK">2.5 BHK</option>
               <option value="3BHK">3 BHK</option>
               <option value="4BHK">4 BHK</option>
+              <option value="REFUGE">Refuge</option>
+              <option value="TERRACE">Terrace</option>
             </select>
 
             <select
@@ -532,6 +536,7 @@ export default function RealtyInventoryPage() {
               <option value="blocked">Blocked</option>
               <option value="booked">Booked</option>
               <option value="registered">Registered</option>
+              <option value="not_for_sale">Not for Sale</option>
             </select>
 
             {(statusFilter !== "all" || typeFilter !== "all" || searchUnit) && (
@@ -624,7 +629,7 @@ export default function RealtyInventoryPage() {
                               </div>
 
                               <div className="flex items-center justify-between text-[10px] opacity-75 mt-1 font-mono">
-                                <span>{parseFloat(u.carpetArea).toFixed(0)} sqft</span>
+                                <span>{u.carpetArea ? parseFloat(u.carpetArea).toFixed(0) : "0"} sqft</span>
                                 <span className="uppercase">{u.facing || "E"}</span>
                               </div>
                             </button>
@@ -880,14 +885,17 @@ export default function RealtyInventoryPage() {
                     </>
                   )}
 
-                  {(selectedUnit.status === "hold" || selectedUnit.status === "blocked") && (
+                  {(selectedUnit.status === "hold" || selectedUnit.status === "blocked" || selectedUnit.status === "not_for_sale") && (
                     <Button
                       variant="outlined"
                       className="w-full justify-center text-xs py-2.5 font-bold text-rose-600 border-rose-300 hover:bg-rose-50"
                       onClick={handleExecuteRelease}
                       disabled={actionInProgress}
                     >
-                      <XCircleIcon className="size-4 mr-2" /> Release Unit to Available
+                      <XCircleIcon className="size-4 mr-2" />{" "}
+                      {selectedUnit.status === "not_for_sale"
+                        ? "Convert to Available for Sale"
+                        : "Release Unit to Available"}
                     </Button>
                   )}
 
