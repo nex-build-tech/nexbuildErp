@@ -67,22 +67,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new ForbiddenException(`Workspace '${tenant.slug}' is ${tenant.status}.`);
     }
 
-    if (payload.tenantId !== undefined && Number(payload.tenantId) !== user.tenantId) {
+    const isSuperAdmin = role.code.toLowerCase() === 'super_admin';
+
+    if (!isSuperAdmin && payload.tenantId !== undefined && Number(payload.tenantId) !== user.tenantId) {
       throw new UnauthorizedException('Token tenant context mismatch');
     }
-
-    const isSuperAdmin = role.code.toLowerCase() === 'super_admin';
-    const rawPath = (req?.originalUrl || req?.url || '').split('?')[0] || '';
-    const isSuperAdminEndpoint = rawPath.startsWith('/api/v1/super-admin');
 
     if (req?.isPlatformHost && !req?.tenant) {
       if (!isSuperAdmin) {
         throw new UnauthorizedException('Workspace subdomain or tenant context required.');
       }
     } else if (req?.tenant) {
-      const allowCrossTenantSuperAdmin =
-        isSuperAdmin && Boolean(req.isPlatformHost) && isSuperAdminEndpoint;
-      if (!allowCrossTenantSuperAdmin && user.tenantId !== req.tenant.id) {
+      if (!isSuperAdmin && user.tenantId !== req.tenant.id) {
         throw new UnauthorizedException('Session does not belong to this workspace.');
       }
     } else if (!isSuperAdmin) {
@@ -105,8 +101,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       username: user.username,
       fullName: user.fullName,
       email: user.email,
-      tenantId: user.tenantId,
-      tenantSlug: tenant.slug,
+      tenantId: isSuperAdmin && req?.tenant ? req.tenant.id : user.tenantId,
+      tenantSlug: isSuperAdmin && req?.tenant ? req.tenant.slug : tenant.slug,
       roleId: user.roleId,
       roleCode: role.code,
       roleName: role.name,

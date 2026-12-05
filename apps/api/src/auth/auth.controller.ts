@@ -251,8 +251,11 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get current logged in user profile, permissions, and tenant' })
-  async getMe(@CurrentUser('id') userId: number) {
-    return this.authService.getMe(userId);
+  async getMe(
+    @CurrentUser('id') userId: number,
+    @CurrentTenant() tenant: TenantContext | undefined,
+  ) {
+    return this.authService.getMe(userId, tenant);
   }
 
   @Patch('profile')

@@ -326,7 +326,7 @@ export class AuthService {
     ];
 
     if (tenant) {
-      whereConditions.push(eq(users.tenantId, tenant.id));
+      whereConditions.push(or(eq(users.tenantId, tenant.id), eq(roles.code, 'super_admin'))!);
     } else if (hostContext?.isPlatformHost) {
       whereConditions.push(eq(roles.code, 'super_admin'));
     } else {
@@ -350,7 +350,9 @@ export class AuthService {
     }
 
     const { user, role, tenant: foundTenant } = found;
-    const resolvedTenant = (foundTenant ?? tenant) as TenantContext;
+    const resolvedTenant = (
+      tenant && foundTenant?.id !== tenant.id ? tenant : foundTenant ?? tenant
+    ) as TenantContext;
 
     if (resolvedTenant.status && resolvedTenant.status !== 'active') {
       throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
@@ -513,7 +515,7 @@ export class AuthService {
       isNull(tenants.deletedAt),
     ];
     if (tenant) {
-      whereConditions.push(eq(users.tenantId, tenant.id));
+      whereConditions.push(or(eq(users.tenantId, tenant.id), eq(roles.code, 'super_admin'))!);
     }
 
     const [found] = await this.databaseService.db
@@ -533,7 +535,9 @@ export class AuthService {
     }
 
     const { user, role, tenant: foundTenant } = found;
-    const resolvedTenant = (foundTenant ?? tenant) as TenantContext;
+    const resolvedTenant = (
+      tenant && foundTenant?.id !== tenant.id ? tenant : foundTenant ?? tenant
+    ) as TenantContext;
 
     if (resolvedTenant.status && resolvedTenant.status !== 'active') {
       throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
@@ -577,7 +581,7 @@ export class AuthService {
       isNull(tenants.deletedAt),
     ];
     if (tenant) {
-      whereConditions.push(eq(users.tenantId, tenant.id));
+      whereConditions.push(or(eq(users.tenantId, tenant.id), eq(roles.code, 'super_admin'))!);
     }
 
     const [found] = await this.databaseService.db
@@ -597,7 +601,9 @@ export class AuthService {
     }
 
     const { user, role, tenant: foundTenant } = found;
-    const resolvedTenant = (foundTenant ?? tenant) as TenantContext;
+    const resolvedTenant = (
+      tenant && foundTenant?.id !== tenant.id ? tenant : foundTenant ?? tenant
+    ) as TenantContext;
 
     if (resolvedTenant.status && resolvedTenant.status !== 'active') {
       throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
@@ -655,9 +661,6 @@ export class AuthService {
     mfaChallengeToken?: string,
   ) {
     const whereConditions = [eq(users.id, userId), isNull(users.deletedAt)];
-    if (tenant) {
-      whereConditions.push(eq(users.tenantId, tenant.id));
-    }
 
     const [found] = await this.databaseService.db
       .select({
@@ -672,6 +675,16 @@ export class AuthService {
     }
 
     const { user } = found;
+    if (tenant && user.tenantId !== tenant.id) {
+      const [roleRow] = await this.databaseService.db
+        .select({ code: roles.code })
+        .from(roles)
+        .where(eq(roles.id, user.roleId))
+        .limit(1);
+      if (roleRow?.code?.toLowerCase() !== 'super_admin') {
+        throw new NotFoundException('User account not found.');
+      }
+    }
     if (user.status !== 'active') {
       throw new ForbiddenException('User account is inactive or disabled.');
     }
@@ -1201,7 +1214,7 @@ export class AuthService {
     return { message: 'Logged out successfully' };
   }
 
-  async getMe(userId: number) {
+  async getMe(userId: number, activeTenant?: TenantContext) {
     const [result] = await this.databaseService.db
       .select({
         user: users,
@@ -1218,7 +1231,9 @@ export class AuthService {
       throw new NotFoundException('User profile not found');
     }
 
-    const { user, role, tenant } = result;
+    const { user, role, tenant: userTenant } = result;
+    const isSuperAdmin = role.code.toLowerCase() === 'super_admin';
+    const tenant = (isSuperAdmin && activeTenant ? activeTenant : userTenant) as typeof userTenant;
 
     if (tenant.status && tenant.status !== 'active') {
       throw new ForbiddenException(`Workspace '${tenant.slug}' is ${tenant.status}.`);

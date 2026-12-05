@@ -19,6 +19,7 @@
     "db:seed": "ts-node -T -r tsconfig-paths/register src/database/seed.ts && ts-node -T -r tsconfig-paths/register src/database/seed-procurement.ts && ts-node -T -r tsconfig-paths/register src/database/seed-inventory.ts && ts-node -T -r tsconfig-paths/register src/database/seed-contractors.ts && ts-node -T -r tsconfig-paths/register src/database/seed-audit-logs.ts && ts-node -T -r tsconfig-paths/register src/database/seed-phase-p8.ts",
     "db:seed:realty": "ts-node -T -r tsconfig-paths/register src/database/seed-realty.ts && ts-node -T -r tsconfig-paths/register src/database/seed-all-modules.ts",
     "db:seed:kings": "node scripts/seed-kings-hill-view.cjs",
+    "db:seed:superadmin": "node scripts/seed-super-admin.cjs",
     "db:seed:all": "ts-node -T -r tsconfig-paths/register src/database/seed-all-modules.ts",
     "db:check": "ts-node -T -r tsconfig-paths/register src/database/check-seed-counts.ts",
     "db:studio": "drizzle-kit studio"
