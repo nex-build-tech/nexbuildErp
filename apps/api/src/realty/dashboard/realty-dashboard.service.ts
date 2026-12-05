@@ -147,11 +147,7 @@ export class RealtyDashboardService {
       }
     });
 
-    const totalOutstanding = Math.max(0, totalDemanded - totalCollected);
-    const collectionEfficiencyPct =
-      totalDemanded > 0 ? Math.round((totalCollected / totalDemanded) * 100) : 100;
-
-    // 4. Monthly Collections Trend (Last 6 Months)
+    // 4. Monthly Collections Trend (Last 6 Months) & Overall Receipts Total
     const receiptConditions = [
       eq(schema.reReceipts.tenantId, tenantId),
       eq(schema.reReceipts.status, 'passed'),
@@ -172,6 +168,20 @@ export class RealtyDashboardService {
       .from(schema.reReceipts)
       .where(and(...receiptConditions))
       .orderBy(desc(schema.reReceipts.receiptDate));
+
+    const totalReceiptsCollected = passedReceipts.reduce(
+      (sum, r) => sum + (parseFloat(r.amount || '0') || 0),
+      0,
+    );
+    totalCollected = Math.max(totalCollected, totalReceiptsCollected);
+
+    if (scheduleRows.length === 0 && totalGrandValue > 0) {
+      totalDemanded = totalGrandValue;
+    }
+
+    const totalOutstanding = Math.max(0, totalDemanded - totalCollected);
+    const collectionEfficiencyPct =
+      totalDemanded > 0 ? Math.round((totalCollected / totalDemanded) * 100) : 100;
 
     const monthlyTrendsMap = new Map<string, { amount: number; count: number }>();
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -31,7 +31,7 @@ export function getDltConfig(): DltSmsConfig {
     gatewayUrl: process.env['SMS_GATEWAY_URL'] || '',
     messageTemplate:
       process.env['SMS_MESSAGE_TEMPLATE'] ||
-      '{OTP} is your OTP for NexGate login. Valid for 10 minutes. Do not share this code with anyone. - NexBuild Technologies',
+      '{OTP} is your OTP for NexBuild ERP login. Valid for 10 minutes. Do not share this code with anyone. - NexBuild Technologies',
   };
 }
 
@@ -78,6 +78,13 @@ export async function dispatchSmsOtp(phone: string, otp: string): Promise<boolea
           recipients: [
             {
               mobiles: mobile,
+              var1: otp,
+              var2: 'NexBuild ERP',
+              var3: '10',
+              VAR1: otp,
+              VAR2: 'NexBuild ERP',
+              VAR3: '10',
+              var: otp,
               OTP: otp,
               otp: otp,
             },
