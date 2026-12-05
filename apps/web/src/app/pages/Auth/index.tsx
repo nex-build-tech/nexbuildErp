@@ -485,18 +485,28 @@ export default function SignIn() {
           </div>
 
           <div className="relative z-10 flex flex-col flex-1 px-6 sm:px-10 md:px-14 py-10">
-            {/* Mobile: NexBuild logo + Tenant name (visible only on small) */}
+            {/* Mobile: Tenant logo + Tenant name (visible only on small) */}
             <div className="flex items-center gap-3 mb-10 lg:mb-0 lg:invisible">
-              <div className="bg-slate-100 dark:bg-dark-800 rounded-xl p-2 flex items-center">
-                <NexBuildIcon className="size-6 dark:hidden" />
-                <NexBuildIconWhite className="size-6 hidden dark:block" />
+              <div className="bg-slate-100 dark:bg-dark-800 rounded-xl p-2 flex items-center justify-center size-10 shrink-0">
+                {tenant.logoUrl ? (
+                  <img
+                    src={tenant.logoUrl}
+                    alt={tenant.name}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <>
+                    <NexBuildIcon className="size-6 dark:hidden" />
+                    <NexBuildIconWhite className="size-6 hidden dark:block" />
+                  </>
+                )}
               </div>
               <div>
                 <span className="font-black text-sm text-slate-900 dark:text-white tracking-tight">
-                  NexBuild ERP
+                  {tenant.name}
                 </span>
                 <p className="text-xs text-slate-400 leading-none mt-0.5">
-                  {tenant.name}
+                  NexBuild ERP
                 </p>
               </div>
             </div>

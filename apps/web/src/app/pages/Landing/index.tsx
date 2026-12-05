@@ -10,6 +10,7 @@ import {
 } from "@heroicons/react/24/outline";
 
 import { Page } from "@/components/shared/Page";
+import { useTenantBootstrap } from "@/app/contexts/tenant/context";
 import NexBuildHorizontal from "@/assets/nexbuild-horizontal.svg?react";
 import NexBuildHorizontalWhite from "@/assets/nexbuild-horizontal-white.svg?react";
 import { HeroPreview } from "./HeroPreview";
@@ -29,7 +30,14 @@ const NAV_LINKS = [
 ];
 
 export default function LandingPage() {
+  const { tenantConfig } = useTenantBootstrap();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const tenantLogoSrc =
+    tenantConfig?.logoUrl && tenantConfig.logoUrl !== "/assets/kings-logo.svg"
+      ? tenantConfig.logoUrl
+      : tenantConfig?.faviconUrl && tenantConfig.faviconUrl !== "/assets/kings-logo.svg"
+        ? tenantConfig.faviconUrl
+        : null;
   const [activeEngine, setActiveEngine] = useState<EngineTab["id"]>("construction");
   const [demoSubmitted, setDemoSubmitted] = useState(false);
   const [formState, setFormState] = useState({
@@ -54,8 +62,18 @@ export default function LandingPage() {
         {/* Sticky Navigation */}
         <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
-            <a href="#top" className="flex items-center focus:outline-none">
+            <a href="#top" className="flex items-center gap-3 focus:outline-none">
               <NexBuildHorizontal className="h-9 w-auto sm:h-10" />
+              {tenantLogoSrc && (
+                <>
+                  <span className="h-6 w-px bg-slate-200" />
+                  <img
+                    src={tenantLogoSrc}
+                    alt={tenantConfig?.name || "Workspace"}
+                    className="h-8 w-auto max-w-[120px] object-contain"
+                  />
+                </>
+              )}
             </a>
 
             <nav className="hidden items-center gap-8 md:flex">

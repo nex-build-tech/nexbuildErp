@@ -122,9 +122,18 @@ export function buildDynamicTenantBrandConfig(
   }
 
   if (apiTenant) {
-    const preset = TENANT_REGISTRY[apiTenant.slug.toLowerCase()];
+    const slugLower = apiTenant.slug.toLowerCase();
+    const preset =
+      TENANT_REGISTRY[slugLower] ||
+      (slugLower.includes("kings") ? TENANT_REGISTRY.kings : undefined);
     const primaryHex = apiTenant.primaryColor || preset?.accentColor || "#4F46E5";
     const secondaryHex = apiTenant.secondaryColor || darkenHex(primaryHex, 0.25);
+    const rawLogo =
+      apiTenant.logoUrl && apiTenant.logoUrl !== "/assets/kings-logo.svg"
+        ? apiTenant.logoUrl
+        : apiTenant.faviconUrl && apiTenant.faviconUrl !== "/assets/kings-logo.svg"
+          ? apiTenant.faviconUrl
+          : preset?.logoUrl || null;
 
     return {
       slug: apiTenant.slug,
@@ -136,10 +145,7 @@ export function buildDynamicTenantBrandConfig(
         apiTenant.loginBackgroundUrl ||
         preset?.heroImage ||
         TENANT_REGISTRY.default.heroImage,
-      logoUrl:
-        apiTenant.logoUrl && apiTenant.logoUrl !== "/assets/kings-logo.svg"
-          ? apiTenant.logoUrl
-          : preset?.logoUrl || null,
+      logoUrl: rawLogo,
       accentColor: primaryHex,
       accentColorDark: secondaryHex,
       logoInitials: preset?.logoInitials || getInitials(apiTenant.name),

@@ -28,6 +28,7 @@ export function CoBrandLogo({
 
   const rawLogo =
     tenantConfig?.logoUrl ||
+    tenantConfig?.faviconUrl ||
     tenantLogo ||
     (typeof window !== "undefined"
       ? localStorage.getItem("builderp_tenant_logo")
@@ -41,7 +42,7 @@ export function CoBrandLogo({
       ? localStorage.getItem("builderp_tenant_name")
       : null) ||
     "NexBuild ERP";
-  const isKings = tenantConfig?.slug === "kings";
+  const isKings = Boolean(tenantConfig?.slug?.toLowerCase().includes("kings"));
   const accentColor = tenantConfig?.primaryColor || "#4F46E5";
   const initials = getTenantInitials(tenantName);
 
