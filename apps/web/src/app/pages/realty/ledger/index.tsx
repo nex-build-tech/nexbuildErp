@@ -192,7 +192,7 @@ export default function RealtyCustomerLedgerPage() {
   const ledgerPagination = usePagination(ledgerEntries, 20);
 
   return (
-    <Page title="Customer Ledger & Statement of Account (SOA)">
+    <Page title="Customer Ledger">
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

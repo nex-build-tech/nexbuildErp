@@ -1,5 +1,5 @@
 // Import Dependencies
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   UserIcon,
@@ -31,123 +31,6 @@ import {
 } from "./tenantConfig";
 
 // ----------------------------------------------------------------------
-
-export interface DemoUser {
-  category: "exec" | "sales";
-  roleTitle: string;
-  name: string;
-  username: string;
-  password: string;
-  color: string;
-  badge: string;
-  scopeTag: string;
-  scopeDesc: string;
-}
-
-const ALL_DEMO_USERS: DemoUser[] = [
-  {
-    category: "exec",
-    roleTitle: "Company Director / Boss",
-    name: "Vikram Singh",
-    username: "boss",
-    password: "boss123",
-    color: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",
-    badge: "👑 Boss / Director",
-    scopeTag: "Overview Only",
-    scopeDesc: "Quick executive overview: pre-sales pipeline, collections & cashflow, inventory grid & MIS reports",
-  },
-  {
-    category: "exec",
-    roleTitle: "Tenant Administrator",
-    name: "Rajesh Sharma",
-    username: "admin",
-    password: "admin123",
-    color: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
-    badge: "⚙️ Admin",
-    scopeTag: "Pre + Post + Setup + Attendance",
-    scopeDesc: "Full administrative suite: Pre-Sales, Post-Sales, Realty Setup, and Trushift Attendance",
-  },
-  {
-    category: "sales",
-    roleTitle: "VP & Head of Sales",
-    name: "Vikram Malhotra",
-    username: "saleshead",
-    password: "sales123",
-    color: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800",
-    badge: "🎯 Sales Head",
-    scopeTag: "Pre-Sales & Post-Sales",
-    scopeDesc: "Full Pre-Sales CRM pipeline, site visits, cost sheets & Post-Sales bookings & collections",
-  },
-  {
-    category: "sales",
-    roleTitle: "Sales Executive",
-    name: "Rahul Deshmukh",
-    username: "salesexec",
-    password: "exec123",
-    color: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
-    badge: "🤝 Sales Exec",
-    scopeTag: "Pre-Sales & Post-Sales",
-    scopeDesc: "Pre-sales inquiries, follow-ups, visits, cost sheets & Post-Sales bookings, receipts & ledger",
-  },
-  {
-    category: "exec",
-    roleTitle: "Site Manager (TruShift & Field)",
-    name: "Amit Kumar",
-    username: "sitemgr",
-    password: "site123",
-    color: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800",
-    badge: "👷 Site Manager",
-    scopeTag: "Field + Attendance",
-    scopeDesc: "Site operations, stock issues, PO/GRN view & TruShift field attendance",
-  },
-  {
-    category: "exec",
-    roleTitle: "SaaS Super Administrator",
-    name: "Platform Root Admin",
-    username: "superadmin",
-    password: "superadmin123",
-    color: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800",
-    badge: "🛡️ Super Admin",
-    scopeTag: "Platform Only",
-    scopeDesc: "SaaS platform configuration, onboarding tenants, dropdown masters & global settings",
-  },
-];
-
-function buildWorkspaceDemoUsers(tenantSlug: string, tenantName: string): DemoUser[] {
-  const normalizedSlug = (tenantSlug || "default").trim().toLowerCase();
-  if (normalizedSlug === "platform-admin") {
-    return ALL_DEMO_USERS.filter((u) => u.username === "superadmin");
-  }
-  if (normalizedSlug === "kings" || normalizedSlug === "default") {
-    return ALL_DEMO_USERS;
-  }
-  return [
-    {
-      category: "exec",
-      roleTitle: "Workspace Director / Boss",
-      name: `${tenantName} Boss`,
-      username: `${normalizedSlug}_boss`,
-      password: "Boss123!",
-      color: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",
-      badge: "👑 Boss",
-      scopeTag: "Executive",
-      scopeDesc: `Default onboarded Boss demo account for ${tenantName}`,
-    },
-    {
-      category: "exec",
-      roleTitle: "Workspace Administrator",
-      name: `${tenantName} Admin`,
-      username: `${normalizedSlug}_admin`,
-      password: "Admin123!",
-      color: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
-      badge: "⚙️ Admin",
-      scopeTag: "Full Workspace",
-      scopeDesc: `Default onboarded Admin demo account for ${tenantName}`,
-    },
-  ];
-}
-
-type TabKey = "all" | "exec" | "sales";
 
 // ─────────────────────────────────────────────
 // SVG Background Patterns
@@ -439,10 +322,8 @@ export default function SignIn() {
   } = useAuthContext();
   const [searchParams] = useSearchParams();
   const reason = searchParams.get("reason");
-  const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [showPassword, setShowPassword] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
-  const [showDemoPanel, setShowDemoPanel] = useState(false);
 
   // OTP State
   const [otpValue, setOtpValue] = useState("");
@@ -461,22 +342,11 @@ export default function SignIn() {
   const [resetSubmitting, setResetSubmitting] = useState(false);
 
   // Resolve dynamic tenant brand from /public/tenant-config
-  const tenant = useMemo(
-    () => buildDynamicTenantBrandConfig(tenantConfig),
-    [tenantConfig],
-  );
-  const workspaceDemoUsers = useMemo(
-    () => buildWorkspaceDemoUsers(tenant.slug, tenant.name),
-    [tenant.slug, tenant.name],
-  );
-  const allowDemoLogins =
-    import.meta.env.VITE_SHOW_DEMO_LOGINS !== "false" &&
-    workspaceDemoUsers.length > 0;
+  const tenant = buildDynamicTenantBrandConfig(tenantConfig);
 
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm({
     resolver: yupResolver(schema),
@@ -499,13 +369,6 @@ export default function SignIn() {
       } catch {}
     }
     await login({ username: data.username, password: data.password });
-  };
-
-  const handleDemoLogin = async (username: string, pass: string) => {
-    // Clear DOM password input so Chrome does not flag an unsubmitted password to defer
-    setValue("username", username);
-    setValue("password", "");
-    await login({ username, password: pass });
   };
 
   const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
@@ -600,27 +463,6 @@ export default function SignIn() {
       setResetSubmitting(false);
     }
   };
-
-  const allTabs: Array<{ id: TabKey; label: string; count: number }> = [
-    { id: "all", label: "All Roles", count: workspaceDemoUsers.length },
-    {
-      id: "exec",
-      label: "Admin & Platform",
-      count: workspaceDemoUsers.filter((u) => u.category === "exec").length,
-    },
-    {
-      id: "sales",
-      label: "Sales Team",
-      count: workspaceDemoUsers.filter((u) => u.category === "sales").length,
-    },
-  ];
-  const tabs = allTabs.filter((t) => t.id === "all" || t.count > 0);
-
-  const effectiveTab = tabs.some((t) => t.id === activeTab) ? activeTab : "all";
-  const displayedUsers =
-    effectiveTab === "all"
-      ? workspaceDemoUsers
-      : workspaceDemoUsers.filter((u) => u.category === effectiveTab);
 
   return (
     <Page title={`${tenant.name} — NexBuild ERP Login`}>
@@ -974,107 +816,6 @@ export default function SignIn() {
                   </p>
                 </div>
               </div>
-
-              {/* Demo Access Toggle (controlled by VITE_SHOW_DEMO_LOGINS) */}
-              {allowDemoLogins && (
-              <div className="mt-5">
-                <button
-                  type="button"
-                  onClick={() => setShowDemoPanel((v) => !v)}
-                  className="w-full text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center gap-1.5 py-2 border border-dashed border-slate-200 dark:border-dark-600 rounded-xl transition-colors hover:border-slate-400"
-                >
-                  {showDemoPanel ? "▲ Hide" : "▼ Show"} demo role quick-login ({workspaceDemoUsers.length})
-                </button>
-
-                {showDemoPanel && (
-                  <div className="mt-3 border border-slate-200 dark:border-dark-700 rounded-2xl overflow-hidden bg-white dark:bg-dark-800 shadow-sm">
-                    {/* Tab strip */}
-                    {tabs.length > 2 && (
-                    <div className="flex items-center gap-1 p-2 bg-slate-100 dark:bg-dark-900/60 flex-wrap border-b border-slate-200 dark:border-dark-700">
-                      {tabs.map((tab) => {
-                        const isActive = effectiveTab === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setActiveTab(tab.id)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1 ${
-                              isActive
-                                ? "bg-white dark:bg-dark-700 text-slate-900 dark:text-white shadow-sm"
-                                : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                            }`}
-                          >
-                            {tab.label}
-                            <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                                isActive
-                                  ? "text-white"
-                                  : "bg-slate-200 dark:bg-dark-600 text-slate-500"
-                              }`}
-                              style={
-                                isActive
-                                  ? { backgroundColor: tenant.accentColor }
-                                  : {}
-                              }
-                            >
-                              {tab.count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    )}
-
-                    {/* Role cards */}
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-dark-700">
-                      {displayedUsers.map((user) => (
-                        <button
-                          key={user.username}
-                          type="button"
-                          onClick={() =>
-                            handleDemoLogin(user.username, user.password)
-                          }
-                          className="w-full text-left p-3 hover:bg-slate-50 dark:hover:bg-dark-700/50 transition-colors flex items-center gap-3 group"
-                        >
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-1 rounded-md border shrink-0 leading-none ${user.color}`}
-                          >
-                            {user.badge}
-                          </span>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {user.name}
-                              </span>
-                              <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-dark-700 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-dark-600 shrink-0">
-                                {user.scopeTag}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                              {user.roleTitle}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 block">
-                              {user.username}
-                            </span>
-                            <span className="font-mono text-[10px] text-slate-400 block">
-                              {user.password}
-                            </span>
-                          </div>
-                          <div
-                            className="size-7 rounded-lg flex items-center justify-center shrink-0 text-white opacity-0 group-hover:opacity-100 transition-opacity"
-                            style={{ backgroundColor: tenant.accentColor }}
-                          >
-                            <ArrowRightIcon className="size-3.5" strokeWidth="2.5" />
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-              )}
             </div>
 
             {resetOpen && (
