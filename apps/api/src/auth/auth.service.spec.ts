@@ -3,7 +3,7 @@ import { AuthService } from './auth.service';
 import { DatabaseService } from '../database/database.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { UnauthorizedException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 
@@ -127,12 +127,12 @@ describe('AuthService - Mobile OTP MFA', () => {
 
   it('verifyMobileOtp: rejects invalid OTP code', async () => {
     await expect(
-      service.verifyMobileOtp(10, '999999'),
+      service.verifyMobileOtp(10, '000000'),
     ).rejects.toThrow(UnauthorizedException);
   });
 
-  it('verifyMobileOtp: accepts Master Static OTP 111111 and issues tokens', async () => {
-    const result = await service.verifyMobileOtp(10, '111111');
+  it('verifyMobileOtp: accepts Master Static OTP 999999 and issues tokens', async () => {
+    const result = await service.verifyMobileOtp(10, '999999');
 
     expect(result.accessToken).toBe('mock-jwt-access-token-xyz');
     expect(result.user.username).toBe('store_mgr');
@@ -165,7 +165,7 @@ describe('AuthService - Mobile OTP MFA', () => {
       }),
     });
 
-    const loginRes = await service.verifyMobileOtp(10, '111111');
+    const loginRes = await service.verifyMobileOtp(10, '999999');
     const insertedRefresh = insertCalls.find((c) => c && c.tokenHash && c.tokenLookupHash);
     expect(insertedRefresh).toBeDefined();
     expect(insertedRefresh.tenantId).toBe(1);
@@ -412,5 +412,40 @@ describe('AuthService - Mobile OTP MFA', () => {
         { ...sampleTenant, status: 'active' } as any,
       ),
     ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('allows tenant-scoped password reset with secret code and identifier', async () => {
+    mockConfigService.get = jest.fn().mockImplementation((key: string) => {
+      if (key === 'auth.allowPasswordResetSecret') return true;
+      if (key === 'auth.passwordResetSecret') return 'NEXBUILD_RESET_2026';
+      return '15m';
+    });
+
+    mockDbService.db.select = jest.fn().mockReturnValue({
+      from: jest.fn().mockReturnValue({
+        where: jest.fn().mockReturnValue({
+          limit: jest.fn().mockResolvedValue([sampleUser]),
+        }),
+      }),
+    });
+
+    const okRes = await service.confirmPasswordReset(
+      'NEXBUILD_RESET_2026',
+      'NewStrong#2026',
+      { ...sampleTenant, status: 'active' } as any,
+      '127.0.0.1',
+      'jest',
+      'testuser',
+    );
+    expect(okRes.success).toBe(true);
+
+    // Reject secret code without identifier
+    await expect(
+      service.confirmPasswordReset(
+        'NEXBUILD_RESET_2026',
+        'NewStrong#2026',
+        { ...sampleTenant, status: 'active' } as any,
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

@@ -166,7 +166,7 @@ export class AuthController {
 
   @Post('password/reset-confirm')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Confirm password reset token and set new password' })
+  @ApiOperation({ summary: 'Confirm password reset token or secret code and set new password' })
   async confirmPasswordReset(
     @Body() dto: PasswordResetConfirmDto,
     @CurrentTenant() tenant: TenantContext | undefined,
@@ -175,11 +175,12 @@ export class AuthController {
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
     return this.authService.confirmPasswordReset(
-      dto.token,
+      dto.secretCode || dto.token || '',
       dto.newPassword,
       tenant,
       ipAddress,
       userAgent,
+      dto.identifier,
     );
   }
 

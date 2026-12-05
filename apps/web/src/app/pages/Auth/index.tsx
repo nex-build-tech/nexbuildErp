@@ -449,6 +449,7 @@ export default function SignIn() {
     try {
       const res = await axios.post("/auth/password/reset-confirm", {
         token: resetToken.trim(),
+        identifier: resetIdentifier.trim() || undefined,
         newPassword: resetPassword,
       });
       const data = res.data?.data ?? res.data;
@@ -458,7 +459,13 @@ export default function SignIn() {
       setResetToken("");
       setResetPassword("");
     } catch (err: any) {
-      setResetErrMsg(err?.message || "Invalid or expired reset token.");
+      const rawMsg =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        "Invalid or expired reset token or secret code.";
+      const msg = Array.isArray(rawMsg) ? rawMsg.join(", ") : rawMsg;
+      setResetErrMsg(msg);
     } finally {
       setResetSubmitting(false);
     }
@@ -871,7 +878,7 @@ export default function SignIn() {
                           onClick={() => setResetStep("confirm")}
                           className="text-xs font-medium text-slate-500 hover:underline"
                         >
-                          I already have a token
+                          I have a token or secret code
                         </button>
                         <button
                           type="submit"
@@ -887,14 +894,27 @@ export default function SignIn() {
                     <form onSubmit={handleConfirmPasswordReset} className="space-y-3">
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                          Reset Token
+                          Username or Work Email
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={resetIdentifier}
+                          onChange={(e) => setResetIdentifier(e.target.value)}
+                          placeholder="username or email"
+                          className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-900 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Reset Token or Secret Code
                         </label>
                         <input
                           type="text"
                           required
                           value={resetToken}
                           onChange={(e) => setResetToken(e.target.value)}
-                          placeholder="Paste reset token"
+                          placeholder="Paste reset token or enter secret code"
                           className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-dark-600 bg-white dark:bg-dark-900 text-slate-900 dark:text-white"
                         />
                       </div>

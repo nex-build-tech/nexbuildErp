@@ -68,6 +68,28 @@ export const envSchema = z.object({
     .string()
     .transform((v) => v === 'true')
     .default('true'),
+  MASTER_OTP: z.string().optional(),
+  SMS_OTP_ENABLED: z
+    .string()
+    .transform((v) => v === 'true')
+    .default('false'),
+  SMS_GATEWAY_PROVIDER: z.enum(['fast2sms', 'msg91', 'textlocal', 'custom']).optional(),
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_SENDER_ID: z.string().optional(),
+  MSG91_OTP_FLOW_ID: z.string().optional(),
+  MSG91_OTP_TEMPLATE_ID: z.string().optional(),
+  MSG91_OTP_DLT_TE_ID: z.string().optional(),
+  SMS_API_KEY: z.string().optional(),
+  SMS_SENDER_ID: z.string().optional(),
+  DLT_ENTITY_ID: z.string().optional(),
+  DLT_TEMPLATE_ID: z.string().optional(),
+  SMS_GATEWAY_URL: z.string().optional(),
+  SMS_MESSAGE_TEMPLATE: z.string().optional(),
+  ALLOW_PASSWORD_RESET_SECRET: z
+    .string()
+    .transform((v) => v === 'true')
+    .default('true'),
+  PASSWORD_RESET_SECRET: z.string().optional(),
   REQUIRE_MFA_CHALLENGE_TOKEN: z
     .string()
     .transform((v) => v === 'true')

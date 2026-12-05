@@ -1,0 +1,5 @@
+Project_Name,Tower_Wing,Floor_No,Unit_No,Unit_Type_BHK,Facing,Carpet_Area_SqFt,Balcony_Area_SqFt,Saleable_Area_SqFt,Base_Rate_Per_SqFt,Floor_Rise_Per_SqFt,PLC_Amount,Parking_Charges,GST_Percent,Current_Status_Available_Booked_Blocked
+Kings My Home,Wing A,1,A-101,2 BHK,East,650,45,920,18500,0,0,500000,5,Available
+Kings My Home,Wing A,2,A-201,2 BHK,East,650,45,920,18500,100,50000,500000,5,Available
+,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,

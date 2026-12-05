@@ -23,7 +23,10 @@ export const configuration = () => {
       jwtRefreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN || '7d',
       allowMasterOtp: String(env.ALLOW_MASTER_OTP) !== 'false',
       requireMfaChallengeToken: String(env.REQUIRE_MFA_CHALLENGE_TOKEN) === 'true',
-      masterOtp: process.env['MASTER_OTP'] || '111111',
+      masterOtp: process.env['MASTER_OTP'] || '999999',
+      smsOtpEnabled: String(env.SMS_OTP_ENABLED) === 'true',
+      allowPasswordResetSecret: String(env.ALLOW_PASSWORD_RESET_SECRET) !== 'false',
+      passwordResetSecret: process.env['PASSWORD_RESET_SECRET'] || 'NEXBUILD_RESET_2026',
     },
     database: {
       url: env.DATABASE_URL,

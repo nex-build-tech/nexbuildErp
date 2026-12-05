@@ -33,10 +33,12 @@ import { eq, and, or, gt, isNull, ne } from 'drizzle-orm';
 import { LoginDto, UpdateProfileDto } from './dto/login.dto';
 import { TenantContext } from '../common/middleware/tenant.middleware';
 import { CloudinaryService } from '../common/storage/cloudinary.service';
+import { dispatchSmsOtp, generateSecureOtp } from './sms-otp.service';
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private readonly pendingSmsOtps = new Map<number, { hash: string; expiresAt: number }>();
 
   constructor(
     private readonly databaseService: DatabaseService,
@@ -79,8 +81,60 @@ export class AuthService {
       typeof rawMaster === 'string' && /^\d{4,10}$/.test(rawMaster)
         ? rawMaster
         : undefined;
-    const masterOtp = process.env['MASTER_OTP'] || configuredMaster || '111111';
+    const masterOtp = process.env['MASTER_OTP'] || configuredMaster || '999999';
     return trimmed === masterOtp;
+  }
+
+  private isSmsOtpEnabled(): boolean {
+    const cfgVal = this.configService?.get<unknown>('auth.smsOtpEnabled');
+    if (typeof cfgVal === 'boolean') return cfgVal;
+    return process.env['SMS_OTP_ENABLED'] === 'true';
+  }
+
+  private async issueAndSendSmsOtp(userId: number, phone?: string | null): Promise<void> {
+    if (!this.isSmsOtpEnabled() || !phone) return;
+    const otp = generateSecureOtp(6);
+    const hash = this.computeTokenLookupHash(`${userId}:${otp}`);
+    this.pendingSmsOtps.set(userId, {
+      hash,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+    await dispatchSmsOtp(phone, otp);
+  }
+
+  private verifyDynamicSmsOtp(userId: number, suppliedOtp: string): boolean {
+    const trimmed = (suppliedOtp || '').trim();
+    if (!trimmed) return false;
+    const entry = this.pendingSmsOtps.get(userId);
+    if (!entry) return false;
+    if (Date.now() > entry.expiresAt) {
+      this.pendingSmsOtps.delete(userId);
+      return false;
+    }
+    const candidateHash = this.computeTokenLookupHash(`${userId}:${trimmed}`);
+    if (candidateHash !== entry.hash) return false;
+    this.pendingSmsOtps.delete(userId);
+    return true;
+  }
+
+  private isPasswordResetSecretValid(suppliedCode: string): boolean {
+    const trimmed = (suppliedCode || '').trim();
+    if (!trimmed) return false;
+    const allowCfg = this.configService.get<unknown>('auth.allowPasswordResetSecret');
+    const allowSecret =
+      allowCfg === false ? false : process.env['ALLOW_PASSWORD_RESET_SECRET'] !== 'false';
+    if (!allowSecret) return false;
+
+    const rawSecret = this.configService.get<unknown>('auth.passwordResetSecret');
+    const configuredSecret =
+      typeof rawSecret === 'string' && rawSecret.trim().length > 0
+        ? rawSecret.trim()
+        : undefined;
+    const resetSecret =
+      (process.env['PASSWORD_RESET_SECRET'] || '').trim() ||
+      configuredSecret ||
+      'NEXBUILD_RESET_2026';
+    return trimmed === resetSecret;
   }
 
   private async verifyMfaChallengeIfRequired(
@@ -355,13 +409,15 @@ export class AuthService {
     const suppliedOtp = dto.otpCode || dto.totpCode;
     if (suppliedOtp) {
       const isMasterOtp = this.isMasterOtpValid(suppliedOtp);
+      const isDynamicSmsOtp = this.verifyDynamicSmsOtp(user.id, suppliedOtp);
       const isTotpValid = user.totpSecret
         ? this.verifyTotpCode(user.totpSecret, user.backupCodes, suppliedOtp)
         : false;
-      if (!isMasterOtp && !isTotpValid) {
+      if (!isMasterOtp && !isDynamicSmsOtp && !isTotpValid) {
         throw new UnauthorizedException('Invalid 6-digit verification code. Please try again.');
       }
     } else {
+      await this.issueAndSendSmsOtp(user.id, user.phone);
       // Reset lockout counters once password succeeded, then require 2nd step MFA verification
       const maskedPhone = user.phone
         ? user.phone.replace(/(\+\d{2}\s?\d{2})\d{3}(\s?\d{2})\d{3}/, '$1***$2***')
@@ -558,11 +614,12 @@ export class AuthService {
     await this.verifyMfaChallengeIfRequired(user.id, resolvedTenant.id, mfaChallengeToken);
 
     const isMasterOtp = this.isMasterOtpValid(trimmedOtp);
+    const isDynamicSmsOtp = this.verifyDynamicSmsOtp(user.id, trimmedOtp);
     const isTotpValid = user.totpSecret
       ? this.verifyTotpCode(user.totpSecret, user.backupCodes, trimmedOtp)
       : false;
 
-    if (!isMasterOtp && !isTotpValid) {
+    if (!isMasterOtp && !isDynamicSmsOtp && !isTotpValid) {
       throw new UnauthorizedException(
         'Invalid 6-digit verification code. Please try again.',
       );
@@ -622,6 +679,8 @@ export class AuthService {
     if (tenant) {
       await this.verifyMfaChallengeIfRequired(user.id, tenant.id, mfaChallengeToken);
     }
+
+    await this.issueAndSendSmsOtp(user.id, user.phone);
 
     const maskedPhone = user.phone
       ? user.phone.replace(/(\+\d{2}\s?\d{2})\d{3}(\s?\d{2})\d{3}/, '$1***$2***')
@@ -1005,7 +1064,7 @@ export class AuthService {
   }
 
   /**
-   * Confirms a tenant-scoped password reset token and revokes active refresh sessions.
+   * Confirms a tenant-scoped password reset token (or secret code) and revokes active refresh sessions.
    */
   async confirmPasswordReset(
     token: string,
@@ -1013,41 +1072,83 @@ export class AuthService {
     tenant: TenantContext | undefined,
     ipAddress?: string,
     userAgent?: string,
+    identifier?: string,
   ) {
     if (!tenant) {
       throw new BadRequestException('Workspace context is required.');
     }
 
-    let decoded: { sub: number; tenantId: number; pwdStamp?: string; purpose?: string };
-    try {
-      decoded = await this.jwtService.verifyAsync(token);
-    } catch {
-      throw new UnauthorizedException('Invalid or expired password reset token.');
+    const suppliedToken = (token || '').trim();
+    if (!suppliedToken) {
+      throw new BadRequestException('Reset token or secret code is required.');
     }
 
-    if (
-      !decoded ||
-      decoded.purpose !== 'password_reset' ||
-      Number(decoded.tenantId) !== tenant.id
-    ) {
-      throw new UnauthorizedException('Password reset token is not valid for this workspace.');
-    }
+    let user: typeof users.$inferSelect | undefined;
+    let resetMethod: 'token' | 'secret_code' = 'token';
 
-    const [user] = await this.databaseService.db
-      .select()
-      .from(users)
-      .where(
-        and(
-          eq(users.id, Number(decoded.sub)),
-          eq(users.tenantId, tenant.id),
-          eq(users.status, 'active'),
-          isNull(users.deletedAt),
-        ),
-      )
-      .limit(1);
+    if (this.isPasswordResetSecretValid(suppliedToken)) {
+      const lookup = (identifier || '').trim();
+      if (!lookup) {
+        throw new BadRequestException(
+          'Username or email is required when resetting password with a secret code.',
+        );
+      }
 
-    if (!user || decoded.pwdStamp !== user.passwordHash.slice(0, 16)) {
-      throw new UnauthorizedException('Password reset token is invalid or already used.');
+      const [foundUser] = await this.databaseService.db
+        .select()
+        .from(users)
+        .where(
+          and(
+            eq(users.tenantId, tenant.id),
+            or(eq(users.username, lookup), eq(users.email, lookup.toLowerCase())),
+            eq(users.status, 'active'),
+            isNull(users.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!foundUser) {
+        throw new NotFoundException(
+          'No active account matches that username or email in this workspace.',
+        );
+      }
+
+      user = foundUser;
+      resetMethod = 'secret_code';
+    } else {
+      let decoded: { sub: number; tenantId: number; pwdStamp?: string; purpose?: string };
+      try {
+        decoded = await this.jwtService.verifyAsync(suppliedToken);
+      } catch {
+        throw new UnauthorizedException('Invalid or expired password reset token.');
+      }
+
+      if (
+        !decoded ||
+        decoded.purpose !== 'password_reset' ||
+        Number(decoded.tenantId) !== tenant.id
+      ) {
+        throw new UnauthorizedException('Password reset token is not valid for this workspace.');
+      }
+
+      const [foundUser] = await this.databaseService.db
+        .select()
+        .from(users)
+        .where(
+          and(
+            eq(users.id, Number(decoded.sub)),
+            eq(users.tenantId, tenant.id),
+            eq(users.status, 'active'),
+            isNull(users.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!foundUser || decoded.pwdStamp !== foundUser.passwordHash.slice(0, 16)) {
+        throw new UnauthorizedException('Password reset token is invalid or already used.');
+      }
+
+      user = foundUser;
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
@@ -1080,7 +1181,7 @@ export class AuthService {
       action: 'auth.password_reset_completed',
       entity: 'user',
       entityId: String(user.id),
-      diffJson: { revokedRefreshTokens: true },
+      diffJson: { revokedRefreshTokens: true, method: resetMethod },
       ipAddress: ipAddress || '127.0.0.1',
       userAgent: userAgent || 'unknown',
     });

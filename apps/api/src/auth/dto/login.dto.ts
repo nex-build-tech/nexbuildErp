@@ -156,10 +156,23 @@ export class PasswordResetRequestDto {
 }
 
 export class PasswordResetConfirmDto {
-  @ApiProperty({ description: 'Password reset token' })
+  @ApiPropertyOptional({ description: 'Password reset token or secret code' })
   @IsString()
-  @IsNotEmpty()
-  token!: string;
+  @IsOptional()
+  @MaxLength(512)
+  token?: string;
+
+  @ApiPropertyOptional({ description: 'Secret code for direct password reset' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  secretCode?: string;
+
+  @ApiPropertyOptional({ example: 'boss@kings.in', description: 'Username or email (required when using secret code)' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  identifier?: string;
 
   @ApiProperty({ example: 'NewStrongPass#2026', description: 'New password (min 8 chars)' })
   @IsString()
