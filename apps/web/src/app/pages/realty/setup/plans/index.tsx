@@ -273,7 +273,7 @@ export default function PaymentPlansPage() {
     if (!confirm(`Are you sure you want to delete payment scheme "${sc.name}"?`)) return;
     try {
       await axios.delete(`/realty/setup/schemes/${sc.id}`);
-      await loadPlansData(selectedSiteId);
+      if (selectedSiteId) await loadPlansData(selectedSiteId);
     } catch (err: any) {
       alert(`Delete failed: ${err.response?.data?.message || err.message}`);
     }

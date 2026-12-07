@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { DatabaseService } from '../database/database.service';
@@ -11,10 +12,81 @@ import { eq, and, asc, sql, inArray } from 'drizzle-orm';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 
 const RESERVED_PRIVILEGED_ROLES = new Set(['super_admin', 'admin', 'boss']);
+const KEPT_ROLE_CODES = new Set([
+  'super_admin',
+  'admin',
+  'sales_head',
+  'sales_exec',
+  'sales_executive',
+  'site_engineer',
+  'sitemgr',
+  'staff_on_site',
+  'site_staff',
+  'employee',
+]);
 
 @Injectable()
-export class RolesService {
+export class RolesService implements OnModuleInit {
   constructor(private readonly dbService: DatabaseService) {}
+
+  /**
+   * On startup, remove deprecated roles on the server (reassigning any active users safely)
+   * and keep only: Super Admin, Admin, Sales Head, Sales Executive, Site Engineer, Staff on Site.
+   */
+  async onModuleInit() {
+    try {
+      const allRoles = await this.dbService.db.select().from(roles);
+      if (allRoles.length === 0) return;
+
+      const byTenantAndCode = new Map<string, typeof allRoles[number]>();
+      for (const r of allRoles) {
+        const code = (r.code || '').toLowerCase().trim();
+        byTenantAndCode.set(`${r.tenantId}:${code}`, r);
+      }
+
+      const findTargetRoleId = (tenantId: number | null, deprecatedCode: string): number | null => {
+        const tId = tenantId ?? 1;
+        const preferredCodes =
+          deprecatedCode === 'boss'
+            ? ['admin']
+            : ['channel_partner', 'crm_accounts', 'crm_exec', 'presales'].includes(deprecatedCode)
+              ? ['sales_exec', 'sales_executive', 'admin']
+              : ['staff_on_site', 'site_staff', 'employee', 'site_engineer', 'sitemgr', 'admin'];
+
+        for (const targetCode of preferredCodes) {
+          const match = byTenantAndCode.get(`${tId}:${targetCode}`);
+          if (match) return match.id;
+        }
+        return null;
+      };
+
+      const deprecatedIds: number[] = [];
+      for (const r of allRoles) {
+        const code = (r.code || '').toLowerCase().trim();
+        if (!KEPT_ROLE_CODES.has(code)) {
+          const targetId = findTargetRoleId(r.tenantId, code);
+          if (targetId) {
+            await this.dbService.db
+              .update(users)
+              .set({ roleId: targetId, updatedAt: new Date() })
+              .where(eq(users.roleId, r.id));
+          }
+          deprecatedIds.push(r.id);
+        }
+      }
+
+      if (deprecatedIds.length > 0) {
+        await this.dbService.db
+          .delete(rolePermissions)
+          .where(inArray(rolePermissions.roleId, deprecatedIds));
+        await this.dbService.db
+          .delete(roles)
+          .where(inArray(roles.id, deprecatedIds));
+      }
+    } catch (err) {
+      console.error('Failed to clean up deprecated roles on startup:', err);
+    }
+  }
 
   /**
    * List all roles for tenant (or all if super_admin) with user & permission counts
@@ -65,7 +137,11 @@ export class RolesService {
     );
 
     return rolesList
-      .filter((r) => isSuperAdmin || !RESERVED_PRIVILEGED_ROLES.has((r.code || '').toLowerCase()))
+      .filter((r) => {
+        const code = (r.code || '').toLowerCase().trim();
+        if (!KEPT_ROLE_CODES.has(code)) return false;
+        return isSuperAdmin || !RESERVED_PRIVILEGED_ROLES.has(code);
+      })
       .map((r) => ({
         ...r,
         userCount: userCountMap.get(r.id) || 0,
