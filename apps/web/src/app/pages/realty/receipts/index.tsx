@@ -49,6 +49,11 @@ interface ReceiptItem {
   unitNo?: string;
   customerName?: string;
   agreementValue?: string;
+  siteId?: number;
+  projectLogoUrl?: string | null;
+  site?: {
+    logoUrl?: string | null;
+  } | null;
 }
 
 interface BookingOption {

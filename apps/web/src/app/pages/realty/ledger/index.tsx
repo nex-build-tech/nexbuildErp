@@ -42,6 +42,7 @@ interface StatementEntry {
 interface LedgerResponse {
   booking: {
     id: number;
+    siteId?: number;
     bookingNo: string;
     bookingDate: string;
     status: string;
@@ -49,6 +50,10 @@ interface LedgerResponse {
     agreementValue: number;
     grandTotal: number;
   };
+  projectLogoUrl?: string | null;
+  site?: {
+    logoUrl?: string | null;
+  } | null;
   customer: {
     name: string;
     mobile?: string;
