@@ -375,6 +375,7 @@ export class RealtyInventoryService {
       schemeId?: number | undefined;
       discountPct?: number | undefined;
       flatDiscountAmt?: number | undefined;
+      adjustedAgreementValue?: number | undefined;
       parkingSlotId?: number | undefined;
     }
   ) {
@@ -482,6 +483,7 @@ export class RealtyInventoryService {
       isPlcPct: false,
       discountPct: dto.discountPct,
       flatDiscountAmt: dto.flatDiscountAmt,
+      adjustedAgreementValue: dto.adjustedAgreementValue,
       parkingCharges,
       stampDutyPct: settings && settings.stampDutyPct ? parseFloat(settings.stampDutyPct) : 6.0,
       metroCessPct: settings && settings.metroCessPct ? parseFloat(settings.metroCessPct) : 1.0,
@@ -528,6 +530,7 @@ export class RealtyInventoryService {
       schemeId?: number | undefined;
       discountPct?: number | undefined;
       flatDiscountAmt?: number | undefined;
+      adjustedAgreementValue?: number | undefined;
       parkingSlotId?: number | undefined;
       validDays?: number | undefined;
       remarks?: string | undefined;

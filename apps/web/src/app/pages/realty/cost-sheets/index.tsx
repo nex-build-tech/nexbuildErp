@@ -126,6 +126,7 @@ export default function RealtyCostSheetsPage() {
   const [formSchemeId, setFormSchemeId] = useState<number | "">("");
   const [formParkingId, setFormParkingId] = useState<number | "">("");
   const [formDiscountPct, setFormDiscountPct] = useState<number>(0);
+  const [formAdjustedAgreementValue, setFormAdjustedAgreementValue] = useState<string>("");
   const [formRemarks, setFormRemarks] = useState("");
   const [previewData, setPreviewData] = useState<any>(null);
 
@@ -144,7 +145,7 @@ export default function RealtyCostSheetsPage() {
     } else {
       setPreviewData(null);
     }
-  }, [formUnitId, formSchemeId, formParkingId, formDiscountPct]);
+  }, [formUnitId, formSchemeId, formParkingId, formDiscountPct, formAdjustedAgreementValue]);
 
   const fetchCostSheets = async () => {
     try {
@@ -199,6 +200,8 @@ export default function RealtyCostSheetsPage() {
         schemeId: formSchemeId ? Number(formSchemeId) : undefined,
         parkingSlotId: formParkingId ? Number(formParkingId) : undefined,
         discountPct: Number(formDiscountPct) || 0,
+        adjustedAgreementValue:
+          formAdjustedAgreementValue !== "" ? Number(formAdjustedAgreementValue) : undefined,
       });
       setPreviewData(res.data?.data || res.data);
     } catch (err) {
@@ -221,6 +224,8 @@ export default function RealtyCostSheetsPage() {
         schemeId: formSchemeId ? Number(formSchemeId) : undefined,
         parkingSlotId: formParkingId ? Number(formParkingId) : undefined,
         discountPct: Number(formDiscountPct) || 0,
+        adjustedAgreementValue:
+          formAdjustedAgreementValue !== "" ? Number(formAdjustedAgreementValue) : undefined,
         remarks: formRemarks,
       });
 
@@ -686,6 +691,32 @@ export default function RealtyCostSheetsPage() {
                     className="font-mono font-bold text-amber-600 dark:text-amber-400"
                   />
                 </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-dark-300">
+                      Adjust Agreement Value (₹)
+                    </label>
+                    {formAdjustedAgreementValue !== "" && (
+                      <button
+                        type="button"
+                        onClick={() => setFormAdjustedAgreementValue("")}
+                        className="text-[11px] font-semibold text-primary-600 hover:underline"
+                      >
+                        Reset Auto
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="1000"
+                    min="0"
+                    placeholder="Auto-calculated (leave blank)"
+                    value={formAdjustedAgreementValue}
+                    onChange={(e) => setFormAdjustedAgreementValue(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-xs font-mono font-bold text-primary-700 dark:text-primary-300"
+                  />
+                </div>
               </div>
 
               {/* Warning if discount requires approval */}
@@ -731,12 +762,16 @@ export default function RealtyCostSheetsPage() {
                     </Card>
 
                     <Card className="p-3.5 space-y-1 bg-slate-50/50">
-                      <span className="text-[11px] font-semibold text-slate-500">Net Agreement Value</span>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Net Agreement Value {previewData.calculation.isAgreementAdjusted ? "(Adjusted)" : ""}
+                      </span>
                       <div className="font-mono text-base font-bold text-slate-900">
                         ₹{previewData.calculation.netAgreementValue.toLocaleString("en-IN")}
                       </div>
                       <p className="text-[10px] text-amber-600">
                         Discount: -₹{previewData.calculation.discountAmt.toLocaleString("en-IN")}
+                        {previewData.calculation.isAgreementAdjusted &&
+                          ` • Adj: ${previewData.calculation.agreementAdjustmentAmt >= 0 ? "+" : ""}₹${previewData.calculation.agreementAdjustmentAmt.toLocaleString("en-IN")}`}
                       </p>
                     </Card>
 

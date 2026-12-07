@@ -9,6 +9,7 @@ export interface CostSheetCalculationInput {
   isPlcPct?: boolean | undefined;
   discountPct?: number | undefined; // discount percentage on agreement value
   flatDiscountAmt?: number | undefined; // flat discount amount in ₹
+  adjustedAgreementValue?: number | undefined; // optional manual override for Net Agreement Value
   parkingCharges?: number | undefined; // total parking charge
   stampDutyPct?: number | undefined; // default 6.0%
   metroCessPct?: number | undefined; // default 1.0%
@@ -48,6 +49,8 @@ export interface CostSheetCalculationResult {
   discountPct: number;
   discountAmt: number;
   netAgreementValue: number;
+  isAgreementAdjusted: boolean;
+  agreementAdjustmentAmt: number;
 
   // 3. Statutory Taxes & Stamp Duty
   gstPct: number;
@@ -137,7 +140,18 @@ export class RealtyPricingService {
       discountAmt = Math.min(grossAgreementValue, Number(input.flatDiscountAmt));
     }
 
-    const netAgreementValue = Math.max(0, Math.round((grossAgreementValue - discountAmt) * 100) / 100);
+    const calculatedNetAgreementValue = Math.max(0, Math.round((grossAgreementValue - discountAmt) * 100) / 100);
+    const isAgreementAdjusted =
+      input.adjustedAgreementValue !== undefined &&
+      input.adjustedAgreementValue !== null &&
+      !isNaN(Number(input.adjustedAgreementValue)) &&
+      Number(input.adjustedAgreementValue) >= 0;
+    const netAgreementValue = isAgreementAdjusted
+      ? Math.round(Number(input.adjustedAgreementValue) * 100) / 100
+      : calculatedNetAgreementValue;
+    const agreementAdjustmentAmt = isAgreementAdjusted
+      ? Math.round((netAgreementValue - calculatedNetAgreementValue) * 100) / 100
+      : 0;
 
     // GST on under-construction property (default 5.0%)
     const gstPct = input.gstRate !== undefined ? Number(input.gstRate) : 5.0;
@@ -269,6 +283,8 @@ export class RealtyPricingService {
       discountPct,
       discountAmt,
       netAgreementValue,
+      isAgreementAdjusted,
+      agreementAdjustmentAmt,
       gstPct,
       gstAmt,
       stampDutyPct,

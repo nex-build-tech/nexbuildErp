@@ -128,6 +128,7 @@ export default function RealtyNewBookingPage() {
   // Step 4: Cost & Taxes & Discount
   const [discountPct, setDiscountPct] = useState<number>(0);
   const [flatDiscountAmt, setFlatDiscountAmt] = useState<number>(0);
+  const [adjustedAgreementValue, setAdjustedAgreementValue] = useState<string>("");
 
   // Step 5: Charges & Parking
   const [selectedParkingSlotId, setSelectedParkingSlotId] = useState<number | "">("");
@@ -325,6 +326,8 @@ export default function RealtyNewBookingPage() {
           schemeId: Number(selectedSchemeId),
           discountPct: discountPct || 0,
           flatDiscountAmt: flatDiscountAmt || 0,
+          adjustedAgreementValue:
+            adjustedAgreementValue !== "" ? Number(adjustedAgreementValue) : undefined,
           parkingSlotId: selectedParkingSlotId ? Number(selectedParkingSlotId) : undefined,
         });
         const data = res.data?.data || res.data;
@@ -337,7 +340,7 @@ export default function RealtyNewBookingPage() {
     };
 
     fetchPreview();
-  }, [selectedProjectId, selectedUnitId, selectedSchemeId, discountPct, flatDiscountAmt, selectedParkingSlotId]);
+  }, [selectedProjectId, selectedUnitId, selectedSchemeId, discountPct, flatDiscountAmt, adjustedAgreementValue, selectedParkingSlotId]);
 
   // Co-applicant helpers
   const addCoApplicant = () => {
@@ -444,6 +447,8 @@ export default function RealtyNewBookingPage() {
         bookingDate,
         discountPct: discountPct || 0,
         flatDiscountAmt: flatDiscountAmt || 0,
+        adjustedAgreementValue:
+          adjustedAgreementValue !== "" ? Number(adjustedAgreementValue) : undefined,
         parkingSlotId: selectedParkingSlotId ? Number(selectedParkingSlotId) : undefined,
         bookingAmount,
         paymentMode,
@@ -1243,6 +1248,31 @@ export default function RealtyNewBookingPage() {
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 font-mono font-bold"
                   />
                 </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-dark-300">
+                      Adjust Agreement Value (₹)
+                    </label>
+                    {adjustedAgreementValue !== "" && (
+                      <button
+                        type="button"
+                        onClick={() => setAdjustedAgreementValue("")}
+                        className="text-[11px] font-semibold text-primary-600 hover:underline"
+                      >
+                        Reset Auto
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="1000"
+                    min="0"
+                    placeholder="Auto-calculated"
+                    value={adjustedAgreementValue}
+                    onChange={(e) => setAdjustedAgreementValue(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 font-mono font-bold text-primary-700 dark:text-primary-300"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1275,7 +1305,9 @@ export default function RealtyNewBookingPage() {
                         </tr>
                       )}
                       <tr className="bg-emerald-50 dark:bg-emerald-950/30 font-bold text-emerald-800 dark:text-emerald-300">
-                        <td className="p-2.5">Net Agreement Value</td>
+                        <td className="p-2.5">
+                          Net Agreement Value {previewCalc.isAgreementAdjusted ? "(Adjusted)" : ""}
+                        </td>
                         <td className="p-2.5 text-right font-mono text-sm">₹{previewCalc.netAgreementValue.toLocaleString("en-IN")}</td>
                       </tr>
                     </tbody>

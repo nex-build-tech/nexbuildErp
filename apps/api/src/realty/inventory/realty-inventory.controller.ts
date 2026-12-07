@@ -125,6 +125,7 @@ export class RealtyInventoryController {
       schemeId?: number;
       discountPct?: number;
       flatDiscountAmt?: number;
+      adjustedAgreementValue?: number;
       parkingSlotId?: number;
     }
   ) {
@@ -134,6 +135,10 @@ export class RealtyInventoryController {
       schemeId: dto.schemeId !== undefined ? Number(dto.schemeId) : undefined,
       discountPct: dto.discountPct !== undefined ? Number(dto.discountPct) : undefined,
       flatDiscountAmt: dto.flatDiscountAmt !== undefined ? Number(dto.flatDiscountAmt) : undefined,
+      adjustedAgreementValue:
+        dto.adjustedAgreementValue !== undefined && dto.adjustedAgreementValue !== null && String(dto.adjustedAgreementValue) !== ''
+          ? Number(dto.adjustedAgreementValue)
+          : undefined,
       parkingSlotId: dto.parkingSlotId !== undefined ? Number(dto.parkingSlotId) : undefined,
     });
   }
@@ -152,6 +157,7 @@ export class RealtyInventoryController {
       schemeId?: number;
       discountPct?: number;
       flatDiscountAmt?: number;
+      adjustedAgreementValue?: number;
       parkingSlotId?: number;
       validDays?: number;
       remarks?: string;
@@ -164,6 +170,10 @@ export class RealtyInventoryController {
       schemeId: dto.schemeId !== undefined ? Number(dto.schemeId) : undefined,
       discountPct: dto.discountPct !== undefined ? Number(dto.discountPct) : undefined,
       flatDiscountAmt: dto.flatDiscountAmt !== undefined ? Number(dto.flatDiscountAmt) : undefined,
+      adjustedAgreementValue:
+        dto.adjustedAgreementValue !== undefined && dto.adjustedAgreementValue !== null && String(dto.adjustedAgreementValue) !== ''
+          ? Number(dto.adjustedAgreementValue)
+          : undefined,
       parkingSlotId: dto.parkingSlotId !== undefined ? Number(dto.parkingSlotId) : undefined,
       validDays: dto.validDays !== undefined ? Number(dto.validDays) : undefined,
       remarks: dto.remarks,
