@@ -27,9 +27,8 @@ import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
   generateReceiptPrintHtml,
-  getActiveCompanyLogo,
+  getProjectLogo,
   getActiveCompanyName,
-  KINGS_EMBLEM_SVG,
 } from "../_shared/realtyPrintUtils";
 
 interface ReceiptItem {
@@ -1040,16 +1039,11 @@ export default function RealtyReceiptsPage() {
               <div className="border border-slate-300 rounded-lg p-5 mb-6 relative bg-white">
                 <div className="flex justify-between items-start mb-3 border-b pb-2">
                   <div className="flex items-center gap-2.5">
-                    {getActiveCompanyLogo() ? (
+                    {getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl) && (
                       <img
-                        src={getActiveCompanyLogo()!}
+                        src={getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl)!}
                         alt={getActiveCompanyName()}
                         className="max-h-9 max-w-[130px] object-contain shrink-0"
-                      />
-                    ) : (
-                      <div
-                        className="shrink-0"
-                        dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
                       />
                     )}
                     <div>
@@ -1096,16 +1090,11 @@ export default function RealtyReceiptsPage() {
               <div className="border border-slate-300 rounded-lg p-5 bg-slate-50 relative">
                 <div className="flex justify-between items-start mb-3 border-b pb-2">
                   <div className="flex items-center gap-2.5">
-                    {getActiveCompanyLogo() ? (
+                    {getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl) && (
                       <img
-                        src={getActiveCompanyLogo()!}
+                        src={getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl)!}
                         alt={getActiveCompanyName()}
                         className="max-h-9 max-w-[130px] object-contain shrink-0"
-                      />
-                    ) : (
-                      <div
-                        className="shrink-0"
-                        dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
                       />
                     )}
                     <div>

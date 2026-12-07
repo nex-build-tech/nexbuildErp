@@ -7,9 +7,8 @@ import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
   generateSoaPrintHtml,
-  getActiveCompanyLogo,
+  getProjectLogo,
   getActiveCompanyName,
-  KINGS_EMBLEM_SVG,
 } from "../_shared/realtyPrintUtils";
 import {
   DocumentCheckIcon,
@@ -475,16 +474,11 @@ export default function RealtyCustomerLedgerPage() {
             <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
               <div className="flex justify-between items-start border-b pb-4 mb-4">
                 <div className="flex items-center gap-3">
-                  {getActiveCompanyLogo() ? (
+                  {getProjectLogo(ledgerData.booking?.siteId, ledgerData.projectLogoUrl || ledgerData.site?.logoUrl) && (
                     <img
-                      src={getActiveCompanyLogo()!}
+                      src={getProjectLogo(ledgerData.booking?.siteId, ledgerData.projectLogoUrl || ledgerData.site?.logoUrl)!}
                       alt={getActiveCompanyName()}
                       className="max-h-11 max-w-[150px] object-contain shrink-0"
-                    />
-                  ) : (
-                    <div
-                      className="shrink-0"
-                      dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
                     />
                   )}
                   <div>

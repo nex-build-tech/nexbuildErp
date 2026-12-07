@@ -120,6 +120,32 @@ export function formatINR(val: number | string | null | undefined): string {
 }
 
 /**
+ * Resolves the project-specific logo URL ONLY (never falls back to company or default logos).
+ */
+export function getProjectLogo(siteId?: number | null, explicitLogoUrl?: string | null): string | null {
+  if (explicitLogoUrl && typeof explicitLogoUrl === 'string' && explicitLogoUrl.trim()) {
+    return explicitLogoUrl.trim();
+  }
+  try {
+    if (siteId) {
+      const rawMap = localStorage.getItem('builderp_realty_site_logos_map');
+      if (rawMap) {
+        const parsed = JSON.parse(rawMap);
+        const mapped = parsed?.[String(siteId)];
+        if (mapped && typeof mapped === 'string' && mapped.trim()) {
+          return mapped.trim();
+        }
+      }
+    }
+    const selectedSiteLogo = localStorage.getItem('builderp_realty_selected_site_logo');
+    if (selectedSiteLogo && selectedSiteLogo.trim()) {
+      return selectedSiteLogo.trim();
+    }
+  } catch {}
+  return null;
+}
+
+/**
  * Resolves effective company logo / icon URL from selected company, entity data, or tenant
  */
 export function getActiveCompanyLogo(company?: RealtyCompanyDetails): string | null {
@@ -163,17 +189,19 @@ export function buildStandardLetterheadHtml(options: {
   date?: string;
   company?: RealtyCompanyDetails;
   siteName?: string;
+  siteId?: number | null;
+  projectLogoUrl?: string | null;
 }): string {
   const company = resolveEffectiveCompany(options.company);
-  const logoUrl = getActiveCompanyLogo(company);
+  const logoUrl = getProjectLogo(options.siteId, options.projectLogoUrl);
   const companyName = company.legalName || company.name || 'Kings Builders & Developers';
   const siteName = options.siteName || 'Kings Heights Tower A & B, Pune';
   const reraNo = company.reraNo || 'P52100012345';
   const currentDate = options.date || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const logoHtml = logoUrl
-    ? `<img src="${logoUrl}" alt="${companyName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
-    : `<div style="display: flex; align-items: center; gap: 8px;">${KINGS_EMBLEM_SVG}<span style="font-weight: 800; font-size: 15px; color: #b45309; letter-spacing: 0.5px;">${companyName}</span></div>`;
+    ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
+    : '';
 
   return `
     <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px;">
@@ -218,6 +246,8 @@ export function generateLetterPrintHtml(options: {
   letter: any;
   company?: RealtyCompanyDetails;
   siteName?: string;
+  siteId?: number | null;
+  projectLogoUrl?: string | null;
 }): string {
   const { letter } = options;
   const headerHtml = buildStandardLetterheadHtml({
@@ -226,7 +256,9 @@ export function generateLetterPrintHtml(options: {
     refNo: letter.letterNo || `LTR-${letter.id}`,
     date: letter.issueDate ? new Date(letter.issueDate).toLocaleDateString('en-IN') : undefined,
     company: options.company,
-    siteName: options.siteName,
+    siteName: letter.siteName || options.siteName,
+    siteId: options.siteId ?? letter.siteId,
+    projectLogoUrl: options.projectLogoUrl ?? letter.projectLogoUrl ?? letter.site?.logoUrl,
   });
 
   const subject = letter.subject || `NOTICE / COMMUNICATION - UNIT ${letter.unitNo || 'ALLOTTED'}`;
@@ -290,13 +322,18 @@ export function generateReceiptPrintHtml(options: {
   receipt: any;
   company?: RealtyCompanyDetails;
   siteName?: string;
+  siteId?: number | null;
+  projectLogoUrl?: string | null;
   numberToWords?: (num: number) => string;
 }): string {
   const { receipt } = options;
   const company = resolveEffectiveCompany(options.company);
-  const logoUrl = getActiveCompanyLogo(company);
+  const logoUrl = getProjectLogo(
+    options.siteId ?? receipt.siteId ?? receipt.booking?.siteId,
+    options.projectLogoUrl ?? receipt.projectLogoUrl ?? receipt.site?.logoUrl
+  );
   const companyName = company.legalName || company.name || 'Kings Builders & Developers';
-  const siteName = options.siteName || 'Kings Heights Tower A & B, Pune';
+  const siteName = options.siteName || receipt.siteName || 'Kings Heights Tower A & B, Pune';
   const receiptNo = receipt.receiptNo || `RC-${receipt.id}`;
   const receiptDate = receipt.receiptDate ? new Date(receipt.receiptDate).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN');
   const amountNumber = formatINR(receipt.amount);
@@ -305,8 +342,8 @@ export function generateReceiptPrintHtml(options: {
     : `${receipt.amount} Rupees Only`;
 
   const logoSmallHtml = logoUrl
-    ? `<img src="${logoUrl}" alt="${companyName}" style="max-height: 38px; max-width: 140px; object-fit: contain; margin-bottom: 2px;" />`
-    : `<div style="display: flex; align-items: center; gap: 6px;">${KINGS_EMBLEM_SVG}<span style="font-weight: 800; font-size: 13px; color: #b45309;">KINGS BUILDERS</span></div>`;
+    ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 38px; max-width: 140px; object-fit: contain; margin-bottom: 2px;" />`
+    : '';
 
   const renderSingleCopy = (copyLabel: string, footerNote: string) => `
     <div style="border: 1.5px solid #0f172a; border-radius: 6px; padding: 12px 16px; margin-bottom: 12px; background-color: #ffffff;">
@@ -419,6 +456,8 @@ export function generateSoaPrintHtml(options: {
   ledgerData: any;
   company?: RealtyCompanyDetails;
   siteName?: string;
+  siteId?: number | null;
+  projectLogoUrl?: string | null;
 }): string {
   const { ledgerData } = options;
   const headerHtml = buildStandardLetterheadHtml({
@@ -428,6 +467,8 @@ export function generateSoaPrintHtml(options: {
     date: new Date().toLocaleDateString('en-IN'),
     company: options.company,
     siteName: options.siteName,
+    siteId: options.siteId ?? ledgerData.booking?.siteId,
+    projectLogoUrl: options.projectLogoUrl ?? ledgerData.projectLogoUrl ?? ledgerData.site?.logoUrl,
   });
 
   const customer = ledgerData.customer || {};
@@ -524,6 +565,8 @@ export function generateDemandPrintHtml(options: {
   demand: any;
   company?: RealtyCompanyDetails;
   siteName?: string;
+  siteId?: number | null;
+  projectLogoUrl?: string | null;
 }): string {
   const { demand } = options;
   const effCompany = demand.company || options.company;
@@ -535,6 +578,8 @@ export function generateDemandPrintHtml(options: {
     date: demand.demandDate ? new Date(demand.demandDate).toLocaleDateString('en-IN') : undefined,
     company: effCompany,
     siteName: effSiteName,
+    siteId: options.siteId ?? demand.siteId,
+    projectLogoUrl: options.projectLogoUrl ?? demand.projectLogoUrl ?? demand.site?.logoUrl,
   });
 
   const dueDate = demand.dueDate ? new Date(demand.dueDate).toLocaleDateString('en-IN') : 'Within 15 days';
@@ -649,8 +694,9 @@ export function generateDemandPrintHtml(options: {
 export function generateCostSheetPrintHtml(options: {
   costSheet: any;
   company?: RealtyCompanyDetails | null;
-  site?: { name?: string | null } | null;
-  projectSettings?: { reraNo?: string | null; bankDetailsText?: string | null } | null;
+  site?: { id?: number; name?: string | null; logoUrl?: string | null } | null;
+  projectSettings?: { reraNo?: string | null; bankDetailsText?: string | null; logoUrl?: string | null } | null;
+  projectLogoUrl?: string | null;
 }): string {
   const cs = options.costSheet || {};
   const lines = typeof cs.lines === 'string' ? (() => { try { return JSON.parse(cs.lines); } catch { return {}; } })() : (cs.lines || {});
@@ -668,6 +714,8 @@ export function generateCostSheetPrintHtml(options: {
     date: cs.createdAt ? new Date(cs.createdAt).toLocaleDateString('en-IN') : undefined,
     company: effCompany,
     siteName: options.site?.name || undefined,
+    siteId: options.site?.id ?? cs.unit?.siteId,
+    projectLogoUrl: options.projectLogoUrl ?? options.projectSettings?.logoUrl ?? options.site?.logoUrl,
   });
 
   const unit = cs.unit || {};

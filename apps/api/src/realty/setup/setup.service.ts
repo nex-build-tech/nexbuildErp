@@ -109,7 +109,12 @@ export class SetupService implements OnModuleInit {
         }
       }
 
-      // Ensure banner and images columns exist on re_project_settings
+      // Ensure logo, banner and images columns exist on re_project_settings
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_project_settings ADD COLUMN logo_url MEDIUMTEXT NULL;
+        `);
+      } catch {}
       try {
         await this.dbService.db.execute(sql`
           ALTER TABLE re_project_settings ADD COLUMN banner_url MEDIUMTEXT NULL;
@@ -128,6 +133,7 @@ export class SetupService implements OnModuleInit {
       try {
         await this.dbService.db.execute(sql`
           ALTER TABLE re_project_settings
+            MODIFY COLUMN logo_url MEDIUMTEXT NULL,
             MODIFY COLUMN banner_url MEDIUMTEXT NULL,
             MODIFY COLUMN images_json MEDIUMTEXT NULL;
         `);
@@ -152,7 +158,12 @@ export class SetupService implements OnModuleInit {
         `);
       } catch {}
 
-      // Ensure extended columns exist on re_letter_templates
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_booking_documents
+            MODIFY COLUMN file_url MEDIUMTEXT NOT NULL;
+        `);
+      } catch {}
       try {
         await this.dbService.db.execute(sql`
           ALTER TABLE re_letter_templates ADD COLUMN site_id BIGINT NULL;
@@ -296,6 +307,7 @@ export class SetupService implements OnModuleInit {
       cpTagValidityDays: parseNumber(data.cpTagValidityDays, 60),
       letterheadHtml: data.letterheadHtml || null,
       bankDetailsText: data.bankDetailsText || null,
+      logoUrl: data.logoUrl || null,
       bannerUrl: data.bannerUrl || null,
       imagesJson: data.imagesJson ? (typeof data.imagesJson === 'string' ? data.imagesJson : JSON.stringify(data.imagesJson)) : null,
       brochureUrl: data.brochureUrl || null,

@@ -805,10 +805,21 @@ export class PostSalesService implements OnModuleInit {
       where: eq(schema.tenants.id, tenantId),
     });
 
+    const projectSettings = site?.id
+      ? await this.db.db.query.reProjectSettings.findFirst({
+          where: and(
+            eq(schema.reProjectSettings.tenantId, tenantId),
+            eq(schema.reProjectSettings.siteId, site.id),
+          ),
+        })
+      : null;
+
+    const enrichedSite = site ? { ...site, logoUrl: projectSettings?.logoUrl || null } : null;
+
     const enrichedBooking = {
       ...booking,
       unit: unit ? { ...unit, floor: floorRecord, unitType: unitTypeRecord } : null,
-      site,
+      site: enrichedSite,
       company,
       tenant: tenant ? { id: tenant.id, name: tenant.name, logoUrl: tenant.logoUrl } : null,
       scheme,
@@ -954,6 +965,8 @@ export class PostSalesService implements OnModuleInit {
 
     return {
       booking: enrichedBooking,
+      site: enrichedSite,
+      projectLogoUrl: projectSettings?.logoUrl || null,
       company: company || null,
       tenant: tenant ? { id: tenant.id, name: tenant.name, logoUrl: tenant.logoUrl } : null,
       approval: approval || null,

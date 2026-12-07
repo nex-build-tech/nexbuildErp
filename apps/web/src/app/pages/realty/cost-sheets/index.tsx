@@ -24,9 +24,8 @@ import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
   generateCostSheetPrintHtml,
-  getActiveCompanyLogo,
+  getProjectLogo,
   getActiveCompanyName,
-  KINGS_EMBLEM_SVG,
 } from "../_shared/realtyPrintUtils";
 
 interface CostSheetItem {
@@ -929,16 +928,17 @@ export default function RealtyCostSheetsPage() {
                 {/* Letterhead Header */}
                 <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
                   <div className="flex items-center gap-3">
-                    {getActiveCompanyLogo(activeSheetDetails.company) ? (
+                    {getProjectLogo(
+                      activeSheetDetails.site?.id || activeSheetDetails.costSheet?.unit?.siteId,
+                      activeSheetDetails.projectLogoUrl || activeSheetDetails.site?.logoUrl || activeSheetDetails.projectSettings?.logoUrl
+                    ) && (
                       <img
-                        src={getActiveCompanyLogo(activeSheetDetails.company)!}
-                        alt={getActiveCompanyName(activeSheetDetails.company)}
+                        src={getProjectLogo(
+                          activeSheetDetails.site?.id || activeSheetDetails.costSheet?.unit?.siteId,
+                          activeSheetDetails.projectLogoUrl || activeSheetDetails.site?.logoUrl || activeSheetDetails.projectSettings?.logoUrl
+                        )!}
+                        alt={activeSheetDetails.site?.name || getActiveCompanyName(activeSheetDetails.company)}
                         className="max-h-12 max-w-[160px] object-contain shrink-0"
-                      />
-                    ) : (
-                      <div
-                        className="shrink-0"
-                        dangerouslySetInnerHTML={{ __html: KINGS_EMBLEM_SVG }}
                       />
                     )}
                     <div>

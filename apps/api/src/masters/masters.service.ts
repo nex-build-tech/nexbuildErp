@@ -15,6 +15,7 @@ import {
   users,
   roles,
   userSites,
+  reProjectSettings,
 } from '../database/schema';
 import { eq, ne, and, desc, isNull, like, or, inArray } from 'drizzle-orm';
 import { TenantContext } from '../common/middleware/tenant.middleware';
@@ -68,6 +69,7 @@ export class MastersService {
         companyId: sites.companyId,
         companyName: companies.name,
         companyCode: companies.code,
+        logoUrl: reProjectSettings.logoUrl,
         code: sites.code,
         name: sites.name,
         clientName: sites.clientName,
@@ -89,6 +91,10 @@ export class MastersService {
       })
       .from(sites)
       .leftJoin(companies, eq(sites.companyId, companies.id))
+      .leftJoin(
+        reProjectSettings,
+        and(eq(reProjectSettings.siteId, sites.id), eq(reProjectSettings.tenantId, tenant.id))
+      )
       .where(and(...conditions))
       .orderBy(desc(sites.createdAt));
   }
@@ -102,6 +108,7 @@ export class MastersService {
         companyId: sites.companyId,
         companyName: companies.name,
         companyCode: companies.code,
+        logoUrl: reProjectSettings.logoUrl,
         code: sites.code,
         name: sites.name,
         clientName: sites.clientName,
@@ -123,6 +130,10 @@ export class MastersService {
       })
       .from(sites)
       .leftJoin(companies, eq(sites.companyId, companies.id))
+      .leftJoin(
+        reProjectSettings,
+        and(eq(reProjectSettings.siteId, sites.id), eq(reProjectSettings.tenantId, tenant.id))
+      )
       .where(and(eq(sites.tenantId, tenant.id), eq(sites.id, id)))
       .limit(1);
 

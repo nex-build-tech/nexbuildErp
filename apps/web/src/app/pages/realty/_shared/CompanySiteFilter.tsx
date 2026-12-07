@@ -34,6 +34,7 @@ export interface SiteOption {
   companyCode?: string | null;
   city?: string;
   address?: string;
+  logoUrl?: string | null;
   status?: string;
   deletedAt?: string | null;
 }
@@ -152,6 +153,16 @@ export function useCompanySite(options: UseCompanySiteOptions = {}) {
         setCompanies(validCompanies);
         setSites(validSites);
 
+        try {
+          const logosMap: Record<string, string> = {};
+          for (const s of validSites) {
+            if (s.logoUrl && typeof s.logoUrl === "string" && s.logoUrl.trim()) {
+              logosMap[String(s.id)] = s.logoUrl.trim();
+            }
+          }
+          localStorage.setItem("builderp_realty_site_logos_map", JSON.stringify(logosMap));
+        } catch {}
+
         // Retrieve saved company & site preferences
         const savedComp = localStorage.getItem(REALTY_STORAGE_COMPANY_KEY);
         const savedSite = localStorage.getItem(REALTY_STORAGE_SITE_KEY);
@@ -212,6 +223,21 @@ export function useCompanySite(options: UseCompanySiteOptions = {}) {
       isMounted = false;
     };
   }, [allowAllSites]);
+
+  useEffect(() => {
+    try {
+      if (selectedSiteId) {
+        const current = sites.find((s) => s.id === selectedSiteId);
+        if (current?.logoUrl && current.logoUrl.trim()) {
+          localStorage.setItem("builderp_realty_selected_site_logo", current.logoUrl.trim());
+        } else {
+          localStorage.removeItem("builderp_realty_selected_site_logo");
+        }
+      } else {
+        localStorage.removeItem("builderp_realty_selected_site_logo");
+      }
+    } catch {}
+  }, [selectedSiteId, sites]);
 
   // Listen to global company change event dispatched from top header selector
   useEffect(() => {

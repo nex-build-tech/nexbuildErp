@@ -790,8 +790,9 @@ export class RealtyInventoryService {
         scheme,
       },
       projectSettings: settings,
+      projectLogoUrl: settings?.logoUrl || null,
       tenant,
-      site,
+      site: site ? { ...site, logoUrl: settings?.logoUrl || null } : null,
       company,
     };
   }

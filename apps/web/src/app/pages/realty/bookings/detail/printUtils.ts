@@ -7,13 +7,14 @@
  * - Isolated iframe rendering to ensure zero stylesheet conflicts and 100% reliable printing
  */
 
-import { DEFAULT_KINGS_BUILDERS_LOGO } from "../../_shared/defaultLogo";
+import { getProjectLogo } from "../../_shared/realtyPrintUtils";
 
 export interface PrintBookingData {
   booking: any;
   company?: any;
   tenant?: any;
   site?: any;
+  projectLogoUrl?: string | null;
   applicants?: any[];
   schedule?: any[];
   parkings?: any[];
@@ -72,37 +73,16 @@ export function getSelectedCompanyDetails(): any | null {
 }
 
 /**
- * Resolve effective company logo URL or return null
+ * Resolve project-specific logo URL ONLY (never falls back to company or default logos)
  */
 export function resolveCompanyLogo(data: PrintBookingData): string | null {
-  // 1. Check globally selected company from header dropdown
-  const selectedComp = getSelectedCompanyDetails();
-  if (selectedComp?.iconUrl && typeof selectedComp.iconUrl === 'string' && selectedComp.iconUrl.trim()) {
-    return selectedComp.iconUrl;
-  }
-  if (selectedComp?.logoUrl && typeof selectedComp.logoUrl === 'string' && selectedComp.logoUrl.trim()) {
-    return selectedComp.logoUrl;
-  }
-
-  // 2. Check document/entity linked company
-  if (data.company?.iconUrl && typeof data.company.iconUrl === 'string' && data.company.iconUrl.trim()) {
-    return data.company.iconUrl;
-  }
-  if (data.company?.logoUrl && typeof data.company.logoUrl === 'string' && data.company.logoUrl.trim()) {
-    return data.company.logoUrl;
-  }
-
-  // 3. Check tenant logo
-  if (data.tenant?.logoUrl && typeof data.tenant.logoUrl === 'string' && data.tenant.logoUrl.trim()) {
-    return data.tenant.logoUrl;
-  }
-  try {
-    const local = localStorage.getItem('builderp_tenant_logo');
-    if (local && local.trim()) return local;
-  } catch {}
-
-  // 4. Default official developer logo
-  return DEFAULT_KINGS_BUILDERS_LOGO;
+  const siteId = data.site?.id ?? data.booking?.siteId ?? data.booking?.unit?.siteId ?? null;
+  const explicitLogo =
+    data.projectLogoUrl ||
+    data.site?.logoUrl ||
+    data.booking?.site?.logoUrl ||
+    null;
+  return getProjectLogo(siteId, explicitLogo);
 }
 
 /**
@@ -128,8 +108,8 @@ export function buildLetterheadHtml(
   const currentDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const logoHtml = logoUrl
-    ? `<img src="${logoUrl}" alt="${companyName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
-    : `<div style="display: flex; align-items: center; gap: 8px;">${KINGS_EMBLEM_SVG}<span style="font-weight: 800; font-size: 15px; color: #b45309; letter-spacing: 0.5px;">KINGS BUILDERS</span></div>`;
+    ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
+    : '';
 
   return `
     <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px;">

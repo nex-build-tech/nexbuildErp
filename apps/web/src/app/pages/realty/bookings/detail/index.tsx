@@ -38,6 +38,11 @@ import {
   PlusIcon,
   EyeIcon,
   ArrowDownTrayIcon,
+  PhotoIcon,
+  IdentificationIcon,
+  TableCellsIcon,
+  ArchiveBoxIcon,
+  DocumentIcon,
 } from "@heroicons/react/24/outline";
 import {
   printHtmlDocument,
@@ -45,6 +50,143 @@ import {
   generateCostSheetHtml,
   generateBookingDossierHtml,
 } from "./printUtils";
+
+function isImageDocumentUrl(url?: string | null): boolean {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith("data:image/")) return true;
+  return /\.(png|jpe?g|webp|gif|svg|bmp|avif)(\?.*)?$/i.test(trimmed);
+}
+
+function isPdfDocumentUrl(url?: string | null): boolean {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith("data:application/pdf")) return true;
+  return /\.pdf(\?.*)?$/i.test(trimmed);
+}
+
+function getDocumentFileMeta(fileUrl?: string | null, docType?: string | null) {
+  const url = (fileUrl || "").trim().toLowerCase();
+  if (isImageDocumentUrl(url)) {
+    return {
+      kind: "image" as const,
+      label: "Image",
+      bgClass: "bg-sky-100 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400",
+      Icon: PhotoIcon,
+    };
+  }
+  if (isPdfDocumentUrl(url)) {
+    return {
+      kind: "pdf" as const,
+      label: "PDF Document",
+      bgClass: "bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400",
+      Icon: DocumentTextIcon,
+    };
+  }
+  if (
+    url.startsWith("data:application/msword") ||
+    url.startsWith("data:application/vnd.openxmlformats-officedocument.wordprocessingml") ||
+    /\.(docx?|rtf|odt)(\?.*)?$/i.test(url)
+  ) {
+    return {
+      kind: "word" as const,
+      label: "Word Document",
+      bgClass: "bg-blue-100 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400",
+      Icon: DocumentTextIcon,
+    };
+  }
+  if (
+    url.startsWith("data:application/vnd.ms-excel") ||
+    url.startsWith("data:application/vnd.openxmlformats-officedocument.spreadsheetml") ||
+    url.startsWith("data:text/csv") ||
+    /\.(xlsx?|csv|ods)(\?.*)?$/i.test(url)
+  ) {
+    return {
+      kind: "excel" as const,
+      label: "Spreadsheet",
+      bgClass: "bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400",
+      Icon: TableCellsIcon,
+    };
+  }
+  if (
+    url.startsWith("data:application/zip") ||
+    url.startsWith("data:application/x-rar") ||
+    /\.(zip|rar|7z|tar|gz)(\?.*)?$/i.test(url)
+  ) {
+    return {
+      kind: "archive" as const,
+      label: "Archive",
+      bgClass: "bg-amber-100 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400",
+      Icon: ArchiveBoxIcon,
+    };
+  }
+  if (docType === "pan" || docType === "aadhaar") {
+    return {
+      kind: "kyc" as const,
+      label: docType === "pan" ? "PAN Card" : "Aadhaar Card",
+      bgClass: "bg-indigo-100 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400",
+      Icon: IdentificationIcon,
+    };
+  }
+  if (docType === "photo") {
+    return {
+      kind: "image" as const,
+      label: "Photo",
+      bgClass: "bg-sky-100 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400",
+      Icon: PhotoIcon,
+    };
+  }
+  if (docType === "agreement" || docType === "registration") {
+    return {
+      kind: "contract" as const,
+      label: docType === "agreement" ? "Agreement" : "Registration",
+      bgClass: "bg-violet-100 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400",
+      Icon: ShieldCheckIcon,
+    };
+  }
+  if (docType === "allotment") {
+    return {
+      kind: "allotment" as const,
+      label: "Allotment",
+      bgClass: "bg-teal-100 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400",
+      Icon: DocumentCheckIcon,
+    };
+  }
+  return {
+    kind: "other" as const,
+    label: "Document File",
+    bgClass: "bg-primary-100 dark:bg-primary-950/50 text-primary-600 dark:text-primary-400",
+    Icon: DocumentIcon,
+  };
+}
+
+function getDocumentDownloadName(doc: any): string {
+  const baseTitle = (doc?.title || doc?.type || "document").replace(/[^a-zA-Z0-9_-]+/g, "_");
+  const url = (doc?.fileUrl || "").trim();
+  if (url.startsWith("data:")) {
+    const mimeMatch = url.match(/^data:([^;]+);/);
+    const mime = mimeMatch?.[1] || "";
+    const extMap: Record<string, string> = {
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/jpg": "jpg",
+      "image/webp": "webp",
+      "image/gif": "gif",
+      "image/svg+xml": "svg",
+      "application/pdf": "pdf",
+      "text/plain": "txt",
+      "text/csv": "csv",
+      "application/msword": "doc",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+      "application/vnd.ms-excel": "xls",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    };
+    const ext = extMap[mime] || mime.split("/")[1]?.split("+")[0] || "bin";
+    return `${baseTitle}.${ext}`;
+  }
+  const lastSegment = url.split("?")[0].split("/").pop();
+  return lastSegment || `${baseTitle}`;
+}
 
 export default function RealtyBookingDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -356,7 +498,8 @@ export default function RealtyBookingDetailPage() {
     booking,
     company: data?.company || booking?.company,
     tenant: data?.tenant || booking?.tenant,
-    site: data?.booking?.site || booking?.unit?.site,
+    site: data?.site || data?.booking?.site || booking?.unit?.site,
+    projectLogoUrl: data?.projectLogoUrl || data?.site?.logoUrl || booking?.site?.logoUrl || null,
     applicants,
     schedule,
     parkings,
@@ -1310,6 +1453,10 @@ export default function RealtyBookingDetailPage() {
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {documents.map((doc: any) => {
+                      const fileMeta = getDocumentFileMeta(doc.fileUrl, doc.type);
+                      const DocTypeIcon = fileMeta.Icon;
+                      const isImg = isImageDocumentUrl(doc.fileUrl);
+                      const displayFileName = getDocumentDownloadName(doc);
                       return (
                         <Card
                           key={doc.id}
@@ -1317,9 +1464,19 @@ export default function RealtyBookingDetailPage() {
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-start gap-3 min-w-0">
-                              <div className="size-10 rounded-xl flex items-center justify-center shrink-0 bg-primary-100 dark:bg-primary-950/50 text-primary-600">
-                                <DocumentTextIcon className="size-5" />
-                              </div>
+                              {isImg && doc.fileUrl ? (
+                                <div className="size-10 rounded-xl overflow-hidden shrink-0 border border-slate-200 dark:border-dark-700 bg-slate-100 dark:bg-dark-800 flex items-center justify-center">
+                                  <img
+                                    src={doc.fileUrl}
+                                    alt={doc.title || "Document"}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              ) : (
+                                <div className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${fileMeta.bgClass}`}>
+                                  <DocTypeIcon className="size-5" />
+                                </div>
+                              )}
                               <div className="min-w-0">
                                 <h5 className="font-bold text-xs text-slate-900 dark:text-dark-100 leading-snug truncate">
                                   {doc.title || `${doc.type?.toUpperCase()} Document`}
@@ -1352,8 +1509,8 @@ export default function RealtyBookingDetailPage() {
 
                           {/* Action Toolbar */}
                           <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-dark-700">
-                            <span className="text-[10px] font-mono text-slate-400 truncate max-w-[160px]" title={doc.fileUrl}>
-                              {doc.fileUrl?.split("/").pop() || "Document File"}
+                            <span className="text-[10px] font-mono text-slate-400 truncate max-w-[160px]" title={displayFileName}>
+                              {displayFileName}
                             </span>
                             <div className="flex items-center gap-2 shrink-0">
                               <Button
@@ -1368,7 +1525,7 @@ export default function RealtyBookingDetailPage() {
                                 href={doc.fileUrl || "#"}
                                 target="_blank"
                                 rel="noreferrer"
-                                download
+                                download={displayFileName}
                                 className="inline-block"
                               >
                                 <Button
@@ -2238,27 +2395,67 @@ export default function RealtyBookingDetailPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-slate-700 dark:text-dark-200 font-semibold mb-1">
-                    Select File or URL
+                <div className="space-y-2">
+                  <label className="block text-slate-700 dark:text-dark-200 font-semibold">
+                    Upload File (Image, PDF, Word, Excel) or Paste URL
                   </label>
                   <input
                     type="file"
+                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
-                      if (file) {
-                        setNewDocForm({
-                          ...newDocForm,
-                          title: newDocForm.title || file.name.replace(/\.[^/.]+$/, ""),
-                          fileUrl: `/uploads/documents/${file.name}`,
-                        });
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) {
+                        setDocError(`"${file.name}" exceeds the 5 MB file size limit.`);
+                        return;
                       }
+                      setDocError("");
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const dataUrl = reader.result as string;
+                        setNewDocForm((prev) => ({
+                          ...prev,
+                          title: prev.title || file.name.replace(/\.[^/.]+$/, ""),
+                          type:
+                            prev.type === "other" && file.type.startsWith("image/")
+                              ? "photo"
+                              : prev.type,
+                          fileUrl: dataUrl,
+                        }));
+                      };
+                      reader.onerror = () => {
+                        setDocError(`Failed to read "${file.name}".`);
+                      };
+                      reader.readAsDataURL(file);
                     }}
                     className="w-full p-2 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-800 text-slate-600 dark:text-dark-300 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100"
                   />
-                  {newDocForm.fileUrl && (
-                    <p className="text-[10px] text-emerald-600 mt-1 font-mono">
-                      Selected: {newDocForm.fileUrl}
+                  <input
+                    type="url"
+                    placeholder={
+                      newDocForm.fileUrl.startsWith("data:")
+                        ? "Local file loaded and ready to save"
+                        : "Or paste external document/image URL (https://...)"
+                    }
+                    value={newDocForm.fileUrl.startsWith("data:") ? "" : newDocForm.fileUrl}
+                    onChange={(e) => setNewDocForm({ ...newDocForm, fileUrl: e.target.value })}
+                    className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 text-xs"
+                  />
+                  {newDocForm.fileUrl && isImageDocumentUrl(newDocForm.fileUrl) && (
+                    <div className="p-2 rounded-lg border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-900 flex items-center gap-3">
+                      <img
+                        src={newDocForm.fileUrl}
+                        alt="Preview"
+                        className="h-14 w-14 object-cover rounded-lg border border-slate-200 dark:border-dark-700"
+                      />
+                      <span className="text-[11px] text-emerald-600 font-semibold">
+                        Image ready to upload
+                      </span>
+                    </div>
+                  )}
+                  {newDocForm.fileUrl && !isImageDocumentUrl(newDocForm.fileUrl) && (
+                    <p className="text-[10px] text-emerald-600 font-mono">
+                      File ready ({newDocForm.fileUrl.startsWith("data:") ? "Uploaded file attached" : newDocForm.fileUrl})
                     </p>
                   )}
                 </div>
@@ -2492,7 +2689,7 @@ export default function RealtyBookingDetailPage() {
                         href={activeDocPreview.fileUrl}
                         target="_blank"
                         rel="noreferrer"
-                        download
+                        download={getDocumentDownloadName(activeDocPreview)}
                         className="inline-block"
                       >
                         <Button
@@ -2555,13 +2752,7 @@ export default function RealtyBookingDetailPage() {
                       )}
                     </div>
 
-                    {activeDocPreview.fileUrl &&
-                    (activeDocPreview.fileUrl.endsWith(".png") ||
-                      activeDocPreview.fileUrl.endsWith(".jpg") ||
-                      activeDocPreview.fileUrl.endsWith(".jpeg") ||
-                      activeDocPreview.fileUrl.endsWith(".webp") ||
-                      activeDocPreview.fileUrl.endsWith(".svg") ||
-                      activeDocPreview.fileUrl.startsWith("data:image")) ? (
+                    {isImageDocumentUrl(activeDocPreview.fileUrl) ? (
                       <div className="p-4 bg-slate-50 dark:bg-dark-900 rounded-xl flex items-center justify-center border border-slate-200 dark:border-dark-700">
                         <img
                           src={activeDocPreview.fileUrl}
@@ -2569,36 +2760,59 @@ export default function RealtyBookingDetailPage() {
                           className="max-h-[55vh] object-contain rounded-lg shadow-sm"
                         />
                       </div>
-                    ) : (
-                      <div className="p-10 text-center rounded-xl bg-slate-50 dark:bg-dark-900 border border-dashed border-slate-200 dark:border-dark-700 space-y-3">
-                        <DocumentTextIcon className="size-12 mx-auto text-primary-500" />
-                        <div>
-                          <p className="font-semibold text-xs text-slate-800 dark:text-dark-100 font-mono">
-                            {activeDocPreview.fileUrl?.split("/").pop() || "Document File"}
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-1">
-                            Uploaded KYC &amp; Verification Document
-                          </p>
-                        </div>
-                        {activeDocPreview.fileUrl && (
-                          <div className="pt-2">
-                            <a
-                              href={activeDocPreview.fileUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              download
-                            >
-                              <Button
-                                variant="outlined"
-                                className="text-xs py-1.5 px-4 inline-flex items-center gap-1.5"
-                              >
-                                <ArrowDownTrayIcon className="size-3.5" />
-                                Download / Open Original
-                              </Button>
-                            </a>
-                          </div>
-                        )}
+                    ) : isPdfDocumentUrl(activeDocPreview.fileUrl) &&
+                      activeDocPreview.fileUrl?.startsWith("data:") ? (
+                      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-dark-700 bg-slate-50 dark:bg-dark-900">
+                        <iframe
+                          src={activeDocPreview.fileUrl}
+                          title={activeDocPreview.title || "PDF Preview"}
+                          className="w-full h-[58vh] border-0"
+                        />
                       </div>
+                    ) : (
+                      (() => {
+                        const previewMeta = getDocumentFileMeta(
+                          activeDocPreview.fileUrl,
+                          activeDocPreview.type
+                        );
+                        const PreviewIcon = previewMeta.Icon;
+                        const dlName = getDocumentDownloadName(activeDocPreview);
+                        return (
+                          <div className="p-10 text-center rounded-xl bg-slate-50 dark:bg-dark-900 border border-dashed border-slate-200 dark:border-dark-700 space-y-3">
+                            <div
+                              className={`size-16 rounded-2xl mx-auto flex items-center justify-center ${previewMeta.bgClass}`}
+                            >
+                              <PreviewIcon className="size-9" />
+                            </div>
+                            <div>
+                              <p className="font-semibold text-xs text-slate-800 dark:text-dark-100 font-mono">
+                                {dlName}
+                              </p>
+                              <p className="text-[11px] text-slate-400 mt-1">
+                                {previewMeta.label} • Uploaded KYC &amp; Verification Document
+                              </p>
+                            </div>
+                            {activeDocPreview.fileUrl && (
+                              <div className="pt-2">
+                                <a
+                                  href={activeDocPreview.fileUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  download={dlName}
+                                >
+                                  <Button
+                                    variant="outlined"
+                                    className="text-xs py-1.5 px-4 inline-flex items-center gap-1.5"
+                                  >
+                                    <ArrowDownTrayIcon className="size-3.5" />
+                                    Download / Open Original
+                                  </Button>
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()
                     )}
                   </div>
                 )}

@@ -14,6 +14,7 @@ import {
   TrashIcon,
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
+  ArrowPathIcon,
   MagnifyingGlassIcon,
   CheckCircleIcon,
   XMarkIcon,
@@ -129,7 +130,7 @@ export default function ProjectSetupWizardPage() {
     floorRiseRate: 50,
     floorRiseFromFloor: 4,
     parkingPrice: 500000,
-    parkingType: "stilt" as "open" | "stilt" | "podium" | "basement",
+    parkingType: "stilt" as "open" | "stilt" | "podium" | "basement" | "tower",
     parkingGstPct: 5,
     effectiveFrom: new Date().toISOString().split("T")[0],
     reason: "",
@@ -157,6 +158,7 @@ export default function ProjectSetupWizardPage() {
     cpTagValidityDays: 60,
     letterheadHtml: "",
     bankDetailsText: "",
+    logoUrl: "",
     bannerUrl: "",
     brochureUrl: "",
     imagesJson: "[]",
@@ -272,7 +274,7 @@ export default function ProjectSetupWizardPage() {
   const [savingParkingSlot, setSavingParkingSlot] = useState(false);
   const [parkingSlotForm, setParkingSlotForm] = useState({
     slotNo: "",
-    type: "stilt" as "open" | "stilt" | "podium" | "basement",
+    type: "stilt" as "open" | "stilt" | "podium" | "basement" | "tower",
     price: 500000,
     status: "available" as "available" | "hold" | "booked",
   });
@@ -280,12 +282,21 @@ export default function ProjectSetupWizardPage() {
   // Parking Batch Generator Modal
   const [parkingBatchModalOpen, setParkingBatchModalOpen] = useState(false);
   const [generatingParking, setGeneratingParking] = useState(false);
-  const [parkingBatchForm, setParkingBatchForm] = useState({
-    type: "stilt" as const,
+  const [deletingAllParking, setDeletingAllParking] = useState(false);
+  const [parkingBatchForm, setParkingBatchForm] = useState<{
+    type: "open" | "stilt" | "podium" | "basement" | "tower";
+    prefix: string;
+    from: number;
+    to: number;
+    price: number;
+    replaceExisting: boolean;
+  }>({
+    type: "stilt",
     prefix: "P-ST",
     from: 1,
     to: 20,
     price: 500000,
+    replaceExisting: false,
   });
 
   // Elevation Info Drawer / Tooltip
@@ -336,6 +347,7 @@ export default function ProjectSetupWizardPage() {
             cpTagValidityDays: data.cpTagValidityDays ?? 60,
             letterheadHtml: data.letterheadHtml || "",
             bankDetailsText: data.bankDetailsText || "",
+            logoUrl: data.logoUrl || "",
             bannerUrl: data.bannerUrl || "",
             brochureUrl: data.brochureUrl || "",
             imagesJson: data.imagesJson || "[]",
@@ -494,6 +506,18 @@ export default function ProjectSetupWizardPage() {
         possessionDate: settingsData.possessionDate ? settingsData.possessionDate : null,
       };
       await axios.post("/realty/setup/project-settings", payload);
+      try {
+        const rawMap = localStorage.getItem("builderp_realty_site_logos_map");
+        const logosMap = rawMap ? JSON.parse(rawMap) : {};
+        if (settingsData.logoUrl && settingsData.logoUrl.trim()) {
+          logosMap[String(selectedSiteId)] = settingsData.logoUrl.trim();
+          localStorage.setItem("builderp_realty_selected_site_logo", settingsData.logoUrl.trim());
+        } else {
+          delete logosMap[String(selectedSiteId)];
+          localStorage.removeItem("builderp_realty_selected_site_logo");
+        }
+        localStorage.setItem("builderp_realty_site_logos_map", JSON.stringify(logosMap));
+      } catch {}
       setSettingsSuccessNotice("Project compliance, statutory parameters, and branding saved successfully!");
       setTimeout(() => setSettingsSuccessNotice(null), 5000);
     } catch (err: any) {
@@ -528,6 +552,18 @@ export default function ProjectSetupWizardPage() {
       reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
       reader.readAsDataURL(file);
     });
+
+  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await readImageAsDataUrl(file);
+      setSettingsData((prev) => ({ ...prev, logoUrl: dataUrl }));
+    } catch (err: any) {
+      alert(err?.message || "Failed to upload project logo.");
+    }
+  };
 
   const handleUploadBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -967,9 +1003,53 @@ export default function ProjectSetupWizardPage() {
     }
   };
 
+  const handleDeleteAllParking = async () => {
+    if (!selectedSiteId || parkingSlots.length === 0) return;
+    const bookedCount = parkingSlots.filter((p) => p.status === "booked").length;
+    if (bookedCount > 0) {
+      alert(`Cannot delete all parking bays because ${bookedCount} bay(s) are currently booked.`);
+      return;
+    }
+    if (
+      !window.confirm(
+        `Delete ALL ${parkingSlots.length} parking bay(s) for "${currentSite?.name || "this project"}"?\n\nThis action cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setDeletingAllParking(true);
+    try {
+      const res = await axios.delete(`/realty/setup/parking-slots/site/${selectedSiteId}`);
+      await loadSiteSetupData(selectedSiteId);
+      alert(`✅ ${res.data?.message || "All parking bays deleted for this project."}`);
+    } catch (err: any) {
+      console.error("Failed to delete all parking slots", err);
+      alert(err.response?.data?.message || "Failed to delete all parking bays.");
+    } finally {
+      setDeletingAllParking(false);
+    }
+  };
+
+  const openBatchParkingModal = (replaceExisting = false) => {
+    setParkingBatchForm((prev) => ({
+      ...prev,
+      replaceExisting,
+    }));
+    setParkingBatchModalOpen(true);
+  };
+
   const handleBatchGenerateParking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSiteId) return;
+    if (parkingBatchForm.replaceExisting && parkingSlots.length > 0) {
+      if (
+        !window.confirm(
+          `This will delete all ${parkingSlots.length} existing parking bay(s) for "${currentSite?.name || "this project"}" and generate new ones. Continue?`
+        )
+      ) {
+        return;
+      }
+    }
     setGeneratingParking(true);
     try {
       await axios.post("/realty/setup/bulk-parking-slots", {
@@ -978,7 +1058,11 @@ export default function ProjectSetupWizardPage() {
       });
       setParkingBatchModalOpen(false);
       await loadSiteSetupData(selectedSiteId);
-      alert("✅ Parking bays created successfully!");
+      alert(
+        parkingBatchForm.replaceExisting
+          ? "✅ Existing parking bays cleared and new bays regenerated successfully!"
+          : "✅ Parking bays created successfully!"
+      );
     } catch (err: any) {
       console.error("Failed to generate parking", err);
       alert(err.response?.data?.message || "Failed to generate parking slots.");
@@ -1513,6 +1597,67 @@ export default function ProjectSetupWizardPage() {
                     <Button color="primary" size="sm" onClick={() => handleSaveSettings()} disabled={savingSettings}>
                       {savingSettings ? "Saving..." : "Save Media Assets"}
                     </Button>
+                  </div>
+
+                  {/* Project Logo (Used on All Project Documents) */}
+                  <div className="p-4 rounded-2xl border border-slate-200 dark:border-dark-700 bg-slate-50/60 dark:bg-dark-850/40 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <label className="text-xs font-bold text-slate-800 dark:text-dark-200 block">
+                          Project Logo (Document Letterhead &amp; Prints)
+                        </label>
+                        <p className="text-[11px] text-slate-500 dark:text-dark-400">
+                          Each project has its own logo. Only this logo is used on all documents, letters, cost sheets, receipts, and demands for {currentSite?.name}.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {settingsData.logoUrl ? (
+                        <div className="h-14 w-36 rounded-xl border border-slate-200 dark:border-dark-700 bg-white p-1.5 flex items-center justify-center shrink-0">
+                          <img
+                            src={settingsData.logoUrl}
+                            alt={`${currentSite?.name || "Project"} Logo`}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
+                      ) : (
+                        <div className="h-14 w-36 rounded-xl border border-dashed border-slate-300 dark:border-dark-600 bg-white/50 dark:bg-dark-800/50 flex items-center justify-center text-[11px] text-slate-400 shrink-0">
+                          No Project Logo
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-[220px] flex flex-wrap gap-2">
+                        <input
+                          type="url"
+                          placeholder={
+                            settingsData.logoUrl.startsWith("data:")
+                              ? "Uploaded local logo (click Clear to use a URL instead)"
+                              : "Paste project logo URL (e.g. https://...)"
+                          }
+                          value={settingsData.logoUrl.startsWith("data:") ? "" : settingsData.logoUrl}
+                          onChange={(e) => setSettingsData({ ...settingsData, logoUrl: e.target.value })}
+                          className="flex-1 min-w-[200px] rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
+                        />
+                        <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary-300 dark:border-primary-700 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 text-xs font-bold cursor-pointer hover:bg-primary-100 dark:hover:bg-primary-900/50 transition select-none">
+                          <ArrowUpTrayIcon className="size-4" />
+                          <span>Upload Logo</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleUploadLogo}
+                          />
+                        </label>
+                        {settingsData.logoUrl && (
+                          <Button
+                            variant="outlined"
+                            size="sm"
+                            onClick={() => setSettingsData({ ...settingsData, logoUrl: "" })}
+                          >
+                            Clear
+                          </Button>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Banner Input & Presets */}
@@ -2075,14 +2220,36 @@ export default function ProjectSetupWizardPage() {
                       Parking Bays ({parkingSlots.length})
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Configured stilt, open, podium, and basement parking bays for {currentSite?.name}.
+                      Configured stilt, open, podium, basement, and tower parking bays for {currentSite?.name}.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button variant="outlined" size="sm" onClick={exportParkingToCSV}>
                       <ArrowDownTrayIcon className="size-3.5 mr-1" /> Export CSV
                     </Button>
-                    <Button variant="outlined" size="sm" onClick={() => setParkingBatchModalOpen(true)}>
+                    {parkingSlots.length > 0 && (
+                      <>
+                        <Button
+                          variant="outlined"
+                          size="sm"
+                          onClick={handleDeleteAllParking}
+                          disabled={deletingAllParking}
+                          className="border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                        >
+                          <TrashIcon className="size-3.5 mr-1" />
+                          {deletingAllParking ? "Deleting..." : "Delete All"}
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          size="sm"
+                          onClick={() => openBatchParkingModal(true)}
+                          className="border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-950/30"
+                        >
+                          <ArrowPathIcon className="size-3.5 mr-1" /> Delete &amp; Regenerate
+                        </Button>
+                      </>
+                    )}
+                    <Button variant="outlined" size="sm" onClick={() => openBatchParkingModal(false)}>
                       <PlusIcon className="size-3.5 mr-1" /> Batch Generate Bays
                     </Button>
                     <Button color="primary" size="sm" onClick={openAddParkingModal}>
@@ -2116,6 +2283,7 @@ export default function ProjectSetupWizardPage() {
                       <option value="open">Open</option>
                       <option value="podium">Podium</option>
                       <option value="basement">Basement</option>
+                      <option value="tower">Tower</option>
                     </select>
                   </div>
 
@@ -2324,6 +2492,7 @@ export default function ProjectSetupWizardPage() {
                           <option value="open">Open</option>
                           <option value="podium">Podium</option>
                           <option value="basement">Basement</option>
+                          <option value="tower">Tower</option>
                         </select>
                       </div>
 
@@ -3433,6 +3602,7 @@ export default function ProjectSetupWizardPage() {
                       <option value="open">Open</option>
                       <option value="podium">Podium</option>
                       <option value="basement">Basement</option>
+                      <option value="tower">Tower</option>
                     </select>
                   </div>
                   <div>
@@ -3492,13 +3662,29 @@ export default function ProjectSetupWizardPage() {
                   <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Parking Type</label>
                   <select
                     value={parkingBatchForm.type}
-                    onChange={(e) => setParkingBatchForm({ ...parkingBatchForm, type: e.target.value as any })}
+                    onChange={(e) => {
+                      const nextType = e.target.value as "open" | "stilt" | "podium" | "basement" | "tower";
+                      const defaultPrefixes: Record<string, string> = {
+                        stilt: "P-ST",
+                        open: "P-OP",
+                        podium: "P-PD",
+                        basement: "P-BS",
+                        tower: "P-TW",
+                      };
+                      const isDefaultPrefix = Object.values(defaultPrefixes).includes(parkingBatchForm.prefix);
+                      setParkingBatchForm({
+                        ...parkingBatchForm,
+                        type: nextType,
+                        prefix: isDefaultPrefix ? defaultPrefixes[nextType] : parkingBatchForm.prefix,
+                      });
+                    }}
                     className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
                   >
                     <option value="stilt">Stilt Parking</option>
                     <option value="open">Open Parking</option>
                     <option value="podium">Podium Parking</option>
                     <option value="basement">Basement Parking</option>
+                    <option value="tower">Tower Parking</option>
                   </select>
                 </div>
 
@@ -3553,12 +3739,35 @@ export default function ProjectSetupWizardPage() {
                   {parkingBatchForm.prefix}-{String(parkingBatchForm.to).padStart(2, "0")}.
                 </div>
 
+                {parkingSlots.length > 0 && (
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 cursor-pointer text-xs">
+                    <input
+                      type="checkbox"
+                      checked={parkingBatchForm.replaceExisting}
+                      onChange={(e) =>
+                        setParkingBatchForm({ ...parkingBatchForm, replaceExisting: e.target.checked })
+                      }
+                      className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                    />
+                    <span className="text-amber-900 dark:text-amber-200">
+                      <strong className="block">Delete all {parkingSlots.length} existing parking bays first</strong>
+                      <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                        Clears all current non-booked parking bays for this project before generating the new batch.
+                      </span>
+                    </span>
+                  </label>
+                )}
+
                 <div className="flex items-center justify-end gap-3 pt-4 border-t dark:border-dark-700">
                   <Button variant="outlined" onClick={() => setParkingBatchModalOpen(false)}>
                     Cancel
                   </Button>
                   <Button color="primary" type="submit" disabled={generatingParking}>
-                    {generatingParking ? "Creating..." : "Create Parking Slots"}
+                    {generatingParking
+                      ? "Processing..."
+                      : parkingBatchForm.replaceExisting
+                      ? "Delete & Regenerate Bays"
+                      : "Create Parking Slots"}
                   </Button>
                 </div>
               </form>
