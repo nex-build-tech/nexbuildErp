@@ -14,16 +14,19 @@ import {
   reUnits,
   reParkingSlots,
   reChargeHeads,
+  rePriceLists,
   rePayStages,
   reSchemes,
   reSchemeStages,
   reSalesDropdownMasters,
   reLetterTemplates,
+  auditLogs,
+  users,
   sites,
   companies,
   tenants,
 } from '../../database/schema';
-import { eq, ne, and, asc, desc, sql, isNull, or } from 'drizzle-orm';
+import { eq, ne, and, asc, desc, sql, isNull, or, inArray } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { validateSchemeStages, SchemeStageInput } from './scheme-validation.util';
 import {
@@ -170,6 +173,31 @@ export class SetupService implements OnModuleInit {
           ALTER TABLE re_letter_templates ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0;
         `);
       } catch {}
+
+      await this.dbService.db.execute(sql`
+        CREATE TABLE IF NOT EXISTS re_price_lists (
+          id BIGINT AUTO_INCREMENT PRIMARY KEY,
+          uuid VARCHAR(36) NOT NULL UNIQUE,
+          tenant_id BIGINT NOT NULL,
+          site_id BIGINT NOT NULL,
+          version INT NOT NULL DEFAULT 1,
+          base_rate DECIMAL(15,2) NOT NULL,
+          floor_rise_rate DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+          floor_rise_from_floor INT NOT NULL DEFAULT 4,
+          parking_price DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+          parking_type ENUM('open', 'stilt', 'podium', 'basement') NOT NULL DEFAULT 'stilt',
+          parking_gst_pct DECIMAL(7,4) NOT NULL DEFAULT 5.0000,
+          effective_from TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          effective_to TIMESTAMP NULL,
+          is_active TINYINT(1) NOT NULL DEFAULT 1,
+          reason TEXT NULL,
+          applied_to_available_units TINYINT(1) NOT NULL DEFAULT 0,
+          created_by BIGINT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX re_price_lists_tenant_site_idx (tenant_id, site_id),
+          INDEX re_price_lists_active_idx (tenant_id, site_id, is_active)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
     } catch (err) {
       console.error('Failed to initialize re_sales_dropdown_masters:', err);
     }
@@ -1028,8 +1056,296 @@ export class SetupService implements OnModuleInit {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
-  // 6. CHARGE HEADS & PRICE LIST
+  // 6. CHARGE HEADS & PRICE LIST (WITH REVISION & AUDIT HISTORY)
   // ═════════════════════════════════════════════════════════════════════════
+  private async logAuditChange(
+    tenantId: number,
+    userId: number | undefined,
+    action: string,
+    entity: string,
+    entityId: string,
+    diffJson: Record<string, any>,
+  ) {
+    try {
+      await this.dbService.db.insert(auditLogs).values({
+        tenantId,
+        userId: userId ?? null,
+        action,
+        entity,
+        entityId,
+        diffJson,
+      });
+    } catch (err) {
+      console.error('Failed to write realty setup audit log:', err);
+    }
+  }
+
+  async getPriceList(tenantId: number, siteId?: number) {
+    const conditions = [eq(rePriceLists.tenantId, tenantId), eq(rePriceLists.isActive, true)];
+    if (siteId) {
+      conditions.push(eq(rePriceLists.siteId, siteId));
+    }
+
+    const [row] = await this.dbService.db
+      .select({
+        id: rePriceLists.id,
+        uuid: rePriceLists.uuid,
+        tenantId: rePriceLists.tenantId,
+        siteId: rePriceLists.siteId,
+        siteName: sites.name,
+        version: rePriceLists.version,
+        baseRate: rePriceLists.baseRate,
+        floorRiseRate: rePriceLists.floorRiseRate,
+        floorRiseFromFloor: rePriceLists.floorRiseFromFloor,
+        parkingPrice: rePriceLists.parkingPrice,
+        parkingType: rePriceLists.parkingType,
+        parkingGstPct: rePriceLists.parkingGstPct,
+        effectiveFrom: rePriceLists.effectiveFrom,
+        effectiveTo: rePriceLists.effectiveTo,
+        isActive: rePriceLists.isActive,
+        reason: rePriceLists.reason,
+        appliedToAvailableUnits: rePriceLists.appliedToAvailableUnits,
+        createdBy: rePriceLists.createdBy,
+        createdByName: users.fullName,
+        createdAt: rePriceLists.createdAt,
+      })
+      .from(rePriceLists)
+      .leftJoin(users, eq(rePriceLists.createdBy, users.id))
+      .leftJoin(sites, eq(rePriceLists.siteId, sites.id))
+      .where(and(...conditions))
+      .orderBy(desc(rePriceLists.version), desc(rePriceLists.id))
+      .limit(1);
+
+    return row || null;
+  }
+
+  async upsertPriceList(
+    tenantId: number,
+    data: {
+      siteId: number;
+      baseRate: number;
+      floorRiseRate: number;
+      floorRiseFromFloor?: number;
+      parkingPrice: number;
+      parkingType?: 'open' | 'stilt' | 'podium' | 'basement';
+      parkingGstPct?: number;
+      effectiveFrom?: string;
+      reason?: string;
+      applyToAvailableUnits?: boolean;
+    },
+    userId?: number,
+  ) {
+    const [site] = await this.dbService.db
+      .select()
+      .from(sites)
+      .where(and(eq(sites.tenantId, tenantId), eq(sites.id, data.siteId)))
+      .limit(1);
+
+    if (!site) {
+      throw new NotFoundException(`Site ID ${data.siteId} not found`);
+    }
+
+    const [prev] = await this.dbService.db
+      .select()
+      .from(rePriceLists)
+      .where(
+        and(
+          eq(rePriceLists.tenantId, tenantId),
+          eq(rePriceLists.siteId, data.siteId),
+          eq(rePriceLists.isActive, true),
+        ),
+      )
+      .orderBy(desc(rePriceLists.version), desc(rePriceLists.id))
+      .limit(1);
+
+    const nextVersion = (prev?.version ?? 0) + 1;
+    const effectiveFromDate = data.effectiveFrom ? new Date(data.effectiveFrom) : new Date();
+    const validEffectiveFrom = isNaN(effectiveFromDate.getTime()) ? new Date() : effectiveFromDate;
+
+    const nextValues = {
+      baseRate: Number(data.baseRate || 0).toFixed(2),
+      floorRiseRate: Number(data.floorRiseRate || 0).toFixed(2),
+      floorRiseFromFloor: Number(data.floorRiseFromFloor ?? 4),
+      parkingPrice: Number(data.parkingPrice || 0).toFixed(2),
+      parkingType: data.parkingType || 'stilt',
+      parkingGstPct: Number(data.parkingGstPct ?? 5).toFixed(4),
+    };
+
+    const changes: Array<{ field: string; label: string; from: any; to: any }> = [];
+    const compareField = (field: string, label: string, oldVal: any, newVal: any, numeric = false) => {
+      const normalizedOld = oldVal === undefined || oldVal === null ? null : numeric ? Number(oldVal) : String(oldVal);
+      const normalizedNew = newVal === undefined || newVal === null ? null : numeric ? Number(newVal) : String(newVal);
+      if (normalizedOld !== normalizedNew) {
+        changes.push({ field, label, from: normalizedOld, to: normalizedNew });
+      }
+    };
+
+    compareField('baseRate', 'Base Carpet Rate (₹/sq ft)', prev?.baseRate ?? null, nextValues.baseRate, true);
+    compareField('floorRiseRate', 'Floor Rise Escalation (₹/sq ft/floor)', prev?.floorRiseRate ?? null, nextValues.floorRiseRate, true);
+    compareField('floorRiseFromFloor', 'Floor Rise Applies Above Floor', prev?.floorRiseFromFloor ?? null, nextValues.floorRiseFromFloor, true);
+    compareField('parkingPrice', 'Car Parking Charges (₹)', prev?.parkingPrice ?? null, nextValues.parkingPrice, true);
+    compareField('parkingType', 'Parking Type', prev?.parkingType ?? null, nextValues.parkingType, false);
+    compareField('parkingGstPct', 'Parking GST (%)', prev?.parkingGstPct ?? null, nextValues.parkingGstPct, true);
+
+    if (prev) {
+      await this.dbService.db
+        .update(rePriceLists)
+        .set({
+          isActive: false,
+          effectiveTo: new Date(),
+        })
+        .where(
+          and(
+            eq(rePriceLists.tenantId, tenantId),
+            eq(rePriceLists.siteId, data.siteId),
+            eq(rePriceLists.isActive, true),
+          ),
+        );
+    }
+
+    const uuid = uuidv4();
+    await this.dbService.db.insert(rePriceLists).values({
+      uuid,
+      tenantId,
+      siteId: data.siteId,
+      version: nextVersion,
+      baseRate: nextValues.baseRate,
+      floorRiseRate: nextValues.floorRiseRate,
+      floorRiseFromFloor: nextValues.floorRiseFromFloor,
+      parkingPrice: nextValues.parkingPrice,
+      parkingType: nextValues.parkingType,
+      parkingGstPct: nextValues.parkingGstPct,
+      effectiveFrom: validEffectiveFrom,
+      isActive: true,
+      reason: data.reason || null,
+      appliedToAvailableUnits: Boolean(data.applyToAvailableUnits),
+      createdBy: userId ?? null,
+    });
+
+    let updatedUnitsCount = 0;
+    if (data.applyToAvailableUnits) {
+      const availUnits = await this.dbService.db
+        .select({ id: reUnits.id })
+        .from(reUnits)
+        .where(
+          and(
+            eq(reUnits.tenantId, tenantId),
+            eq(reUnits.siteId, data.siteId),
+            eq(reUnits.status, 'available'),
+            isNull(reUnits.deletedAt),
+          ),
+        );
+      updatedUnitsCount = availUnits.length;
+
+      if (updatedUnitsCount > 0) {
+        await this.dbService.db
+          .update(reUnits)
+          .set({
+            baseRate: nextValues.baseRate,
+            floorRiseRate: nextValues.floorRiseRate,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(reUnits.tenantId, tenantId),
+              eq(reUnits.siteId, data.siteId),
+              eq(reUnits.status, 'available'),
+              isNull(reUnits.deletedAt),
+            ),
+          );
+      }
+    }
+
+    await this.logAuditChange(
+      tenantId,
+      userId,
+      prev ? 'UPDATE_PRICE_LIST' : 'CREATE_PRICE_LIST',
+      're_price_list',
+      String(data.siteId),
+      {
+        where: `Project: ${site.name} (Price List v${nextVersion})`,
+        siteId: data.siteId,
+        siteName: site.name,
+        version: nextVersion,
+        reason: data.reason || null,
+        applyToAvailableUnits: Boolean(data.applyToAvailableUnits),
+        updatedUnitsCount,
+        changes,
+      },
+    );
+
+    return this.getPriceList(tenantId, data.siteId);
+  }
+
+  async getPriceAndChargeHistory(tenantId: number, siteId?: number) {
+    const revisionsConditions = [eq(rePriceLists.tenantId, tenantId)];
+    if (siteId) {
+      revisionsConditions.push(eq(rePriceLists.siteId, siteId));
+    }
+
+    const revisions = await this.dbService.db
+      .select({
+        id: rePriceLists.id,
+        uuid: rePriceLists.uuid,
+        siteId: rePriceLists.siteId,
+        siteName: sites.name,
+        version: rePriceLists.version,
+        baseRate: rePriceLists.baseRate,
+        floorRiseRate: rePriceLists.floorRiseRate,
+        floorRiseFromFloor: rePriceLists.floorRiseFromFloor,
+        parkingPrice: rePriceLists.parkingPrice,
+        parkingType: rePriceLists.parkingType,
+        parkingGstPct: rePriceLists.parkingGstPct,
+        effectiveFrom: rePriceLists.effectiveFrom,
+        effectiveTo: rePriceLists.effectiveTo,
+        isActive: rePriceLists.isActive,
+        reason: rePriceLists.reason,
+        appliedToAvailableUnits: rePriceLists.appliedToAvailableUnits,
+        createdBy: rePriceLists.createdBy,
+        createdByName: users.fullName,
+        createdByEmail: users.email,
+        createdAt: rePriceLists.createdAt,
+      })
+      .from(rePriceLists)
+      .leftJoin(users, eq(rePriceLists.createdBy, users.id))
+      .leftJoin(sites, eq(rePriceLists.siteId, sites.id))
+      .where(and(...revisionsConditions))
+      .orderBy(desc(rePriceLists.createdAt), desc(rePriceLists.id))
+      .limit(100);
+
+    const auditConditions = [
+      eq(auditLogs.tenantId, tenantId),
+      inArray(auditLogs.entity, ['re_price_list', 're_charge_head']),
+    ];
+
+    const rawLogs = await this.dbService.db
+      .select({
+        id: auditLogs.id,
+        action: auditLogs.action,
+        entity: auditLogs.entity,
+        entityId: auditLogs.entityId,
+        diffJson: auditLogs.diffJson,
+        createdAt: auditLogs.createdAt,
+        userId: auditLogs.userId,
+        userName: users.fullName,
+        userEmail: users.email,
+      })
+      .from(auditLogs)
+      .leftJoin(users, eq(auditLogs.userId, users.id))
+      .where(and(...auditConditions))
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .limit(150);
+
+    const filteredLogs = siteId
+      ? rawLogs.filter((l) => l.entity !== 're_price_list' || l.entityId === String(siteId))
+      : rawLogs;
+
+    return {
+      revisions,
+      auditLogs: filteredLogs,
+    };
+  }
+
   async getChargeHeads(tenantId: number, includeInactive: boolean = false) {
     const conditions = [eq(reChargeHeads.tenantId, tenantId)];
     if (!includeInactive) {
@@ -1072,10 +1388,43 @@ export class SetupService implements OnModuleInit {
       .select()
       .from(reChargeHeads)
       .where(and(eq(reChargeHeads.tenantId, tenantId), eq(reChargeHeads.uuid, uuid)));
+
+    if (created) {
+      await this.logAuditChange(
+        tenantId,
+        userId,
+        'CREATE_CHARGE_HEAD',
+        're_charge_head',
+        String(created.id),
+        {
+          where: `Charge Head: ${created.name} (${created.code})`,
+          code: created.code,
+          name: created.name,
+          changes: [
+            { field: 'code', label: 'Code', from: null, to: created.code },
+            { field: 'name', label: 'Name', from: null, to: created.name },
+            { field: 'calcType', label: 'Calculation Type', from: null, to: created.calcType },
+            { field: 'defaultValue', label: 'Standard Amount / Rate', from: null, to: Number(created.defaultValue || 0) },
+            { field: 'gstApplicable', label: 'GST Applicable', from: null, to: created.gstApplicable },
+          ],
+        },
+      );
+    }
     return created;
   }
 
-  async updateChargeHead(tenantId: number, id: number, data: Partial<typeof reChargeHeads.$inferInsert>) {
+  async updateChargeHead(
+    tenantId: number,
+    id: number,
+    data: Partial<typeof reChargeHeads.$inferInsert>,
+    userId?: number,
+  ) {
+    const [before] = await this.dbService.db
+      .select()
+      .from(reChargeHeads)
+      .where(and(eq(reChargeHeads.tenantId, tenantId), eq(reChargeHeads.id, id)))
+      .limit(1);
+
     await this.dbService.db
       .update(reChargeHeads)
       .set({
@@ -1088,13 +1437,72 @@ export class SetupService implements OnModuleInit {
       .select()
       .from(reChargeHeads)
       .where(and(eq(reChargeHeads.tenantId, tenantId), eq(reChargeHeads.id, id)));
+
+    if (before && updated) {
+      const changes: Array<{ field: string; label: string; from: any; to: any }> = [];
+      const track = (field: keyof typeof updated, label: string, numeric = false) => {
+        const oldVal = numeric ? Number(before[field] ?? 0) : before[field];
+        const newVal = numeric ? Number(updated[field] ?? 0) : updated[field];
+        if (oldVal !== newVal) {
+          changes.push({ field: String(field), label, from: oldVal, to: newVal });
+        }
+      };
+      track('code', 'Code');
+      track('name', 'Charge Name');
+      track('calcType', 'Calculation Type');
+      track('defaultValue', 'Standard Amount / Rate', true);
+      track('gstApplicable', 'GST Applicable');
+      track('gstRate', 'GST Rate (%)', true);
+      track('sequence', 'Sequence', true);
+
+      if (changes.length > 0) {
+        await this.logAuditChange(
+          tenantId,
+          userId,
+          'UPDATE_CHARGE_HEAD',
+          're_charge_head',
+          String(id),
+          {
+            where: `Charge Head: ${updated.name} (${updated.code})`,
+            code: updated.code,
+            name: updated.name,
+            changes,
+          },
+        );
+      }
+    }
     return updated;
   }
 
-  async deleteChargeHead(tenantId: number, id: number) {
+  async deleteChargeHead(tenantId: number, id: number, userId?: number) {
+    const [before] = await this.dbService.db
+      .select()
+      .from(reChargeHeads)
+      .where(and(eq(reChargeHeads.tenantId, tenantId), eq(reChargeHeads.id, id)))
+      .limit(1);
+
     await this.dbService.db
-      .delete(reChargeHeads)
+      .update(reChargeHeads)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(reChargeHeads.tenantId, tenantId), eq(reChargeHeads.id, id)));
+
+    if (before) {
+      await this.logAuditChange(
+        tenantId,
+        userId,
+        'DELETE_CHARGE_HEAD',
+        're_charge_head',
+        String(id),
+        {
+          where: `Charge Head: ${before.name} (${before.code})`,
+          code: before.code,
+          name: before.name,
+          changes: [
+            { field: 'status', label: 'Status', from: 'Active', to: 'Deleted' },
+          ],
+        },
+      );
+    }
     return { success: true };
   }
 
@@ -1203,7 +1611,7 @@ export class SetupService implements OnModuleInit {
   }
 
   async getSchemes(tenantId: number, siteId?: number, includeInactive: boolean = false) {
-    const conditions = [eq(reSchemes.tenantId, tenantId)];
+    const conditions = [eq(reSchemes.tenantId, tenantId), isNull(reSchemes.deletedAt)];
     if (siteId) {
       conditions.push(eq(reSchemes.siteId, siteId));
     }
@@ -1375,6 +1783,43 @@ export class SetupService implements OnModuleInit {
     }
 
     return this.getSchemeById(tenantId, id);
+  }
+
+  async deleteScheme(tenantId: number, id: number, userId?: number) {
+    const [existing] = await this.dbService.db
+      .select()
+      .from(reSchemes)
+      .where(and(eq(reSchemes.tenantId, tenantId), eq(reSchemes.id, id), isNull(reSchemes.deletedAt)))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException(`Scheme ID ${id} not found`);
+    }
+
+    await this.dbService.db
+      .update(reSchemes)
+      .set({
+        active: false,
+        deletedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(reSchemes.tenantId, tenantId), eq(reSchemes.id, id)));
+
+    await this.logAuditChange(
+      tenantId,
+      userId,
+      'DELETE_PAYMENT_SCHEME',
+      're_scheme',
+      String(id),
+      {
+        where: `Payment Scheme: ${existing.name}`,
+        schemeId: id,
+        name: existing.name,
+        changes: [{ field: 'status', label: 'Status', from: 'Active', to: 'Deleted' }],
+      },
+    );
+
+    return { success: true };
   }
 
   // ═════════════════════════════════════════════════════════════════════════

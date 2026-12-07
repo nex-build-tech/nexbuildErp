@@ -244,6 +244,35 @@ export const reChargeHeads = mysqlTable(
   ]
 );
 
+// ── re_price_lists (versioned project price list) ────────────────────────────
+export const rePriceLists = mysqlTable(
+  're_price_lists',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    siteId: bigint('site_id', { mode: 'number' }).notNull(),
+    version: int('version').default(1).notNull(),
+    baseRate: decimal('base_rate', { precision: 15, scale: 2 }).notNull(),
+    floorRiseRate: decimal('floor_rise_rate', { precision: 15, scale: 2 }).default('0.00').notNull(),
+    floorRiseFromFloor: int('floor_rise_from_floor').default(4).notNull(),
+    parkingPrice: decimal('parking_price', { precision: 15, scale: 2 }).default('0.00').notNull(),
+    parkingType: mysqlEnum('parking_type', ['open', 'stilt', 'podium', 'basement']).default('stilt').notNull(),
+    parkingGstPct: decimal('parking_gst_pct', { precision: 7, scale: 4 }).default('5.0000').notNull(),
+    effectiveFrom: timestamp('effective_from').defaultNow().notNull(),
+    effectiveTo: timestamp('effective_to'),
+    isActive: boolean('is_active').default(true).notNull(),
+    reason: text('reason'),
+    appliedToAvailableUnits: boolean('applied_to_available_units').default(false).notNull(),
+    createdBy: bigint('created_by', { mode: 'number' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('re_price_lists_tenant_site_idx').on(table.tenantId, table.siteId),
+    index('re_price_lists_active_idx').on(table.tenantId, table.siteId, table.isActive),
+  ]
+);
+
 // ── re_pay_stages ─────────────────────────────────────────────────────────────
 export const rePayStages = mysqlTable(
   're_pay_stages',

@@ -12,6 +12,7 @@ import {
   ExclamationTriangleIcon,
   CheckBadgeIcon,
   XMarkIcon,
+  TrashIcon,
 } from "@heroicons/react/24/outline";
 
 interface PayStageItem {
@@ -268,6 +269,16 @@ export default function PaymentPlansPage() {
     }
   };
 
+  const handleDeleteScheme = async (sc: SchemeItem) => {
+    if (!confirm(`Are you sure you want to delete payment scheme "${sc.name}"?`)) return;
+    try {
+      await axios.delete(`/realty/setup/schemes/${sc.id}`);
+      await loadPlansData(selectedSiteId);
+    } catch (err: any) {
+      alert(`Delete failed: ${err.response?.data?.message || err.message}`);
+    }
+  };
+
   const schemesPagination = usePagination(schemes, 12);
   const stagesPagination = usePagination(payStages, 25);
 
@@ -386,7 +397,7 @@ export default function PaymentPlansPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t dark:border-dark-700">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t dark:border-dark-700">
                     <Button
                       variant="outlined"
                       className="text-xs py-1.5 px-3"
@@ -394,14 +405,24 @@ export default function PaymentPlansPage() {
                     >
                       View Stages
                     </Button>
-                    <Button
-                      variant="outlined"
-                      color="secondary"
-                      className="text-xs py-1.5 px-3 flex items-center gap-1"
-                      onClick={() => handleOpenCopyScheme(sc)}
-                    >
-                      <DocumentDuplicateIcon className="size-3.5" /> Duplicate Scheme
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="outlined"
+                        color="secondary"
+                        className="text-xs py-1.5 px-3 flex items-center gap-1"
+                        onClick={() => handleOpenCopyScheme(sc)}
+                      >
+                        <DocumentDuplicateIcon className="size-3.5" /> Duplicate
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteScheme(sc)}
+                        className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
+                        title={`Delete ${sc.name}`}
+                      >
+                        <TrashIcon className="size-4" />
+                      </button>
+                    </div>
                   </div>
                 </Card>
               ))}

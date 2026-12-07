@@ -23,6 +23,8 @@ import {
   ShieldCheckIcon,
   DocumentArrowDownIcon,
   SparklesIcon,
+  CurrencyRupeeIcon,
+  ClockIcon,
 } from "@heroicons/react/24/outline";
 
 interface PhaseItem {
@@ -112,7 +114,27 @@ export default function ProjectSetupWizardPage() {
     setSelectedSiteId,
     loading: filterLoading,
   } = useCompanySite({ allowAllCompanies: true, allowAllSites: false });
-  const [activeTab, setActiveTab] = useState<"params" | "media" | "structure" | "unitTypes" | "units" | "parking">("params");
+  const [activeTab, setActiveTab] = useState<"params" | "media" | "structure" | "unitTypes" | "units" | "parking" | "pricing">("params");
+
+  // Price List & Audit History State
+  const [activePriceList, setActivePriceList] = useState<any>(null);
+  const [priceHistory, setPriceHistory] = useState<{ revisions: any[]; auditLogs: any[] }>({
+    revisions: [],
+    auditLogs: [],
+  });
+  const [savingPriceList, setSavingPriceList] = useState(false);
+  const [priceListNotice, setPriceListNotice] = useState<string | null>(null);
+  const [priceListForm, setPriceListForm] = useState({
+    baseRate: 26250,
+    floorRiseRate: 50,
+    floorRiseFromFloor: 4,
+    parkingPrice: 500000,
+    parkingType: "stilt" as "open" | "stilt" | "podium" | "basement",
+    parkingGstPct: 5,
+    effectiveFrom: new Date().toISOString().split("T")[0],
+    reason: "",
+    applyToAvailableUnits: false,
+  });
   
   // Loading state (triggers full loader on mount and when project is switched)
   const [loading, setLoading] = useState(true);
@@ -394,10 +416,66 @@ export default function ProjectSetupWizardPage() {
       } catch (e) {
         console.error("Failed to load unit types", e);
       }
+
+      // 6. Active Price List & Revision / Audit History
+      try {
+        const [plRes, histRes] = await Promise.all([
+          axios.get(`/realty/setup/price-list?siteId=${siteId}`),
+          axios.get(`/realty/setup/price-list/history?siteId=${siteId}`),
+        ]);
+        const plData = plRes.data?.data ?? plRes.data ?? null;
+        setActivePriceList(plData);
+        if (plData) {
+          setPriceListForm({
+            baseRate: Number(plData.baseRate) || 26250,
+            floorRiseRate: Number(plData.floorRiseRate) || 50,
+            floorRiseFromFloor: Number(plData.floorRiseFromFloor) || 4,
+            parkingPrice: Number(plData.parkingPrice) || 500000,
+            parkingType: plData.parkingType || "stilt",
+            parkingGstPct: Number(plData.parkingGstPct) ?? 5,
+            effectiveFrom: plData.effectiveFrom
+              ? new Date(plData.effectiveFrom).toISOString().split("T")[0]
+              : new Date().toISOString().split("T")[0],
+            reason: "",
+            applyToAvailableUnits: false,
+          });
+        }
+        const hData = histRes.data?.data ?? histRes.data ?? { revisions: [], auditLogs: [] };
+        setPriceHistory({
+          revisions: Array.isArray(hData.revisions) ? hData.revisions : [],
+          auditLogs: Array.isArray(hData.auditLogs) ? hData.auditLogs : [],
+        });
+      } catch (e) {
+        console.error("Failed to load price list & history", e);
+      }
     } catch (err) {
       console.error("Error loading setup data", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSavePriceList = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSiteId) return;
+    setSavingPriceList(true);
+    setPriceListNotice(null);
+    try {
+      await axios.post("/realty/setup/price-list", {
+        siteId: selectedSiteId,
+        ...priceListForm,
+      });
+      setPriceListNotice(
+        priceListForm.applyToAvailableUnits
+          ? "Price list revision saved, history recorded, and available units updated."
+          : "Price list revision saved and history recorded.",
+      );
+      setTimeout(() => setPriceListNotice(null), 5000);
+      await loadSiteSetupData(selectedSiteId);
+    } catch (err: any) {
+      alert(`Save failed: ${err.response?.data?.message || err.message}`);
+    } finally {
+      setSavingPriceList(false);
     }
   };
 
@@ -1172,6 +1250,7 @@ export default function ProjectSetupWizardPage() {
             { id: "unitTypes", label: "Unit Typologies", icon: TagIcon, count: unitTypes.length },
             { id: "units", label: "Units Inventory", icon: Squares2X2Icon, count: units.length },
             { id: "parking", label: "Parking Bays", icon: TruckIcon, count: parkingSlots.length },
+            { id: "pricing", label: "Price List & History", icon: CurrencyRupeeIcon, count: priceHistory.revisions.length },
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -2099,6 +2178,326 @@ export default function ProjectSetupWizardPage() {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* TAB 7: PRICE LIST & CHANGE HISTORY */}
+            {activeTab === "pricing" && (
+              <div className="space-y-6">
+                {/* Summary Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <Card className="p-4 space-y-1 border">
+                    <span className="text-xs font-semibold text-slate-500">Base Carpet Rate</span>
+                    <div className="text-xl font-bold font-mono text-slate-900 dark:text-dark-100">
+                      ₹{Number(activePriceList?.baseRate ?? priceListForm.baseRate).toLocaleString("en-IN")}{" "}
+                      <span className="text-xs font-normal text-slate-400">/ sq ft</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {activePriceList ? `Active Revision v${activePriceList.version}` : "Default baseline (not saved yet)"}
+                    </p>
+                  </Card>
+
+                  <Card className="p-4 space-y-1 border">
+                    <span className="text-xs font-semibold text-slate-500">Floor Rise Escalation</span>
+                    <div className="text-xl font-bold font-mono text-primary-600">
+                      +₹{Number(activePriceList?.floorRiseRate ?? priceListForm.floorRiseRate).toLocaleString("en-IN")}{" "}
+                      <span className="text-xs font-normal text-slate-400">/ sq ft / floor</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Applies above floor {activePriceList?.floorRiseFromFloor ?? priceListForm.floorRiseFromFloor}
+                    </p>
+                  </Card>
+
+                  <Card className="p-4 space-y-1 border">
+                    <span className="text-xs font-semibold text-slate-500">Car Parking Charges</span>
+                    <div className="text-xl font-bold font-mono text-slate-900 dark:text-dark-100">
+                      ₹{Number(activePriceList?.parkingPrice ?? priceListForm.parkingPrice).toLocaleString("en-IN")}{" "}
+                      <span className="text-xs font-normal text-slate-400">
+                        {activePriceList?.parkingType ?? priceListForm.parkingType}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {Number(activePriceList?.parkingGstPct ?? priceListForm.parkingGstPct)}% GST applicable
+                    </p>
+                  </Card>
+
+                  <Card className="p-4 space-y-1 border">
+                    <span className="text-xs font-semibold text-slate-500">Last Updated By</span>
+                    <div className="text-sm font-bold text-slate-900 dark:text-dark-100 truncate">
+                      {activePriceList?.createdByName || "—"}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {activePriceList?.createdAt
+                        ? new Date(activePriceList.createdAt).toLocaleString("en-IN")
+                        : "No revisions recorded yet"}
+                    </p>
+                  </Card>
+                </div>
+
+                {/* Add / Update Price List Form */}
+                <Card className="p-6">
+                  <form onSubmit={handleSavePriceList} className="space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b pb-4 dark:border-dark-700">
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
+                          <CurrencyRupeeIcon className="size-5 text-primary-600" />
+                          {activePriceList ? `Update Project Price List (Next: v${activePriceList.version + 1})` : "Configure Initial Project Price List"}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-dark-400">
+                          Every save creates a new versioned snapshot and logs who changed what in the audit history below.
+                        </p>
+                      </div>
+                      {priceListNotice && (
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-300 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800">
+                          <CheckCircleIcon className="size-4 shrink-0" />
+                          {priceListNotice}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Base Carpet Rate (₹ / sq ft) *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          required
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                          value={priceListForm.baseRate}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, baseRate: Number(e.target.value) })}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Floor Rise Escalation (₹ / sq ft / floor) *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          required
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                          value={priceListForm.floorRiseRate}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, floorRiseRate: Number(e.target.value) })}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Floor Rise Applies Above Floor
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                          value={priceListForm.floorRiseFromFloor}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, floorRiseFromFloor: Number(e.target.value) })}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Car Parking Charges (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          required
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                          value={priceListForm.parkingPrice}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, parkingPrice: Number(e.target.value) })}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Default Parking Type
+                        </label>
+                        <select
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
+                          value={priceListForm.parkingType}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, parkingType: e.target.value as any })}
+                        >
+                          <option value="stilt">Stilt</option>
+                          <option value="open">Open</option>
+                          <option value="podium">Podium</option>
+                          <option value="basement">Basement</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Parking GST (%)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm font-mono"
+                          value={priceListForm.parkingGstPct}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, parkingGstPct: Number(e.target.value) })}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Effective From
+                        </label>
+                        <input
+                          type="date"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
+                          value={priceListForm.effectiveFrom}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, effectiveFrom: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Reason / Remarks for Change
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g., Q2 base rate revision after plinth completion"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
+                          value={priceListForm.reason}
+                          onChange={(e) => setPriceListForm({ ...priceListForm, reason: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t dark:border-dark-700">
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-dark-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300"
+                          checked={priceListForm.applyToAvailableUnits}
+                          onChange={(e) =>
+                            setPriceListForm({ ...priceListForm, applyToAvailableUnits: e.target.checked })
+                          }
+                        />
+                        Also apply new Base Rate &amp; Floor Rise to all{" "}
+                        <span className="font-bold text-emerald-600">
+                          {units.filter((u) => u.status === "available").length} available
+                        </span>{" "}
+                        units (booked/sold units stay unchanged)
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to="/realty/setup/charges"
+                          className="text-xs font-semibold text-primary-600 hover:underline px-3 py-2"
+                        >
+                          Manage Charge Heads →
+                        </Link>
+                        <Button color="primary" type="submit" disabled={savingPriceList}>
+                          {savingPriceList ? "Saving Revision..." : activePriceList ? "Save New Price Revision" : "Save Price List"}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                </Card>
+
+                {/* Change History (Where / Who / What Changed / When) */}
+                <Card className="p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b pb-3 dark:border-dark-700">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
+                        <ClockIcon className="size-5 text-primary-600" />
+                        Price List &amp; Charge Change History
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Complete audit trail showing where, who, what changed, and when.
+                      </p>
+                    </div>
+                    <Badge color="primary" className="text-xs">
+                      {priceHistory.auditLogs.length} Audit Entries
+                    </Badge>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
+                        <tr>
+                          <th className="py-2.5 px-3">When</th>
+                          <th className="py-2.5 px-3">Where</th>
+                          <th className="py-2.5 px-3">Who</th>
+                          <th className="py-2.5 px-3">Action</th>
+                          <th className="py-2.5 px-3">What Changed</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
+                        {priceHistory.auditLogs.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-8 text-center text-slate-400">
+                              No price or charge changes recorded yet for this project.
+                            </td>
+                          </tr>
+                        ) : (
+                          priceHistory.auditLogs.map((log: any) => {
+                            const diff = log.diffJson || {};
+                            const changes: any[] = Array.isArray(diff.changes) ? diff.changes : [];
+                            return (
+                              <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-dark-750/60 align-top">
+                                <td className="py-3 px-3 whitespace-nowrap font-mono text-[11px] text-slate-500">
+                                  {new Date(log.createdAt).toLocaleString("en-IN")}
+                                </td>
+                                <td className="py-3 px-3 font-medium text-slate-800 dark:text-dark-100">
+                                  {diff.where || log.entity}
+                                  {diff.reason && (
+                                    <div className="text-[11px] text-slate-400 font-normal mt-0.5">
+                                      Reason: {diff.reason}
+                                    </div>
+                                  )}
+                                  {diff.applyToAvailableUnits && (
+                                    <div className="text-[11px] text-emerald-600 font-normal mt-0.5">
+                                      Applied to {diff.updatedUnitsCount ?? 0} available units
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="font-semibold text-slate-800 dark:text-dark-100">
+                                    {log.userName || "System"}
+                                  </div>
+                                  {log.userEmail && (
+                                    <div className="text-[11px] text-slate-400">{log.userEmail}</div>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3 whitespace-nowrap">
+                                  <Badge color={log.action.includes("DELETE") ? "error" : log.action.includes("CREATE") ? "success" : "primary"} className="text-[10px]">
+                                    {log.action.replace(/_/g, " ")}
+                                  </Badge>
+                                </td>
+                                <td className="py-3 px-3">
+                                  {changes.length === 0 ? (
+                                    <span className="text-slate-400">Saved snapshot</span>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      {changes.map((c, i) => (
+                                        <div key={i} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                          <span className="font-semibold text-slate-700 dark:text-dark-200">{c.label}:</span>
+                                          {c.from !== null && c.from !== undefined && (
+                                            <span className="line-through text-rose-500 font-mono">
+                                              {String(c.from)}
+                                            </span>
+                                          )}
+                                          <span className="text-slate-400">→</span>
+                                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                            {String(c.to)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
               </div>
             )}
           </>

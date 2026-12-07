@@ -1,13 +1,16 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
 import { TablePagination, usePagination } from "../../_shared/TablePagination";
+import { useCompanySite, CompanySiteSelector } from "../../_shared/CompanySiteFilter";
 import {
   CurrencyRupeeIcon,
   PlusIcon,
   PencilSquareIcon,
   TrashIcon,
+  ClockIcon,
 } from "@heroicons/react/24/outline";
 
 interface ChargeHeadItem {
@@ -22,8 +25,19 @@ interface ChargeHeadItem {
 }
 
 export default function ChargeHeadsPriceListPage() {
+  const {
+    companies,
+    filteredSites,
+    selectedCompanyId,
+    selectedSiteId,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+  } = useCompanySite({ allowAllCompanies: true, allowAllSites: false });
+
   const [chargeHeads, setChargeHeads] = useState<ChargeHeadItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activePriceList, setActivePriceList] = useState<any>(null);
+  const [auditHistory, setAuditHistory] = useState<any[]>([]);
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -50,6 +64,25 @@ export default function ChargeHeadsPriceListPage() {
   useEffect(() => {
     fetchChargeHeads();
   }, []);
+
+  useEffect(() => {
+    fetchPriceListAndHistory(selectedSiteId || undefined);
+  }, [selectedSiteId]);
+
+  const fetchPriceListAndHistory = async (siteId?: number) => {
+    try {
+      const qs = siteId ? `?siteId=${siteId}` : "";
+      const [plRes, histRes] = await Promise.all([
+        axios.get(`/realty/setup/price-list${qs}`),
+        axios.get(`/realty/setup/price-list/history${qs}`),
+      ]);
+      setActivePriceList(plRes.data?.data ?? plRes.data ?? null);
+      const hData = histRes.data?.data ?? histRes.data ?? {};
+      setAuditHistory(Array.isArray(hData.auditLogs) ? hData.auditLogs : []);
+    } catch (err) {
+      console.error("Failed to load price list/history", err);
+    }
+  };
 
   const fetchChargeHeads = async () => {
     try {
@@ -103,7 +136,7 @@ export default function ChargeHeadsPriceListPage() {
         alert("✅ Charge head created!");
       }
       setModalOpen(false);
-      await fetchChargeHeads();
+      await Promise.all([fetchChargeHeads(), fetchPriceListAndHistory(selectedSiteId || undefined)]);
     } catch (err: any) {
       alert(`Error: ${err.response?.data?.message || err.message}`);
     } finally {
@@ -115,7 +148,7 @@ export default function ChargeHeadsPriceListPage() {
     if (!confirm("Are you sure you want to remove this charge head?")) return;
     try {
       await axios.delete(`/realty/setup/charge-heads/${id}`);
-      await fetchChargeHeads();
+      await Promise.all([fetchChargeHeads(), fetchPriceListAndHistory(selectedSiteId || undefined)]);
     } catch (err: any) {
       alert(`Delete failed: ${err.response?.data?.message || err.message}`);
     }
@@ -133,11 +166,33 @@ export default function ChargeHeadsPriceListPage() {
               <CurrencyRupeeIcon className="size-7 text-primary-600" />
               Charge Heads &amp; Price List
             </h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Project base rates are managed in the{" "}
+              <Link to="/realty/setup/project" className="text-primary-600 font-semibold hover:underline">
+                Project Setup Wizard
+              </Link>{" "}
+              with full revision history.
+            </p>
           </div>
 
-          <Button color="primary" onClick={handleOpenCreate}>
-            <PlusIcon className="size-4 mr-1.5" /> Add Charge Head
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <CompanySiteSelector
+              companies={companies}
+              filteredSites={filteredSites}
+              selectedCompanyId={selectedCompanyId}
+              selectedSiteId={selectedSiteId}
+              onCompanyChange={setSelectedCompanyId}
+              onSiteChange={setSelectedSiteId}
+              allowAllCompanies={true}
+              allowAllSites={false}
+            />
+            <Link to="/realty/setup/project">
+              <Button variant="outlined">Edit Price List in Wizard</Button>
+            </Link>
+            <Button color="primary" onClick={handleOpenCreate}>
+              <PlusIcon className="size-4 mr-1.5" /> Add Charge Head
+            </Button>
+          </div>
         </div>
 
         {/* Pricing Summary Cards */}
@@ -145,25 +200,36 @@ export default function ChargeHeadsPriceListPage() {
           <Card className="p-4 space-y-1 border">
             <span className="text-xs font-semibold text-slate-500">Base Carpet Rate</span>
             <div className="text-xl font-bold font-mono text-slate-900 dark:text-dark-100">
-              ₹26,250 <span className="text-xs font-normal text-slate-400">/ sq ft</span>
+              ₹{Number(activePriceList?.baseRate ?? 26250).toLocaleString("en-IN")}{" "}
+              <span className="text-xs font-normal text-slate-400">/ sq ft</span>
             </div>
-            <p className="text-[11px] text-slate-400">Standard project baseline</p>
+            <p className="text-[11px] text-slate-400">
+              {activePriceList
+                ? `${activePriceList.siteName || "Project"} • v${activePriceList.version}`
+                : "Default project baseline"}
+            </p>
           </Card>
 
           <Card className="p-4 space-y-1 border">
             <span className="text-xs font-semibold text-slate-500">Floor Rise Escalation</span>
             <div className="text-xl font-bold font-mono text-primary-600">
-              +₹50 <span className="text-xs font-normal text-slate-400">/ sq ft / floor</span>
+              +₹{Number(activePriceList?.floorRiseRate ?? 50).toLocaleString("en-IN")}{" "}
+              <span className="text-xs font-normal text-slate-400">/ sq ft / floor</span>
             </div>
-            <p className="text-[11px] text-slate-400">Applies above the 4th floor</p>
+            <p className="text-[11px] text-slate-400">
+              Applies above floor {activePriceList?.floorRiseFromFloor ?? 4}
+            </p>
           </Card>
 
           <Card className="p-4 space-y-1 border">
             <span className="text-xs font-semibold text-slate-500">Car Parking Charges</span>
             <div className="text-xl font-bold font-mono text-slate-900 dark:text-dark-100">
-              ₹5,00,000 <span className="text-xs font-normal text-slate-400">stilt</span>
+              ₹{Number(activePriceList?.parkingPrice ?? 500000).toLocaleString("en-IN")}{" "}
+              <span className="text-xs font-normal text-slate-400">{activePriceList?.parkingType ?? "stilt"}</span>
             </div>
-            <p className="text-[11px] text-slate-400">5% GST applicable</p>
+            <p className="text-[11px] text-slate-400">
+              {Number(activePriceList?.parkingGstPct ?? 5)}% GST applicable
+            </p>
           </Card>
 
           <Card className="p-4 space-y-1 border">
@@ -267,6 +333,111 @@ export default function ChargeHeadsPriceListPage() {
             </table>
           </div>
           <TablePagination pagination={chargeHeadsPagination} />
+        </Card>
+
+        {/* Change History Card */}
+        <Card className="p-6 space-y-4">
+          <div className="flex items-center justify-between border-b pb-4 dark:border-dark-700">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-dark-100 flex items-center gap-2">
+                <ClockIcon className="size-5 text-primary-600" />
+                Price List &amp; Charge Head Change History
+              </h3>
+              <p className="text-xs text-slate-500">
+                Audit trail of where, who, what changed, and when.
+              </p>
+            </div>
+            <Badge color="primary" className="text-xs">
+              {auditHistory.length} Entries
+            </Badge>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-dark-750 text-slate-600 dark:text-dark-300 font-bold border-b dark:border-dark-700 uppercase">
+                <tr>
+                  <th className="py-2.5 px-3">When</th>
+                  <th className="py-2.5 px-3">Where</th>
+                  <th className="py-2.5 px-3">Who</th>
+                  <th className="py-2.5 px-3">Action</th>
+                  <th className="py-2.5 px-3">What Changed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-dark-700">
+                {auditHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-500">
+                      No price list or charge head changes recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  auditHistory.map((log: any) => {
+                    const diff = log.diffJson || {};
+                    const changes: any[] = Array.isArray(diff.changes) ? diff.changes : [];
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-dark-750/60 align-top">
+                        <td className="py-3 px-3 whitespace-nowrap font-mono text-[11px] text-slate-500">
+                          {new Date(log.createdAt).toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-800 dark:text-dark-100">
+                          {diff.where || log.entity}
+                          {diff.reason && (
+                            <div className="text-[11px] text-slate-400 font-normal mt-0.5">
+                              Reason: {diff.reason}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-slate-800 dark:text-dark-100">
+                            {log.userName || "System"}
+                          </div>
+                          {log.userEmail && (
+                            <div className="text-[11px] text-slate-400">{log.userEmail}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <Badge
+                            color={
+                              log.action.includes("DELETE")
+                                ? "error"
+                                : log.action.includes("CREATE")
+                                  ? "success"
+                                  : "primary"
+                            }
+                            className="text-[10px]"
+                          >
+                            {log.action.replace(/_/g, " ")}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-3">
+                          {changes.length === 0 ? (
+                            <span className="text-slate-400">Saved snapshot</span>
+                          ) : (
+                            <div className="space-y-1">
+                              {changes.map((c, i) => (
+                                <div key={i} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="font-semibold text-slate-700 dark:text-dark-200">{c.label}:</span>
+                                  {c.from !== null && c.from !== undefined && (
+                                    <span className="line-through text-rose-500 font-mono">
+                                      {String(c.from)}
+                                    </span>
+                                  )}
+                                  <span className="text-slate-400">→</span>
+                                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                    {String(c.to)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </Card>
 
         {/* Create / Edit Modal */}

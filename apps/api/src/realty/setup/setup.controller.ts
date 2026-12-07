@@ -344,6 +344,50 @@ export class SetupController {
   }
 
   // ── 6. CHARGE HEADS & PRICE LIST ─────────────────────────────────────────
+  @Get('price-list')
+  @ApiOperation({ summary: 'Get active price list for project/site' })
+  getPriceList(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('siteId') siteId?: string,
+  ) {
+    return this.setupService.getPriceList(tenant.id, siteId ? parseInt(siteId, 10) : undefined);
+  }
+
+  @Post('price-list')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Add or update project price list (creates new version & audit history)' })
+  upsertPriceList(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Body()
+    body: {
+      siteId: number;
+      baseRate: number;
+      floorRiseRate: number;
+      floorRiseFromFloor?: number;
+      parkingPrice: number;
+      parkingType?: 'open' | 'stilt' | 'podium' | 'basement';
+      parkingGstPct?: number;
+      effectiveFrom?: string;
+      reason?: string;
+      applyToAvailableUnits?: boolean;
+    },
+  ) {
+    return this.setupService.upsertPriceList(tenant.id, body, user?.id);
+  }
+
+  @Get('price-list/history')
+  @ApiOperation({ summary: 'Get price list revision & charge head audit history' })
+  getPriceAndChargeHistory(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('siteId') siteId?: string,
+  ) {
+    return this.setupService.getPriceAndChargeHistory(
+      tenant.id,
+      siteId ? parseInt(siteId, 10) : undefined,
+    );
+  }
+
   @Get('charge-heads')
   @ApiOperation({ summary: 'List standard other-charge heads' })
   getChargeHeads(
@@ -378,10 +422,11 @@ export class SetupController {
   @ApiOperation({ summary: 'Update charge head' })
   updateChargeHead(
     @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
     @Param('id', ParseIntPipe) id: number,
     @Body() body: any,
   ) {
-    return this.setupService.updateChargeHead(tenant.id, id, body);
+    return this.setupService.updateChargeHead(tenant.id, id, body, user?.id);
   }
 
   @Delete('charge-heads/:id')
@@ -389,9 +434,10 @@ export class SetupController {
   @ApiOperation({ summary: 'Delete charge head' })
   deleteChargeHead(
     @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.setupService.deleteChargeHead(tenant.id, id);
+    return this.setupService.deleteChargeHead(tenant.id, id, user?.id);
   }
 
   // ── 7. PAY STAGES & SCHEMES ──────────────────────────────────────────────
@@ -504,6 +550,17 @@ export class SetupController {
     @Body() body: any,
   ) {
     return this.setupService.updateScheme(tenant.id, id, body);
+  }
+
+  @Delete('schemes/:id')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Delete (soft-delete) payment scheme' })
+  deleteScheme(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: any,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.setupService.deleteScheme(tenant.id, id, user?.id);
   }
 
   // ── 8. SALES DROPDOWN MASTERS ───────────────────────────────────────────

@@ -184,7 +184,25 @@ export default function UsersManagementPage() {
         axios.get("/masters/sites").catch(() => ({ data: [] })),
       ]);
       const rData = rolesRes.data?.data || rolesRes.data || [];
-      setAssignableRoles(Array.isArray(rData) ? rData : []);
+      const rawRoles: RoleOption[] = Array.isArray(rData) ? rData : [];
+      const allowedOrder: Array<{ aliases: string[]; label: string }> = [
+        { aliases: ["super_admin"], label: "Super Admin" },
+        { aliases: ["admin"], label: "Admin" },
+        { aliases: ["sales_head"], label: "Sales Head" },
+        { aliases: ["sales_exec", "sales_executive"], label: "Sales Executive" },
+        { aliases: ["site_engineer", "sitemgr"], label: "Site Engineer" },
+        { aliases: ["staff_on_site", "site_staff", "employee"], label: "Staff on Site" },
+      ];
+      const dedupedRoles: RoleOption[] = [];
+      for (const slot of allowedOrder) {
+        const match =
+          rawRoles.find((r) => slot.aliases.includes((r.code || "").toLowerCase().trim())) ||
+          rawRoles.find((r) => (r.name || "").toLowerCase().trim() === slot.label.toLowerCase());
+        if (match && !dedupedRoles.some((d) => d.id === match.id)) {
+          dedupedRoles.push({ ...match, name: slot.label });
+        }
+      }
+      setAssignableRoles(dedupedRoles);
 
       const sData = sitesRes.data?.data || sitesRes.data || [];
       setSitesList(Array.isArray(sData) ? sData : []);
