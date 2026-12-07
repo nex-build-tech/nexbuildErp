@@ -3,7 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { eq, and, sql, desc, inArray, lt } from 'drizzle-orm';
+import { eq, and, sql, desc, inArray, lt, isNull } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '../../database/schema';
 import { RealtyPricingService } from '../common/pricing.service';
@@ -344,7 +344,8 @@ export class RealtyInventoryService {
       .where(
         and(
           eq(schema.reParkingSlots.tenantId, tenantId),
-          eq(schema.reParkingSlots.siteId, siteId)
+          eq(schema.reParkingSlots.siteId, siteId),
+          isNull(schema.reParkingSlots.deletedAt)
         )
       )
       .orderBy(schema.reParkingSlots.slotNo);
@@ -412,7 +413,8 @@ export class RealtyInventoryService {
       const slot = await this.db.db.query.reParkingSlots.findFirst({
         where: and(
           eq(schema.reParkingSlots.id, dto.parkingSlotId),
-          eq(schema.reParkingSlots.tenantId, tenantId)
+          eq(schema.reParkingSlots.tenantId, tenantId),
+          isNull(schema.reParkingSlots.deletedAt)
         ),
       });
       if (slot) {

@@ -50,9 +50,12 @@ export interface UserItem {
     primaryColor?: string | null;
   } | null;
   assignedSites?: Array<{
-    siteId: number;
-    siteCode: string;
-    siteName: string;
+    id?: number;
+    siteId?: number;
+    code?: string;
+    siteCode?: string;
+    name?: string;
+    siteName?: string;
     companyName?: string | null;
   }>;
   profileCompleted?: boolean;
@@ -277,7 +280,13 @@ export default function UsersManagementPage() {
       tenantId: user.tenant ? String(user.tenant.id) : "",
       password: "",
       status: user.status === "inactive" ? "inactive" : "active",
-      siteIds: (user.assignedSites || []).map((s) => s.siteId),
+      siteIds: Array.from(
+        new Set(
+          (user.assignedSites || [])
+            .map((s) => Number(s.id ?? s.siteId))
+            .filter((id) => Number.isInteger(id) && id > 0),
+        ),
+      ),
     });
     setModalOpen(true);
   };
@@ -299,6 +308,14 @@ export default function UsersManagementPage() {
 
     setSaving(true);
     try {
+      const cleanSiteIds = Array.from(
+        new Set(
+          (formData.siteIds || [])
+            .map(Number)
+            .filter((id) => Number.isInteger(id) && id > 0),
+        ),
+      );
+
       if (editingUser) {
         // Update user
         const payload: Record<string, any> = {
@@ -306,7 +323,7 @@ export default function UsersManagementPage() {
           email: formData.email.trim(),
           roleId: Number(formData.roleId),
           status: formData.status,
-          siteIds: formData.siteIds,
+          siteIds: cleanSiteIds,
         };
         if (formData.phone.trim()) {
           payload.phone = formData.phone.trim();
@@ -325,7 +342,7 @@ export default function UsersManagementPage() {
           email: formData.email.trim(),
           roleId: Number(formData.roleId),
           status: formData.status,
-          siteIds: formData.siteIds,
+          siteIds: cleanSiteIds,
         };
         if (formData.phone.trim()) {
           payload.phone = formData.phone.trim();
@@ -741,13 +758,13 @@ export default function UsersManagementPage() {
                         <td className="py-3 px-4">
                           {u.assignedSites && u.assignedSites.length > 0 ? (
                             <div className="flex flex-wrap gap-1 max-w-[200px]">
-                              {u.assignedSites.slice(0, 2).map((s) => (
+                              {u.assignedSites.slice(0, 2).map((s, idx) => (
                                 <span
-                                  key={s.siteId}
-                                  title={s.siteName}
+                                  key={s.id ?? s.siteId ?? idx}
+                                  title={s.name ?? s.siteName}
                                   className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-900 font-mono text-[10px] font-semibold"
                                 >
-                                  {s.siteCode}
+                                  {s.code ?? s.siteCode}
                                 </span>
                               ))}
                               {u.assignedSites.length > 2 && (

@@ -294,7 +294,7 @@ export class SetupController {
     body: {
       siteId: number;
       wingId?: number;
-      type: 'open' | 'stilt' | 'podium' | 'basement';
+      type: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       slotNo: string;
       price: number;
     },
@@ -311,6 +311,16 @@ export class SetupController {
     @Body() body: any,
   ) {
     return this.setupService.updateParkingSlot(tenant.id, id, body);
+  }
+
+  @Delete('parking-slots/site/:siteId')
+  @Permissions(PERMISSIONS.REALTY_PLAN_MANAGE)
+  @ApiOperation({ summary: 'Delete all non-booked parking slots for a project/site' })
+  deleteAllParkingSlotsForSite(
+    @CurrentTenant() tenant: TenantContext,
+    @Param('siteId', ParseIntPipe) siteId: number,
+  ) {
+    return this.setupService.deleteAllParkingSlotsForSite(tenant.id, siteId);
   }
 
   @Delete('parking-slots/:id')
@@ -333,11 +343,12 @@ export class SetupController {
     body: {
       siteId: number;
       wingId?: number;
-      type: 'open' | 'stilt' | 'podium' | 'basement';
+      type: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       prefix: string;
       from: number;
       to: number;
       price: number;
+      replaceExisting?: boolean;
     },
   ) {
     return this.setupService.bulkGenerateParkingSlots(tenant.id, body, user?.id);
@@ -366,7 +377,7 @@ export class SetupController {
       floorRiseRate: number;
       floorRiseFromFloor?: number;
       parkingPrice: number;
-      parkingType?: 'open' | 'stilt' | 'podium' | 'basement';
+      parkingType?: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       parkingGstPct?: number;
       effectiveFrom?: string;
       reason?: string;

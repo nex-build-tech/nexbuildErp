@@ -185,7 +185,7 @@ export class SetupService implements OnModuleInit {
           floor_rise_rate DECIMAL(15,2) NOT NULL DEFAULT 0.00,
           floor_rise_from_floor INT NOT NULL DEFAULT 4,
           parking_price DECIMAL(15,2) NOT NULL DEFAULT 0.00,
-          parking_type ENUM('open', 'stilt', 'podium', 'basement') NOT NULL DEFAULT 'stilt',
+          parking_type ENUM('open', 'stilt', 'podium', 'basement', 'tower') NOT NULL DEFAULT 'stilt',
           parking_gst_pct DECIMAL(7,4) NOT NULL DEFAULT 5.0000,
           effective_from TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
           effective_to TIMESTAMP NULL,
@@ -198,6 +198,20 @@ export class SetupService implements OnModuleInit {
           INDEX re_price_lists_active_idx (tenant_id, site_id, is_active)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
+
+      // Ensure 'tower' parking type is supported on existing tables
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_parking_slots
+            MODIFY COLUMN type ENUM('open', 'stilt', 'podium', 'basement', 'tower') NOT NULL;
+        `);
+      } catch {}
+      try {
+        await this.dbService.db.execute(sql`
+          ALTER TABLE re_price_lists
+            MODIFY COLUMN parking_type ENUM('open', 'stilt', 'podium', 'basement', 'tower') NOT NULL DEFAULT 'stilt';
+        `);
+      } catch {}
     } catch (err) {
       console.error('Failed to initialize re_sales_dropdown_masters:', err);
     }
@@ -936,7 +950,7 @@ export class SetupService implements OnModuleInit {
     data: {
       siteId: number;
       wingId?: number;
-      type: 'open' | 'stilt' | 'podium' | 'basement';
+      type: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       slotNo: string;
       price: number;
     },
@@ -966,7 +980,7 @@ export class SetupService implements OnModuleInit {
     id: number,
     data: {
       slotNo?: string;
-      type?: 'open' | 'stilt' | 'podium' | 'basement';
+      type?: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       price?: number | string;
       status?: 'available' | 'hold' | 'booked';
     }
@@ -1016,19 +1030,68 @@ export class SetupService implements OnModuleInit {
     return { success: true, message: `Parking slot ${slot.slotNo} deleted successfully` };
   }
 
+  async deleteAllParkingSlotsForSite(tenantId: number, siteId: number) {
+    const existingSlots = await this.dbService.db
+      .select({
+        id: reParkingSlots.id,
+        status: reParkingSlots.status,
+      })
+      .from(reParkingSlots)
+      .where(
+        and(
+          eq(reParkingSlots.tenantId, tenantId),
+          eq(reParkingSlots.siteId, siteId),
+          isNull(reParkingSlots.deletedAt),
+        ),
+      );
+
+    if (existingSlots.length === 0) {
+      return { success: true, deletedCount: 0, message: 'No parking slots found for this project.' };
+    }
+
+    const bookedCount = existingSlots.filter((s) => s.status === 'booked').length;
+    if (bookedCount > 0) {
+      throw new BadRequestException(
+        `Cannot delete all parking bays because ${bookedCount} bay(s) are currently booked. Unlink or cancel those bookings first.`,
+      );
+    }
+
+    await this.dbService.db
+      .update(reParkingSlots)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(
+        and(
+          eq(reParkingSlots.tenantId, tenantId),
+          eq(reParkingSlots.siteId, siteId),
+          isNull(reParkingSlots.deletedAt),
+        ),
+      );
+
+    return {
+      success: true,
+      deletedCount: existingSlots.length,
+      message: `Deleted ${existingSlots.length} parking bay(s) for this project.`,
+    };
+  }
+
   async bulkGenerateParkingSlots(
     tenantId: number,
     data: {
       siteId: number;
       wingId?: number;
-      type: 'open' | 'stilt' | 'podium' | 'basement';
+      type: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       prefix: string;
       from: number;
       to: number;
       price: number;
+      replaceExisting?: boolean;
     },
     userId?: number,
   ) {
+    if (data.replaceExisting) {
+      await this.deleteAllParkingSlotsForSite(tenantId, data.siteId);
+    }
+
     const slots = [];
     for (let i = data.from; i <= data.to; i++) {
       const padNum = String(i).padStart(2, '0');
@@ -1127,7 +1190,7 @@ export class SetupService implements OnModuleInit {
       floorRiseRate: number;
       floorRiseFromFloor?: number;
       parkingPrice: number;
-      parkingType?: 'open' | 'stilt' | 'podium' | 'basement';
+      parkingType?: 'open' | 'stilt' | 'podium' | 'basement' | 'tower';
       parkingGstPct?: number;
       effectiveFrom?: string;
       reason?: string;

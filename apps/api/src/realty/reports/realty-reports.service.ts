@@ -1132,7 +1132,10 @@ export class RealtyReportsService {
       }
     }
 
-    const conditions = [eq(schema.reParkingSlots.tenantId, tenantId)];
+    const conditions = [
+      eq(schema.reParkingSlots.tenantId, tenantId),
+      isNull(schema.reParkingSlots.deletedAt),
+    ];
     if (allowedSiteIds !== null) {
       conditions.push(inArray(schema.reParkingSlots.siteId, allowedSiteIds));
     }
