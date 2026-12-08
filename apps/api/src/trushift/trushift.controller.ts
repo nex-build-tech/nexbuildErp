@@ -37,6 +37,7 @@ import {
   CreateOverrideRequestDto,
   CreateRegularizationDto,
   LockMusterRollDto,
+  RequestAccountDeletionDto,
   RequestDecisionDto,
   UpsertLeaveTypeDto,
   UpsertShiftDto,
@@ -591,5 +592,40 @@ export class TrushiftController {
       month,
       siteId ? parseInt(siteId, 10) : undefined,
     );
+  }
+
+  // ── ACCOUNT DEACTIVATION & ADMIN DELETION APPROVAL ─────────────────────────
+  @Post('account-deletion-request')
+  @ApiOperation({ summary: 'Immediately deactivate the signed-in user and submit an account deletion request for admin approval' })
+  requestAccountDeletion(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser('id') userId: number,
+    @Body() dto: RequestAccountDeletionDto,
+  ) {
+    return this.trushiftAdminService.requestAccountDeletion(tenant, userId, dto);
+  }
+
+  @Get('account-deletion-requests')
+  @UseGuards(PermissionsGuard)
+  @Permissions(PERMISSIONS.TRUSHIFT_STAFF_MANAGE)
+  @ApiOperation({ summary: 'List employee account deletion requests for admin review' })
+  getAccountDeletionRequests(
+    @CurrentTenant() tenant: TenantContext,
+    @Query('status') status?: string,
+  ) {
+    return this.trushiftAdminService.getAccountDeletionRequests(tenant, status);
+  }
+
+  @Patch('account-deletion-requests/:id/decision')
+  @UseGuards(PermissionsGuard)
+  @Permissions(PERMISSIONS.TRUSHIFT_STAFF_MANAGE)
+  @ApiOperation({ summary: 'Approve (permanently delete ID) or reject (reactivate) an account deletion request' })
+  decideAccountDeletionRequest(
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser('id') reviewerId: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RequestDecisionDto,
+  ) {
+    return this.trushiftAdminService.decideAccountDeletionRequest(tenant, id, reviewerId, dto);
   }
 }

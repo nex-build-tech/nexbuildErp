@@ -98,6 +98,26 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         );
       `);
 
+      await conn.query(`
+        CREATE TABLE IF NOT EXISTS \`account_deletion_requests\` (
+          \`id\` bigint AUTO_INCREMENT NOT NULL,
+          \`uuid\` varchar(36) NOT NULL,
+          \`tenant_id\` bigint NOT NULL,
+          \`user_id\` bigint NOT NULL,
+          \`reason\` varchar(500) NULL,
+          \`status\` enum('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+          \`reviewed_by_id\` bigint NULL,
+          \`reviewed_at\` timestamp NULL,
+          \`reviewer_note\` varchar(500) NULL,
+          \`created_at\` timestamp NOT NULL DEFAULT (now()),
+          \`updated_at\` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+          CONSTRAINT \`account_deletion_requests_id\` PRIMARY KEY(\`id\`),
+          CONSTRAINT \`account_deletion_requests_uuid_unique\` UNIQUE(\`uuid\`),
+          INDEX \`acct_del_tenant_user_idx\` (\`tenant_id\`, \`user_id\`, \`status\`),
+          INDEX \`acct_del_tenant_status_idx\` (\`tenant_id\`, \`status\`, \`created_at\`)
+        );
+      `);
+
       const [rtCols] = await conn.query<any[]>("SHOW COLUMNS FROM `refresh_tokens` LIKE 'tenant_id'");
       if (rtCols.length === 0) {
         await conn.query('ALTER TABLE `refresh_tokens` ADD COLUMN `tenant_id` bigint NULL AFTER `id`');

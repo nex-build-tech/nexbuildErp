@@ -1429,6 +1429,28 @@ export const demoRequests = mysqlTable(
   ]
 );
 
+// ── 52. ACCOUNT DELETION REQUESTS ────────────────────────────────────────────
+export const accountDeletionRequests = mysqlTable(
+  'account_deletion_requests',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    uuid: varchar('uuid', { length: 36 }).notNull().unique(),
+    tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
+    userId: bigint('user_id', { mode: 'number' }).notNull(),
+    reason: varchar('reason', { length: 500 }),
+    status: mysqlEnum('status', ['pending', 'approved', 'rejected']).default('pending').notNull(),
+    reviewedById: bigint('reviewed_by_id', { mode: 'number' }),
+    reviewedAt: timestamp('reviewed_at'),
+    reviewerNote: varchar('reviewer_note', { length: 500 }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('acct_del_tenant_user_idx').on(table.tenantId, table.userId, table.status),
+    index('acct_del_tenant_status_idx').on(table.tenantId, table.status, table.createdAt),
+  ]
+);
+
 // ── REALTY TABLES (MODULES 1–5 + TENANT_MODULES) ──────────────────────────
 export * from './realty';
 

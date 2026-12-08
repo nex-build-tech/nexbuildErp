@@ -10,6 +10,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-o
 import { DatabaseService } from '../database/database.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  accountDeletionRequests,
   attendanceRegularizations,
   attendanceShifts,
   auditLogs,
@@ -19,9 +20,11 @@ import {
   leaveRequests,
   leaveTypes,
   musterRollLocks,
+  refreshTokens,
   roles,
   sites,
   staffAttendanceLogs,
+  userFcmTokens,
   userShiftAssignments,
   users,
   userSites,
@@ -36,6 +39,7 @@ import {
   CreateOverrideRequestDto,
   CreateRegularizationDto,
   LockMusterRollDto,
+  RequestAccountDeletionDto,
   RequestDecisionDto,
   UpsertLeaveTypeDto,
   UpsertShiftDto,
@@ -2043,5 +2047,243 @@ export class TrushiftAdminService {
       );
     }
     return lines.join('\r\n');
+  }
+
+  // ── SELF-SERVICE ACCOUNT DEACTIVATION & ADMIN DELETION APPROVAL ────────────
+  async requestAccountDeletion(
+    tenant: TenantContext,
+    userId: number,
+    dto: RequestAccountDeletionDto,
+  ) {
+    const [target] = await this.databaseService.db
+      .select({
+        user: users,
+        roleCode: roles.code,
+      })
+      .from(users)
+      .innerJoin(roles, eq(users.roleId, roles.id))
+      .where(and(eq(users.id, userId), eq(users.tenantId, tenant.id), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!target) {
+      throw new NotFoundException('User account not found in this workspace.');
+    }
+    if ((target.roleCode || '').toLowerCase() === 'super_admin') {
+      throw new ForbiddenException('Super Administrator accounts cannot be deleted from mobile.');
+    }
+
+    const [existingPending] = await this.databaseService.db
+      .select()
+      .from(accountDeletionRequests)
+      .where(
+        and(
+          eq(accountDeletionRequests.tenantId, tenant.id),
+          eq(accountDeletionRequests.userId, userId),
+          eq(accountDeletionRequests.status, 'pending'),
+        ),
+      )
+      .limit(1);
+
+    const requestUuid = existingPending?.uuid ?? randomUUID();
+    const cleanedReason = dto.reason?.trim() || 'Requested account deletion from TrueShift mobile app';
+
+    if (!existingPending) {
+      await this.databaseService.db.insert(accountDeletionRequests).values({
+        uuid: requestUuid,
+        tenantId: tenant.id,
+        userId,
+        reason: cleanedReason,
+        status: 'pending',
+      });
+    }
+
+    // Immediately deactivate user account & revoke active tokens/push registrations.
+    await this.databaseService.db
+      .update(users)
+      .set({ status: 'inactive' })
+      .where(and(eq(users.id, userId), eq(users.tenantId, tenant.id)));
+
+    await this.databaseService.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+
+    await this.databaseService.db
+      .update(userFcmTokens)
+      .set({ isActive: false })
+      .where(eq(userFcmTokens.userId, userId));
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId,
+      action: 'account_deletion.requested',
+      entity: 'user',
+      entityId: target.user.uuid,
+      diffJson: {
+        requestUuid,
+        previousStatus: target.user.status,
+        newStatus: 'inactive',
+        reason: cleanedReason,
+      },
+    });
+
+    void this.notificationsService?.createNotification(tenant.id, {
+      roleCode: 'admin',
+      type: 'TRUSHIFT_ACCOUNT_DELETION',
+      title: `Account Deletion Request: ${target.user.fullName}`,
+      message: `${target.user.fullName} (@${target.user.username}) deactivated their account and requested permanent ID deletion.`,
+      data: {
+        uuid: requestUuid,
+        userId,
+        link: '/trushift/staff',
+      },
+    });
+
+    return {
+      uuid: requestUuid,
+      status: 'pending',
+      accountStatus: 'inactive',
+      message: 'Your account has been deactivated and your deletion request was sent to your administrator.',
+    };
+  }
+
+  async getAccountDeletionRequests(tenant: TenantContext, status?: string) {
+    const conditions = [eq(accountDeletionRequests.tenantId, tenant.id)];
+    if (status && status !== 'all') {
+      conditions.push(eq(accountDeletionRequests.status, status as any));
+    }
+
+    const rows = await this.databaseService.db
+      .select({
+        id: accountDeletionRequests.id,
+        uuid: accountDeletionRequests.uuid,
+        userId: accountDeletionRequests.userId,
+        reason: accountDeletionRequests.reason,
+        status: accountDeletionRequests.status,
+        reviewedById: accountDeletionRequests.reviewedById,
+        reviewedAt: accountDeletionRequests.reviewedAt,
+        reviewerNote: accountDeletionRequests.reviewerNote,
+        createdAt: accountDeletionRequests.createdAt,
+        updatedAt: accountDeletionRequests.updatedAt,
+        userName: users.fullName,
+        username: users.username,
+        userEmail: users.email,
+        userPhone: users.phone,
+        userStatus: users.status,
+        userDeletedAt: users.deletedAt,
+        roleName: roles.name,
+      })
+      .from(accountDeletionRequests)
+      .innerJoin(users, eq(accountDeletionRequests.userId, users.id))
+      .leftJoin(roles, eq(users.roleId, roles.id))
+      .where(and(...conditions))
+      .orderBy(desc(accountDeletionRequests.createdAt))
+      .limit(200);
+
+    return rows;
+  }
+
+  async decideAccountDeletionRequest(
+    tenant: TenantContext,
+    id: number,
+    reviewerId: number,
+    dto: RequestDecisionDto,
+  ) {
+    const [reqRow] = await this.databaseService.db
+      .select()
+      .from(accountDeletionRequests)
+      .where(and(eq(accountDeletionRequests.id, id), eq(accountDeletionRequests.tenantId, tenant.id)))
+      .limit(1);
+
+    if (!reqRow) {
+      throw new NotFoundException('Account deletion request not found.');
+    }
+    if (reqRow.status !== 'pending') {
+      throw new BadRequestException('This account deletion request has already been processed.');
+    }
+    if (reqRow.userId === reviewerId) {
+      throw new ForbiddenException('You cannot approve or reject your own deletion request.');
+    }
+
+    const [targetUser] = await this.databaseService.db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, reqRow.userId), eq(users.tenantId, tenant.id)))
+      .limit(1);
+
+    if (!targetUser) {
+      throw new NotFoundException('Requested user account not found.');
+    }
+
+    const now = new Date();
+    const note = dto.reviewerNote?.trim() || null;
+
+    await this.databaseService.db
+      .update(accountDeletionRequests)
+      .set({
+        status: dto.status,
+        reviewedById: reviewerId,
+        reviewedAt: now,
+        reviewerNote: note,
+      })
+      .where(and(eq(accountDeletionRequests.id, id), eq(accountDeletionRequests.tenantId, tenant.id)));
+
+    if (dto.status === 'approved') {
+      await this.databaseService.db
+        .update(users)
+        .set({
+          deletedAt: targetUser.deletedAt ?? now,
+          status: 'inactive',
+        })
+        .where(and(eq(users.id, reqRow.userId), eq(users.tenantId, tenant.id)));
+
+      await this.databaseService.db
+        .delete(userSites)
+        .where(eq(userSites.userId, reqRow.userId));
+
+      await this.databaseService.db
+        .update(refreshTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(refreshTokens.userId, reqRow.userId), isNull(refreshTokens.revokedAt)));
+
+      await this.databaseService.db
+        .update(userFcmTokens)
+        .set({ isActive: false })
+        .where(eq(userFcmTokens.userId, reqRow.userId));
+    } else {
+      await this.databaseService.db
+        .update(users)
+        .set({ status: 'active' })
+        .where(
+          and(
+            eq(users.id, reqRow.userId),
+            eq(users.tenantId, tenant.id),
+            isNull(users.deletedAt),
+          ),
+        );
+    }
+
+    await this.databaseService.db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      userId: reviewerId,
+      action: dto.status === 'approved' ? 'account_deletion.approved' : 'account_deletion.rejected',
+      entity: 'user',
+      entityId: targetUser.uuid,
+      diffJson: {
+        requestId: id,
+        requestUuid: reqRow.uuid,
+        targetUserId: reqRow.userId,
+        decision: dto.status,
+        reviewerNote: note,
+      },
+    });
+
+    return {
+      id,
+      uuid: reqRow.uuid,
+      userId: reqRow.userId,
+      status: dto.status,
+      accountStatus: dto.status === 'approved' ? 'deleted' : 'active',
+    };
   }
 }

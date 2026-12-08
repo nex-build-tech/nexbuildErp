@@ -558,4 +558,17 @@ class ErpApiClient {
         : '';
     await _request('DELETE', '/notifications/fcm-token$suffix');
   }
+
+  // ── ACCOUNT DELETION ──────────────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> requestAccountDeletion({String? reason}) {
+    final trimmed = reason?.trim();
+    return _request(
+      'POST',
+      '/trushift/account-deletion-request',
+      body: {
+        if (trimmed != null && trimmed.isNotEmpty) 'reason': trimmed,
+      },
+    );
+  }
 }

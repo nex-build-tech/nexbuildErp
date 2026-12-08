@@ -7,6 +7,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
 import '../providers/profile_provider.dart';
 import 'widgets/assigned_locations_card.dart';
+import 'widgets/delete_account_dialog.dart';
 import 'widgets/employment_info_card.dart';
 import 'widgets/logout_dialog.dart';
 import 'widgets/profile_header.dart';
@@ -119,6 +120,37 @@ class ProfileScreen extends ConsumerWidget {
                       color: AppColors.error,
                       width: 1.2,
                     ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppSpacing.borderRadiusInput,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SizedBox(
+                width: double.infinity,
+                height: AppSpacing.primaryButtonHeight,
+                child: TextButton.icon(
+                  onPressed: () {
+                    showDialog<void>(
+                      context: context,
+                      builder: (ctx) => const DeleteAccountDialog(),
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.delete_forever_rounded,
+                    size: 18.0,
+                    color: AppColors.error,
+                  ),
+                  label: Text(
+                    'Delete Account',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: AppColors.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    backgroundColor: AppColors.errorContainer,
                     shape: const RoundedRectangleBorder(
                       borderRadius: AppSpacing.borderRadiusInput,
                     ),
