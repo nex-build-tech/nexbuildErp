@@ -1,6 +1,7 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, OnModuleInit, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { demoRequests } from '../database/schema';
 
@@ -33,8 +34,27 @@ export class CreateDemoRequestDto {
 
 @ApiTags('public')
 @Controller('public')
-export class PublicDemoController {
+export class PublicDemoController implements OnModuleInit {
   constructor(private readonly databaseService: DatabaseService) {}
+
+  async onModuleInit() {
+    await this.databaseService.db.execute(sql`
+      CREATE TABLE IF NOT EXISTS demo_requests (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        company VARCHAR(200) NULL,
+        contact VARCHAR(150) NOT NULL,
+        focus VARCHAR(120) NOT NULL DEFAULT 'Both Construction & Realty',
+        source VARCHAR(64) NOT NULL DEFAULT 'nexbuild_landing',
+        status ENUM('new', 'contacted', 'scheduled', 'closed') NOT NULL DEFAULT 'new',
+        notes TEXT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX demo_requests_status_idx (status),
+        INDEX demo_requests_created_idx (created_at)
+      )
+    `);
+  }
 
   @Post('demo-requests')
   @HttpCode(HttpStatus.CREATED)
