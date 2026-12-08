@@ -128,7 +128,7 @@ const Select = ({
   defaultValue,
   onChange,
   name,
-  searchable = true,
+  searchable,
   searchPlaceholder = "Search...",
   ...rest
 }: SelectProps) => {
@@ -155,6 +155,8 @@ const Select = ({
     return [...fromData, ...fromChildren];
   }, [data, children]);
 
+  const isSearchable = searchable ?? parsedOptions.length > 6;
+
   const isControlled = value !== undefined;
   const currentValue = isControlled
     ? value === null
@@ -168,12 +170,12 @@ const Select = ({
   );
 
   const filteredOptions = useMemo(() => {
-    if (!searchable || !searchQuery.trim()) return parsedOptions;
+    if (!isSearchable || !searchQuery.trim()) return parsedOptions;
     const q = searchQuery.toLowerCase().trim();
     return parsedOptions.filter((opt) =>
       extractText(opt.label).toLowerCase().includes(q),
     );
-  }, [parsedOptions, searchQuery, searchable]);
+  }, [parsedOptions, searchQuery, isSearchable]);
 
   // Position dropdown when opened
   useEffect(() => {
@@ -217,13 +219,13 @@ const Select = ({
         (opt) => String(opt.value) === currentValue,
       );
       setHighlightedIndex(idx >= 0 ? idx : 0);
-      if (searchable) {
+      if (isSearchable) {
         requestAnimationFrame(() => {
           searchInputRef.current?.focus();
         });
       }
     }
-  }, [isOpen, searchable]);
+  }, [isOpen, isSearchable]);
 
   // Close on outside click
   useEffect(() => {
@@ -416,7 +418,7 @@ const Select = ({
               onKeyDown={handleKeyDown}
               className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-750"
             >
-              {searchable && (
+              {isSearchable && (
                 <div className="flex items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-dark-500">
                   <MagnifyingGlassIcon className="size-4 shrink-0 text-gray-400 dark:text-dark-300" />
                   <input
