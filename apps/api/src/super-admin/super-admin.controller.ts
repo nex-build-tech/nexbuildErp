@@ -167,4 +167,19 @@ export class SuperAdminController {
   ) {
     return this.superAdminService.updateTenantModules(id, dto.modules, callerId);
   }
+
+  @Get('demo-requests')
+  @ApiOperation({ summary: 'List all Book a Demo requests from landing pages' })
+  async getDemoRequests() {
+    return this.superAdminService.getDemoRequests();
+  }
+
+  @Patch('demo-requests/:id')
+  @ApiOperation({ summary: 'Update status or notes for a demo request' })
+  async updateDemoRequest(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { status: 'new' | 'contacted' | 'scheduled' | 'closed'; notes?: string },
+  ) {
+    return this.superAdminService.updateDemoRequestStatus(id, body.status, body.notes);
+  }
 }

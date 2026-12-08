@@ -15,6 +15,7 @@ import NexBuildHorizontal from "@/assets/nexbuild-horizontal.svg?react";
 import NexBuildHorizontalWhite from "@/assets/nexbuild-horizontal-white.svg?react";
 import { HeroPreview } from "./HeroPreview";
 import { Select } from "@/components/ui";
+import axios from "@/utils/axios";
 import {
   ENGINE_TABS,
   LIFECYCLE_STEPS,
@@ -41,6 +42,8 @@ export default function LandingPage() {
         : null;
   const [activeEngine, setActiveEngine] = useState<EngineTab["id"]>("construction");
   const [demoSubmitted, setDemoSubmitted] = useState(false);
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [formState, setFormState] = useState({
     name: "",
     company: "",
@@ -51,10 +54,25 @@ export default function LandingPage() {
   const currentEngine =
     ENGINE_TABS.find((tab) => tab.id === activeEngine) ?? ENGINE_TABS[0];
 
-  const handleDemoSubmit = (e: FormEvent) => {
+  const handleDemoSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!formState.name.trim() || !formState.contact.trim()) return;
-    setDemoSubmitted(true);
+    if (!formState.name.trim() || !formState.contact.trim() || demoSubmitting) return;
+    setDemoSubmitting(true);
+    setDemoError(null);
+    try {
+      await axios.post("/public/demo-requests", {
+        name: formState.name.trim(),
+        company: formState.company.trim() || undefined,
+        contact: formState.contact.trim(),
+        focus: formState.focus,
+        source: "nexbuild_landing",
+      });
+      setDemoSubmitted(true);
+    } catch {
+      setDemoError("Unable to submit right now. Please email nexbuildtechnologies@gmail.com or call +919987470854.");
+    } finally {
+      setDemoSubmitting(false);
+    }
   };
 
   return (
@@ -534,9 +552,21 @@ export default function LandingPage() {
 
                     <button
                       type="submit"
-                      className="w-full rounded-xl bg-[#E8A33D] px-5 py-3 text-sm font-bold text-[#12263F] shadow-sm transition hover:bg-[#d9932c]"
+
                     >
-                      Request Demo
+                    {demoError && (
+                      <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                        {demoError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={demoSubmitting}
+                      className="w-full rounded-xl bg-[#E8A33D] px-5 py-3 text-sm font-bold text-[#12263F] shadow-sm transition hover:bg-[#d9932c] disabled:opacity-60"
+                    >
+                      {demoSubmitting ? "Submitting..." : "Request Demo"}
+                    </button>
                     </button>
                   </form>
                 )}
@@ -576,7 +606,33 @@ export default function LandingPage() {
           </div>
           <div className="border-t border-white/10">
             <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-xs text-[#AFC0D4]/80 sm:flex-row sm:px-6 lg:px-8">
-              <p>© {new Date().getFullYear()} NexBuild Technologies. All rights reserved.</p>
+              <p>
+                © {new Date().getFullYear()} NexBuild ERP • Powered by{" "}
+                <a
+                  href="https://nex-build.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-white hover:underline"
+                >
+                  NexBuild Technologies
+                </a>
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-4">
+                <a href="mailto:nexbuildtechnologies@gmail.com" className="hover:text-white">
+                  nexbuildtechnologies@gmail.com
+                </a>
+                <a href="tel:+919987470854" className="hover:text-white">
+                  +919987470854
+                </a>
+                <a
+                  href="https://nex-build.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white"
+                >
+                  nex-build.com
+                </a>
+              </div>
               <p>GST • Section 194C TDS • RERA Compliant • Tally Prime XML</p>
             </div>
           </div>

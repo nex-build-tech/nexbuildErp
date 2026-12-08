@@ -1408,6 +1408,27 @@ export const userFcmTokens = mysqlTable(
   ]
 );
 
+// ── 51. DEMO REQUESTS (PUBLIC LANDING PAGE) ─────────────────────────────────
+export const demoRequests = mysqlTable(
+  'demo_requests',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().autoincrement(),
+    name: varchar('name', { length: 150 }).notNull(),
+    company: varchar('company', { length: 200 }),
+    contact: varchar('contact', { length: 150 }).notNull(),
+    focus: varchar('focus', { length: 120 }).default('Both Construction & Realty').notNull(),
+    source: varchar('source', { length: 64 }).default('nexbuild_landing').notNull(),
+    status: mysqlEnum('status', ['new', 'contacted', 'scheduled', 'closed']).default('new').notNull(),
+    notes: text('notes'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index('demo_requests_status_idx').on(table.status),
+    index('demo_requests_created_idx').on(table.createdAt),
+  ]
+);
+
 // ── REALTY TABLES (MODULES 1–5 + TENANT_MODULES) ──────────────────────────
 export * from './realty';
 

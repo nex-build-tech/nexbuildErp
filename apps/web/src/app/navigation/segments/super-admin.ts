@@ -22,6 +22,13 @@ export const superAdmin: NavigationTree = {
       icon: "superAdmin.tenants",
     },
     {
+      id: "superAdmin.demoRequests",
+      path: "/super-admin/demo-requests",
+      type: "item",
+      title: "Demo Requests",
+      icon: "superAdmin.tenants",
+    },
+    {
       id: "superAdmin.roles",
       path: "/masters/roles",
       type: "item",

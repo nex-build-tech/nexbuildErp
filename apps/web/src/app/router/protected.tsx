@@ -325,6 +325,12 @@ const protectedRoutes: RouteObject = {
               }),
             },
             {
+              path: "demo-requests",
+              lazy: async () => ({
+                Component: (await import("@/app/pages/super-admin/demo-requests")).default,
+              }),
+            },
+            {
               path: "documentation",
               element: <SalesMasterGuard />,
               children: [
@@ -756,6 +762,12 @@ const protectedRoutes: RouteObject = {
               path: "users",
               lazy: async () => ({
                 Component: (await import("@/app/pages/super-admin/users")).default,
+              }),
+            },
+            {
+              path: "demo-requests",
+              lazy: async () => ({
+                Component: (await import("@/app/pages/super-admin/demo-requests")).default,
               }),
             },
             {

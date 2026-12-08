@@ -20,6 +20,7 @@ import {
   tenantModules,
   auditLogs,
   workspaceHandoffTokens,
+  demoRequests,
 } from '../database/schema';
 import { eq, desc, count, and, isNull, inArray, ne } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'crypto';
@@ -1226,5 +1227,40 @@ export class SuperAdminService implements OnModuleInit {
     }
 
     return this.getTenantModules(tenantId);
+  }
+
+  async getDemoRequests() {
+    return this.databaseService.db
+      .select()
+      .from(demoRequests)
+      .orderBy(desc(demoRequests.createdAt));
+  }
+
+  async updateDemoRequestStatus(
+    id: number,
+    status: 'new' | 'contacted' | 'scheduled' | 'closed',
+    notes?: string,
+  ) {
+    const [existing] = await this.databaseService.db
+      .select()
+      .from(demoRequests)
+      .where(eq(demoRequests.id, id));
+    if (!existing) {
+      throw new NotFoundException(`Demo request #${id} not found`);
+    }
+
+    await this.databaseService.db
+      .update(demoRequests)
+      .set({
+        status,
+        ...(notes !== undefined ? { notes } : {}),
+      })
+      .where(eq(demoRequests.id, id));
+
+    const [updated] = await this.databaseService.db
+      .select()
+      .from(demoRequests)
+      .where(eq(demoRequests.id, id));
+    return updated;
   }
 }

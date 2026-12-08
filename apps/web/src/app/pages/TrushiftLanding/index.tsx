@@ -166,14 +166,38 @@ export default function TrushiftLandingPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500">
-        <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>© {new Date().getFullYear()} TruShift • NexBuild ERP</span>
-          <div className="flex items-center gap-4">
-            <Link to="/trushift-app/privacy-policy" className="hover:text-slate-300">
+      <footer className="border-t border-slate-800/80 py-6 text-center text-xs text-slate-400">
+        <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span>
+            © {new Date().getFullYear()} TruShift • Powered by{" "}
+            <a
+              href="https://nex-build.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-slate-200 hover:underline"
+            >
+              NexBuild Technologies
+            </a>
+          </span>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <a href="mailto:nexbuildtechnologies@gmail.com" className="hover:text-slate-200">
+              nexbuildtechnologies@gmail.com
+            </a>
+            <a href="tel:+919987470854" className="hover:text-slate-200">
+              +919987470854
+            </a>
+            <a
+              href="https://nex-build.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-200"
+            >
+              nex-build.com
+            </a>
+            <Link to="/trushift-app/privacy-policy" className="hover:text-slate-200">
               Privacy Policy
             </Link>
-            <a href="/trushift/trushift.apk" download="trushift.apk" className="hover:text-slate-300">
+            <a href="/trushift/trushift.apk" download="trushift.apk" className="hover:text-slate-200">
               Download APK
             </a>
           </div>
