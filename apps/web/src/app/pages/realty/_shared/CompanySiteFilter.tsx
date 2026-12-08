@@ -33,10 +33,38 @@ export interface SiteOption {
   companyName?: string | null;
   companyCode?: string | null;
   city?: string;
+  pincode?: string | null;
   address?: string;
   logoUrl?: string | null;
+  reraNo?: string | null;
+  projectCompanyName?: string | null;
+  projectAddress?: string | null;
+  projectPhone?: string | null;
+  projectEmail?: string | null;
+  projectCin?: string | null;
+  projectGstin?: string | null;
+  projectPan?: string | null;
   status?: string;
   deletedAt?: string | null;
+}
+
+function buildSiteDetailsEntry(s: SiteOption) {
+  const fullSiteAddress = [s.address, s.city, s.pincode].filter(Boolean).join(", ");
+  return {
+    id: s.id,
+    siteId: s.id,
+    siteName: s.name,
+    name: s.projectCompanyName || s.name || s.companyName || undefined,
+    legalName: s.projectCompanyName || s.name || s.companyName || undefined,
+    address: s.projectAddress || fullSiteAddress || undefined,
+    phone: s.projectPhone || undefined,
+    email: s.projectEmail || undefined,
+    cin: s.projectCin || undefined,
+    gstin: s.projectGstin || undefined,
+    pan: s.projectPan || undefined,
+    reraNo: s.reraNo || undefined,
+    logoUrl: s.logoUrl || null,
+  };
 }
 
 export const REALTY_STORAGE_SITE_KEY = "builderp_realty_selected_site_id";
@@ -155,12 +183,15 @@ export function useCompanySite(options: UseCompanySiteOptions = {}) {
 
         try {
           const logosMap: Record<string, string> = {};
+          const detailsMap: Record<string, ReturnType<typeof buildSiteDetailsEntry>> = {};
           for (const s of validSites) {
             if (s.logoUrl && typeof s.logoUrl === "string" && s.logoUrl.trim()) {
               logosMap[String(s.id)] = s.logoUrl.trim();
             }
+            detailsMap[String(s.id)] = buildSiteDetailsEntry(s);
           }
           localStorage.setItem("builderp_realty_site_logos_map", JSON.stringify(logosMap));
+          localStorage.setItem("builderp_realty_site_details_map", JSON.stringify(detailsMap));
         } catch {}
 
         // Retrieve saved company & site preferences
@@ -233,8 +264,17 @@ export function useCompanySite(options: UseCompanySiteOptions = {}) {
         } else {
           localStorage.removeItem("builderp_realty_selected_site_logo");
         }
+        if (current) {
+          localStorage.setItem(
+            "builderp_realty_selected_site_data",
+            JSON.stringify(buildSiteDetailsEntry(current))
+          );
+        } else {
+          localStorage.removeItem("builderp_realty_selected_site_data");
+        }
       } else {
         localStorage.removeItem("builderp_realty_selected_site_logo");
+        localStorage.removeItem("builderp_realty_selected_site_data");
       }
     } catch {}
   }, [selectedSiteId, sites]);

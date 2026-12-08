@@ -46,7 +46,10 @@ interface LetterItem {
   templateId?: number;
   templateType: string;
   templateName?: string;
+  siteId?: number | null;
   siteName?: string | null;
+  projectLogoUrl?: string | null;
+  projectDetails?: any;
   issueDate: string;
   sentVia?: string | null;
   subject?: string | null;
@@ -523,7 +526,10 @@ export default function RealtyCustomerLettersPage() {
                                 `Letter-${ltr.letterNo || ltr.id}`,
                                 generateLetterPrintHtml({
                                   letter: ltr,
+                                  company: ltr.projectDetails,
+                                  siteId: ltr.siteId ?? siteFilter.selectedSiteId,
                                   siteName: ltr.siteName || undefined,
+                                  projectLogoUrl: ltr.projectLogoUrl || undefined,
                                 }),
                               );
                             }}
@@ -719,7 +725,10 @@ export default function RealtyCustomerLettersPage() {
                         `Letter-${viewingLetter.letterNo || viewingLetter.id}`,
                         generateLetterPrintHtml({
                           letter: viewingLetter,
+                          company: viewingLetter.projectDetails,
+                          siteId: viewingLetter.siteId ?? siteFilter.selectedSiteId,
                           siteName: viewingLetter.siteName || undefined,
+                          projectLogoUrl: viewingLetter.projectLogoUrl || undefined,
                         }),
                       )
                     }
@@ -743,7 +752,10 @@ export default function RealtyCustomerLettersPage() {
                   dangerouslySetInnerHTML={{
                     __html: generateLetterPrintHtml({
                       letter: viewingLetter,
+                      company: viewingLetter.projectDetails,
+                      siteId: viewingLetter.siteId ?? siteFilter.selectedSiteId,
                       siteName: viewingLetter.siteName || undefined,
+                      projectLogoUrl: viewingLetter.projectLogoUrl || undefined,
                     }),
                   }}
                 />

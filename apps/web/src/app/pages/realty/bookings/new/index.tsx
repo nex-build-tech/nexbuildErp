@@ -129,9 +129,12 @@ export default function RealtyNewBookingPage() {
   const [discountPct, setDiscountPct] = useState<number>(0);
   const [flatDiscountAmt, setFlatDiscountAmt] = useState<number>(0);
   const [adjustedAgreementValue, setAdjustedAgreementValue] = useState<string>("");
+  const [gstRateOverride, setGstRateOverride] = useState<string>("");
+  const [discountReason, setDiscountReason] = useState<string>("");
 
   // Step 5: Charges & Parking
   const [selectedParkingSlotId, setSelectedParkingSlotId] = useState<number | "">("");
+  const [adjustedParkingCharges, setAdjustedParkingCharges] = useState<string>("");
 
   // Step 6: Booking Amount
   const [bookingAmount, setBookingAmount] = useState<number | "">("");
@@ -328,6 +331,12 @@ export default function RealtyNewBookingPage() {
           flatDiscountAmt: flatDiscountAmt || 0,
           adjustedAgreementValue:
             adjustedAgreementValue !== "" ? Number(adjustedAgreementValue) : undefined,
+          gstRateOverride:
+            gstRateOverride !== "" ? Number(gstRateOverride) : undefined,
+          adjustedParkingCharges:
+            selectedParkingSlotId && adjustedParkingCharges !== ""
+              ? Number(adjustedParkingCharges)
+              : undefined,
           parkingSlotId: selectedParkingSlotId ? Number(selectedParkingSlotId) : undefined,
         });
         const data = res.data?.data || res.data;
@@ -340,7 +349,17 @@ export default function RealtyNewBookingPage() {
     };
 
     fetchPreview();
-  }, [selectedProjectId, selectedUnitId, selectedSchemeId, discountPct, flatDiscountAmt, adjustedAgreementValue, selectedParkingSlotId]);
+  }, [
+    selectedProjectId,
+    selectedUnitId,
+    selectedSchemeId,
+    discountPct,
+    flatDiscountAmt,
+    adjustedAgreementValue,
+    gstRateOverride,
+    adjustedParkingCharges,
+    selectedParkingSlotId,
+  ]);
 
   // Co-applicant helpers
   const addCoApplicant = () => {
@@ -449,11 +468,20 @@ export default function RealtyNewBookingPage() {
         flatDiscountAmt: flatDiscountAmt || 0,
         adjustedAgreementValue:
           adjustedAgreementValue !== "" ? Number(adjustedAgreementValue) : undefined,
+        gstRateOverride:
+          gstRateOverride !== "" ? Number(gstRateOverride) : undefined,
+        adjustedParkingCharges:
+          selectedParkingSlotId && adjustedParkingCharges !== ""
+            ? Number(adjustedParkingCharges)
+            : undefined,
+        discountReason: discountReason.trim() || undefined,
         parkingSlotId: selectedParkingSlotId ? Number(selectedParkingSlotId) : undefined,
         bookingAmount,
         paymentMode,
         referenceNo,
-        remarks,
+        remarks: [remarks.trim(), discountReason.trim() ? `Discount/Adj Remark: ${discountReason.trim()}` : ""]
+          .filter(Boolean)
+          .join(" | "),
         applicant: {
           ...applicant,
           pan: applicant.pan ? applicant.pan.toUpperCase() : undefined,
@@ -1273,6 +1301,44 @@ export default function RealtyNewBookingPage() {
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 font-mono font-bold text-primary-700 dark:text-primary-300"
                   />
                 </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-dark-300">
+                      Adjust GST (%)
+                    </label>
+                    {gstRateOverride !== "" && (
+                      <button
+                        type="button"
+                        onClick={() => setGstRateOverride("")}
+                        className="text-[11px] font-semibold text-primary-600 hover:underline"
+                      >
+                        Reset Auto
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="28"
+                    placeholder="Auto (1% < ₹45L, else 5%)"
+                    value={gstRateOverride}
+                    onChange={(e) => setGstRateOverride(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 font-mono font-bold text-slate-800 dark:text-dark-100"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-dark-300 mb-1">
+                    Remark for Discount / Adjusted Agreement Value
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Special management approval / below 45L affordable rate"
+                    value={discountReason}
+                    onChange={(e) => setDiscountReason(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1375,22 +1441,58 @@ export default function RealtyNewBookingPage() {
             </div>
 
             {/* Parking Slot Selection */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
-                Allocate Parking Slot (Stilt / Covered)
-              </label>
-              <select
-                value={selectedParkingSlotId}
-                onChange={(e) => setSelectedParkingSlotId(e.target.value ? Number(e.target.value) : "")}
-                className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
-              >
-                <option value="">-- No Dedicated Parking Slot --</option>
-                {parkingSlots.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    Slot {p.slotNo} ({p.type.toUpperCase()}) - ₹{parseFloat(p.price).toLocaleString("en-IN")}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
+                  Allocate Parking Slot (Stilt / Covered)
+                </label>
+                <select
+                  value={selectedParkingSlotId}
+                  onChange={(e) => {
+                    const nextId = e.target.value ? Number(e.target.value) : "";
+                    setSelectedParkingSlotId(nextId);
+                    setAdjustedParkingCharges("");
+                  }}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
+                >
+                  <option value="">-- No Dedicated Parking Slot --</option>
+                  {parkingSlots.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Slot {p.slotNo} ({p.type.toUpperCase()}) - ₹{parseFloat(p.price).toLocaleString("en-IN")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedParkingSlotId !== "" && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200">
+                      Parking Value (₹)
+                    </label>
+                    {adjustedParkingCharges !== "" && (
+                      <button
+                        type="button"
+                        onClick={() => setAdjustedParkingCharges("")}
+                        className="text-[11px] font-semibold text-primary-600 hover:underline"
+                      >
+                        Reset Default
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="1000"
+                    min="0"
+                    placeholder={`Default: ₹${Number(
+                      parkingSlots.find((p) => p.id === Number(selectedParkingSlotId))?.price || 0,
+                    ).toLocaleString("en-IN")}`}
+                    value={adjustedParkingCharges}
+                    onChange={(e) => setAdjustedParkingCharges(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 font-mono font-bold text-slate-900 dark:text-dark-100"
+                  />
+                </div>
+              )}
             </div>
 
             {/* 16 Charge Heads Breakdown */}
@@ -1563,8 +1665,15 @@ export default function RealtyNewBookingPage() {
                   <span className="text-slate-500">Parking Slot:</span>
                   <span>
                     {parkingSlots.find((p) => p.id === Number(selectedParkingSlotId))?.slotNo || "None"}
+                    {selectedParkingSlotId && previewCalc ? ` (₹${previewCalc.parkingCharges.toLocaleString("en-IN")})` : ""}
                   </span>
                 </div>
+                {discountReason.trim() && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Discount/Adj Remark:</span>
+                    <span className="font-medium text-right">{discountReason}</span>
+                  </div>
+                )}
               </div>
 
               {/* Applicant Summary */}

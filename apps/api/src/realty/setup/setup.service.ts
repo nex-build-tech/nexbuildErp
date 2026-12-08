@@ -130,6 +130,19 @@ export class SetupService implements OnModuleInit {
           ALTER TABLE re_project_settings ADD COLUMN brochure_url TEXT NULL;
         `);
       } catch {}
+      for (const colSql of [
+        sql`ALTER TABLE re_project_settings ADD COLUMN company_name VARCHAR(255) NULL;`,
+        sql`ALTER TABLE re_project_settings ADD COLUMN address TEXT NULL;`,
+        sql`ALTER TABLE re_project_settings ADD COLUMN phone VARCHAR(50) NULL;`,
+        sql`ALTER TABLE re_project_settings ADD COLUMN email VARCHAR(150) NULL;`,
+        sql`ALTER TABLE re_project_settings ADD COLUMN cin VARCHAR(50) NULL;`,
+        sql`ALTER TABLE re_project_settings ADD COLUMN gstin VARCHAR(30) NULL;`,
+        sql`ALTER TABLE re_project_settings ADD COLUMN pan VARCHAR(20) NULL;`,
+      ]) {
+        try {
+          await this.dbService.db.execute(colSql);
+        } catch {}
+      }
       try {
         await this.dbService.db.execute(sql`
           ALTER TABLE re_project_settings
@@ -307,6 +320,13 @@ export class SetupService implements OnModuleInit {
       cpTagValidityDays: parseNumber(data.cpTagValidityDays, 60),
       letterheadHtml: data.letterheadHtml || null,
       bankDetailsText: data.bankDetailsText || null,
+      companyName: data.companyName ? String(data.companyName).trim() : null,
+      address: data.address ? String(data.address).trim() : null,
+      phone: data.phone ? String(data.phone).trim() : null,
+      email: data.email ? String(data.email).trim() : null,
+      cin: data.cin ? String(data.cin).trim().toUpperCase() : null,
+      gstin: data.gstin ? String(data.gstin).trim().toUpperCase() : null,
+      pan: data.pan ? String(data.pan).trim().toUpperCase() : null,
       logoUrl: data.logoUrl || null,
       bannerUrl: data.bannerUrl || null,
       imagesJson: data.imagesJson ? (typeof data.imagesJson === 'string' ? data.imagesJson : JSON.stringify(data.imagesJson)) : null,

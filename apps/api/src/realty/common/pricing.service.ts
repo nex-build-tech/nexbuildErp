@@ -16,6 +16,7 @@ export interface CostSheetCalculationInput {
   registrationPct?: number | undefined; // default 1.0%
   registrationCap?: number | undefined; // default ₹30,000 cap
   gstRate?: number | undefined; // default 5.0% for residential under-construction
+  gstRateOverride?: number | undefined; // optional manual override for GST %
   otherCharges?: Array<{
     code: string;
     name: string;
@@ -153,8 +154,19 @@ export class RealtyPricingService {
       ? Math.round((netAgreementValue - calculatedNetAgreementValue) * 100) / 100
       : 0;
 
-    // GST on under-construction property (default 5.0%)
-    const gstPct = input.gstRate !== undefined ? Number(input.gstRate) : 5.0;
+    // GST on under-construction property (1.0% if Net Agreement < ₹45,00,000, else default 5.0% or project setting; adjustable via gstRateOverride)
+    const hasGstOverride =
+      input.gstRateOverride !== undefined &&
+      input.gstRateOverride !== null &&
+      !isNaN(Number(input.gstRateOverride)) &&
+      Number(input.gstRateOverride) >= 0;
+    const gstPct = hasGstOverride
+      ? Number(input.gstRateOverride)
+      : netAgreementValue < 4500000
+        ? 1.0
+        : input.gstRate !== undefined
+          ? Number(input.gstRate)
+          : 5.0;
     const gstAmt = Math.round(netAgreementValue * (gstPct / 100) * 100) / 100;
 
     // Stamp duty (default 6.0%)

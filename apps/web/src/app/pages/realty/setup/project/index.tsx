@@ -158,6 +158,13 @@ export default function ProjectSetupWizardPage() {
     cpTagValidityDays: 60,
     letterheadHtml: "",
     bankDetailsText: "",
+    companyName: "",
+    address: "",
+    phone: "",
+    email: "",
+    cin: "",
+    gstin: "",
+    pan: "",
     logoUrl: "",
     bannerUrl: "",
     brochureUrl: "",
@@ -347,6 +354,13 @@ export default function ProjectSetupWizardPage() {
             cpTagValidityDays: data.cpTagValidityDays ?? 60,
             letterheadHtml: data.letterheadHtml || "",
             bankDetailsText: data.bankDetailsText || "",
+            companyName: data.companyName || "",
+            address: data.address || "",
+            phone: data.phone || "",
+            email: data.email || "",
+            cin: data.cin || "",
+            gstin: data.gstin || "",
+            pan: data.pan || "",
             logoUrl: data.logoUrl || "",
             bannerUrl: data.bannerUrl || "",
             brochureUrl: data.brochureUrl || "",
@@ -369,6 +383,13 @@ export default function ProjectSetupWizardPage() {
             cpTagValidityDays: 60,
             letterheadHtml: "",
             bankDetailsText: "",
+            companyName: "",
+            address: "",
+            phone: "",
+            email: "",
+            cin: "",
+            gstin: "",
+            pan: "",
             logoUrl: "",
             bannerUrl: "",
             brochureUrl: "",
@@ -392,6 +413,13 @@ export default function ProjectSetupWizardPage() {
           cpTagValidityDays: 60,
           letterheadHtml: "",
           bankDetailsText: "",
+          companyName: "",
+          address: "",
+          phone: "",
+          email: "",
+          cin: "",
+          gstin: "",
+          pan: "",
           logoUrl: "",
           bannerUrl: "",
           brochureUrl: "",
@@ -519,6 +547,28 @@ export default function ProjectSetupWizardPage() {
           localStorage.removeItem("builderp_realty_selected_site_logo");
         }
         localStorage.setItem("builderp_realty_site_logos_map", JSON.stringify(logosMap));
+
+        const rawDetailsMap = localStorage.getItem("builderp_realty_site_details_map");
+        const detailsMap = rawDetailsMap ? JSON.parse(rawDetailsMap) : {};
+        const fullSiteAddress = [currentSite?.address, currentSite?.city, currentSite?.pincode].filter(Boolean).join(", ");
+        const updatedDetails = {
+          id: selectedSiteId,
+          siteId: selectedSiteId,
+          siteName: currentSite?.name,
+          name: settingsData.companyName.trim() || currentSite?.name || currentSite?.companyName || undefined,
+          legalName: settingsData.companyName.trim() || currentSite?.name || currentSite?.companyName || undefined,
+          address: settingsData.address.trim() || fullSiteAddress || undefined,
+          phone: settingsData.phone.trim() || undefined,
+          email: settingsData.email.trim() || undefined,
+          cin: settingsData.cin.trim().toUpperCase() || undefined,
+          gstin: settingsData.gstin.trim().toUpperCase() || undefined,
+          pan: settingsData.pan.trim().toUpperCase() || undefined,
+          reraNo: settingsData.reraNo.trim() || undefined,
+          logoUrl: settingsData.logoUrl.trim() || null,
+        };
+        detailsMap[String(selectedSiteId)] = updatedDetails;
+        localStorage.setItem("builderp_realty_site_details_map", JSON.stringify(detailsMap));
+        localStorage.setItem("builderp_realty_selected_site_data", JSON.stringify(updatedDetails));
       } catch {}
       setSettingsSuccessNotice("Project compliance, statutory parameters, and branding saved successfully!");
       setTimeout(() => setSettingsSuccessNotice(null), 5000);
@@ -1403,6 +1453,109 @@ export default function ProjectSetupWizardPage() {
                         {settingsSuccessNotice}
                       </div>
                     )}
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-dark-700 bg-slate-50/70 dark:bg-dark-800/40 p-4 space-y-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-dark-100">
+                        Project Letterhead &amp; Statutory Details
+                      </h4>
+                      <p className="text-xs text-slate-500 dark:text-dark-400">
+                        Name, address, phone, CIN, GSTIN, and PAN displayed on all customer letters, notices, and documents for {currentSite?.name}.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Project / Entity Name (for Letters)
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsData.companyName}
+                          onChange={(e) => setSettingsData({ ...settingsData, companyName: e.target.value })}
+                          placeholder={currentSite?.name || "e.g. Kings Builders & Developers"}
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Phone Number
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsData.phone}
+                          onChange={(e) => setSettingsData({ ...settingsData, phone: e.target.value })}
+                          placeholder="e.g. +91 22 6123 4567"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Email Address
+                        </label>
+                        <input
+                          type="email"
+                          value={settingsData.email}
+                          onChange={(e) => setSettingsData({ ...settingsData, email: e.target.value })}
+                          placeholder="e.g. sales@project.com"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          Project / Office Address
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsData.address}
+                          onChange={(e) => setSettingsData({ ...settingsData, address: e.target.value })}
+                          placeholder={[currentSite?.address, currentSite?.city, currentSite?.pincode].filter(Boolean).join(", ") || "Full project or office address"}
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          CIN
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsData.cin}
+                          onChange={(e) => setSettingsData({ ...settingsData, cin: e.target.value.toUpperCase() })}
+                          placeholder="e.g. U45200MH2012PTC234567"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm font-mono uppercase"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          GSTIN
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsData.gstin}
+                          onChange={(e) => setSettingsData({ ...settingsData, gstin: e.target.value.toUpperCase() })}
+                          placeholder="e.g. 27AABCK3333C1Z3"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm font-mono uppercase"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
+                          PAN
+                        </label>
+                        <input
+                          type="text"
+                          value={settingsData.pan}
+                          onChange={(e) => setSettingsData({ ...settingsData, pan: e.target.value.toUpperCase() })}
+                          placeholder="e.g. AABCK3333C"
+                          className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm font-mono uppercase"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

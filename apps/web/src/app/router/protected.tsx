@@ -21,10 +21,19 @@ function SmartRedirect() {
   if (roleCode.includes("crm") || roleCode.includes("collection")) {
     return <Navigate to="/realty/post-sales" replace />;
   }
-  if (roleCode === "employee" || roleCode === "staff") {
+  if (
+    roleCode === "employee" ||
+    roleCode === "staff" ||
+    roleCode === "projects_head" ||
+    roleCode === "project_head"
+  ) {
     return (
       <Navigate
-        to={isAttendanceEnabled(tenant?.modules) ? "/trushift/dashboard" : "/dashboards/home"}
+        to={
+          roleCode === "projects_head" || roleCode === "project_head" || isAttendanceEnabled(tenant?.modules)
+            ? "/trushift/dashboard"
+            : "/dashboards/home"
+        }
         replace
       />
     );
@@ -45,7 +54,12 @@ function AttendanceGuard() {
   const { tenant, user } = useAuthContext();
   const attendanceEnabled = isAttendanceEnabled(tenant?.modules);
   const roleCode = getRoleCode(user?.role);
-  if (!attendanceEnabled && roleCode !== "super_admin") {
+  if (
+    !attendanceEnabled &&
+    roleCode !== "super_admin" &&
+    roleCode !== "projects_head" &&
+    roleCode !== "project_head"
+  ) {
     return <Navigate to="/realty/dashboard" replace />;
   }
   return <Outlet />;
@@ -58,7 +72,9 @@ function AttendanceAdminGuard() {
     roleCode !== "super_admin" &&
     roleCode !== "admin" &&
     roleCode !== "administrator" &&
-    roleCode !== "boss"
+    roleCode !== "boss" &&
+    roleCode !== "projects_head" &&
+    roleCode !== "project_head"
   ) {
     return <Navigate to="/trushift/dashboard" replace />;
   }

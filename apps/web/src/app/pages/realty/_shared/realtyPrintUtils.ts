@@ -67,21 +67,58 @@ export function getSelectedCompanyDetails(): RealtyCompanyDetails | null {
 }
 
 /**
- * Resolves the effective company to use on prints:
- * User's currently selected company takes top priority!
+ * Retrieve the project-specific letterhead details from global storage (synced from Project Setup)
  */
-export function resolveEffectiveCompany(targetCompany?: RealtyCompanyDetails): RealtyCompanyDetails {
-  const selectedComp = getSelectedCompanyDetails();
-  if (selectedComp && selectedComp.id) {
-    return {
-      ...DEFAULT_REALTY_COMPANY,
-      ...(targetCompany || {}),
-      ...selectedComp,
-    };
+export function getProjectDetails(siteId?: number | null): RealtyCompanyDetails | null {
+  try {
+    if (siteId) {
+      const rawMap = localStorage.getItem("builderp_realty_site_details_map");
+      if (rawMap) {
+        const parsed = JSON.parse(rawMap);
+        const mapped = parsed?.[String(siteId)];
+        if (mapped && typeof mapped === "object") {
+          return mapped;
+        }
+      }
+    }
+    const rawSelected = localStorage.getItem("builderp_realty_selected_site_data");
+    if (rawSelected) {
+      const parsed = JSON.parse(rawSelected);
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function stripEmptyFields(obj?: RealtyCompanyDetails | null): RealtyCompanyDetails {
+  if (!obj) return {};
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      out[k] = v;
+    }
   }
+  return out as RealtyCompanyDetails;
+}
+
+/**
+ * Resolves the effective entity details to use on prints:
+ * Project Setup details (for the selected/target project) take top priority,
+ * falling back to selected company and then default details.
+ */
+export function resolveEffectiveCompany(
+  targetCompany?: RealtyCompanyDetails,
+  siteId?: number | null
+): RealtyCompanyDetails {
+  const selectedComp = getSelectedCompanyDetails();
+  const projectDetails = getProjectDetails(siteId);
   return {
     ...DEFAULT_REALTY_COMPANY,
-    ...(targetCompany || {}),
+    ...(selectedComp && selectedComp.id ? stripEmptyFields(selectedComp) : {}),
+    ...stripEmptyFields(projectDetails),
+    ...stripEmptyFields(targetCompany),
   };
 }
 
@@ -174,8 +211,8 @@ export function getActiveCompanyLogo(company?: RealtyCompanyDetails): string | n
 /**
  * Helper to get the active company name for headers
  */
-export function getActiveCompanyName(company?: RealtyCompanyDetails): string {
-  const eff = resolveEffectiveCompany(company);
+export function getActiveCompanyName(company?: RealtyCompanyDetails, siteId?: number | null): string {
+  const eff = resolveEffectiveCompany(company, siteId);
   return eff.legalName || eff.name || 'Kings Builders & Developers';
 }
 
@@ -192,16 +229,20 @@ export function buildStandardLetterheadHtml(options: {
   siteId?: number | null;
   projectLogoUrl?: string | null;
 }): string {
-  const company = resolveEffectiveCompany(options.company);
-  const logoUrl = getProjectLogo(options.siteId, options.projectLogoUrl);
+  const company = resolveEffectiveCompany(options.company, options.siteId);
+  const logoUrl = getProjectLogo(options.siteId, options.projectLogoUrl ?? company.logoUrl);
   const companyName = company.legalName || company.name || 'Kings Builders & Developers';
-  const siteName = options.siteName || 'Kings Heights Tower A & B, Pune';
+  const siteName = options.siteName || (company as any).siteName || 'Kings Heights Tower A & B, Pune';
   const reraNo = company.reraNo || 'P52100012345';
   const currentDate = options.date || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const logoHtml = logoUrl
     ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
     : '';
+
+  const contactParts: string[] = [];
+  if (company.phone) contactParts.push(`<strong>Phone:</strong> ${company.phone}`);
+  if (company.email) contactParts.push(`<strong>Email:</strong> ${company.email}`);
 
   return `
     <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px;">
@@ -214,6 +255,7 @@ export function buildStandardLetterheadHtml(options: {
             ${companyName}
           </div>
           ${company.address ? `<div style="font-size: 10px; color: #475569; margin-top: 2px; line-height: 1.4;">${company.address}</div>` : ''}
+          ${contactParts.length > 0 ? `<div style="font-size: 10px; color: #475569; margin-top: 2px; line-height: 1.4;">${contactParts.join(' &nbsp;|&nbsp; ')}</div>` : ''}
           <div style="font-size: 10px; color: #475569; margin-top: 2px; line-height: 1.4;">
             Site: ${siteName} &nbsp;|&nbsp; MahaRERA Reg No: <strong>${reraNo}</strong>
           </div>
@@ -250,15 +292,18 @@ export function generateLetterPrintHtml(options: {
   projectLogoUrl?: string | null;
 }): string {
   const { letter } = options;
+  const effectiveSiteId = options.siteId ?? letter.siteId ?? null;
+  const effectiveCompanyInput = options.company || letter.projectDetails;
+  const resolvedEntity = resolveEffectiveCompany(effectiveCompanyInput, effectiveSiteId);
   const headerHtml = buildStandardLetterheadHtml({
     title: 'OFFICIAL COMMUNICATION',
     subTitle: letter.templateType ? `Category: ${letter.templateType.toUpperCase()}` : undefined,
     refNo: letter.letterNo || `LTR-${letter.id}`,
     date: letter.issueDate ? new Date(letter.issueDate).toLocaleDateString('en-IN') : undefined,
-    company: options.company,
+    company: effectiveCompanyInput,
     siteName: letter.siteName || options.siteName,
-    siteId: options.siteId ?? letter.siteId,
-    projectLogoUrl: options.projectLogoUrl ?? letter.projectLogoUrl ?? letter.site?.logoUrl,
+    siteId: effectiveSiteId,
+    projectLogoUrl: options.projectLogoUrl ?? letter.projectLogoUrl ?? letter.projectDetails?.logoUrl ?? letter.site?.logoUrl,
   });
 
   const subject = letter.subject || `NOTICE / COMMUNICATION - UNIT ${letter.unitNo || 'ALLOTTED'}`;
@@ -301,7 +346,7 @@ export function generateLetterPrintHtml(options: {
     <!-- Signatures -->
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 40px; padding-top: 14px; border-top: 1px solid #e2e8f0;">
       <div>
-        <div style="font-weight: 700; font-size: 11px; color: #0f172a;">${options.company?.legalName || options.company?.name || 'Kings Builders & Developers'}</div>
+        <div style="font-weight: 700; font-size: 11px; color: #0f172a;">${resolvedEntity.legalName || resolvedEntity.name || 'Kings Builders & Developers'}</div>
         <div style="font-size: 10px; color: #64748b;">Customer Relationship Management</div>
       </div>
       <div style="text-align: center; width: 200px;">

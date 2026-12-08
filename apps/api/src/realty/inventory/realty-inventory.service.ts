@@ -3,7 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { eq, and, sql, desc, inArray, lt, isNull } from 'drizzle-orm';
+import { eq, and, ne, sql, desc, inArray, lt, isNull } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '../../database/schema';
 import { RealtyPricingService } from '../common/pricing.service';
@@ -118,6 +118,65 @@ export class RealtyInventoryService {
       .where(and(...conditions))
       .orderBy(schema.reUnits.unitNo);
 
+    // 3b. Attach active Booking Ref & Customer Name for booked/allotted units
+    const unitIds = units.map((u) => u.id);
+    const bookingMap = new Map<
+      number,
+      { bookingId: number; bookingNo: string; bookingStatus: string; customerName: string | null }
+    >();
+
+    if (unitIds.length > 0) {
+      const bookingRows = await this.db.db
+        .select({
+          bookingId: schema.reBookings.id,
+          unitId: schema.reBookings.unitId,
+          bookingNo: schema.reBookings.bookingNo,
+          bookingStatus: schema.reBookings.status,
+          firstName: schema.reBookingApplicants.firstName,
+          lastName: schema.reBookingApplicants.lastName,
+        })
+        .from(schema.reBookings)
+        .leftJoin(
+          schema.reBookingApplicants,
+          and(
+            eq(schema.reBookingApplicants.bookingId, schema.reBookings.id),
+            eq(schema.reBookingApplicants.type, 'primary'),
+          ),
+        )
+        .where(
+          and(
+            eq(schema.reBookings.tenantId, tenantId),
+            inArray(schema.reBookings.unitId, unitIds),
+            ne(schema.reBookings.status, 'cancelled'),
+            isNull(schema.reBookings.deletedAt),
+          ),
+        )
+        .orderBy(desc(schema.reBookings.id));
+
+      for (const b of bookingRows) {
+        if (!bookingMap.has(b.unitId)) {
+          const fullName = [b.firstName, b.lastName].filter(Boolean).join(' ').trim() || null;
+          bookingMap.set(b.unitId, {
+            bookingId: b.bookingId,
+            bookingNo: b.bookingNo,
+            bookingStatus: b.bookingStatus,
+            customerName: fullName,
+          });
+        }
+      }
+    }
+
+    const enrichedUnits = units.map((u) => {
+      const b = bookingMap.get(u.id);
+      return {
+        ...u,
+        bookingId: b?.bookingId ?? null,
+        bookingNo: b?.bookingNo ?? null,
+        bookingStatus: b?.bookingStatus ?? null,
+        customerName: b?.customerName ?? null,
+      };
+    });
+
     // 4. Calculate unit status counts
     const allUnitsForCounts = await this.db.db
       .select({ status: schema.reUnits.status })
@@ -151,7 +210,7 @@ export class RealtyInventoryService {
 
     // 5. Structure Floors with Units for Elevation Display
     const floorElevation = floors.map((fl) => {
-      const floorUnits = units.filter((u) => u.floorId === fl.id);
+      const floorUnits = enrichedUnits.filter((u) => u.floorId === fl.id);
       return {
         ...fl,
         units: floorUnits,
@@ -163,7 +222,7 @@ export class RealtyInventoryService {
       selectedWingId: targetWingId,
       counts,
       floors: floorElevation,
-      allUnits: units,
+      allUnits: enrichedUnits,
     };
   }
 
@@ -376,6 +435,8 @@ export class RealtyInventoryService {
       discountPct?: number | undefined;
       flatDiscountAmt?: number | undefined;
       adjustedAgreementValue?: number | undefined;
+      gstRateOverride?: number | undefined;
+      adjustedParkingCharges?: number | undefined;
       parkingSlotId?: number | undefined;
     }
   ) {
@@ -474,6 +535,11 @@ export class RealtyInventoryService {
 
     const floorNo = floorRecord ? floorRecord.levelNo : 0;
 
+    const finalParkingCharges =
+      dto.adjustedParkingCharges !== undefined && dto.adjustedParkingCharges !== null && !isNaN(Number(dto.adjustedParkingCharges))
+        ? Math.max(0, Number(dto.adjustedParkingCharges))
+        : parkingCharges;
+
     const calcResult = this.pricingService.calculateCostSheet({
       carpetArea: parseFloat(unit.carpetArea || '0') || 0,
       baseRate: parseFloat(unit.baseRate || '0') || 0,
@@ -484,12 +550,13 @@ export class RealtyInventoryService {
       discountPct: dto.discountPct,
       flatDiscountAmt: dto.flatDiscountAmt,
       adjustedAgreementValue: dto.adjustedAgreementValue,
-      parkingCharges,
+      parkingCharges: finalParkingCharges,
       stampDutyPct: settings && settings.stampDutyPct ? parseFloat(settings.stampDutyPct) : 6.0,
       metroCessPct: settings && settings.metroCessPct ? parseFloat(settings.metroCessPct) : 1.0,
       registrationPct: settings && settings.registrationPct ? parseFloat(settings.registrationPct) : 1.0,
       registrationCap: settings && settings.registrationCap ? parseFloat(settings.registrationCap) : 30000,
       gstRate: settings && settings.gstRateUnderConstruction ? parseFloat(settings.gstRateUnderConstruction) : 5.0,
+      gstRateOverride: dto.gstRateOverride,
       otherCharges: chargeHeads.map((ch) => ({
         code: ch.code,
         name: ch.name,
@@ -531,6 +598,8 @@ export class RealtyInventoryService {
       discountPct?: number | undefined;
       flatDiscountAmt?: number | undefined;
       adjustedAgreementValue?: number | undefined;
+      gstRateOverride?: number | undefined;
+      adjustedParkingCharges?: number | undefined;
       parkingSlotId?: number | undefined;
       validDays?: number | undefined;
       remarks?: string | undefined;

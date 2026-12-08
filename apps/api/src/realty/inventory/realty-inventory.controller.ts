@@ -126,6 +126,8 @@ export class RealtyInventoryController {
       discountPct?: number;
       flatDiscountAmt?: number;
       adjustedAgreementValue?: number;
+      gstRateOverride?: number;
+      adjustedParkingCharges?: number;
       parkingSlotId?: number;
     }
   ) {
@@ -138,6 +140,14 @@ export class RealtyInventoryController {
       adjustedAgreementValue:
         dto.adjustedAgreementValue !== undefined && dto.adjustedAgreementValue !== null && String(dto.adjustedAgreementValue) !== ''
           ? Number(dto.adjustedAgreementValue)
+          : undefined,
+      gstRateOverride:
+        dto.gstRateOverride !== undefined && dto.gstRateOverride !== null && String(dto.gstRateOverride) !== ''
+          ? Number(dto.gstRateOverride)
+          : undefined,
+      adjustedParkingCharges:
+        dto.adjustedParkingCharges !== undefined && dto.adjustedParkingCharges !== null && String(dto.adjustedParkingCharges) !== ''
+          ? Number(dto.adjustedParkingCharges)
           : undefined,
       parkingSlotId: dto.parkingSlotId !== undefined ? Number(dto.parkingSlotId) : undefined,
     });
@@ -158,6 +168,8 @@ export class RealtyInventoryController {
       discountPct?: number;
       flatDiscountAmt?: number;
       adjustedAgreementValue?: number;
+      gstRateOverride?: number;
+      adjustedParkingCharges?: number;
       parkingSlotId?: number;
       validDays?: number;
       remarks?: string;
@@ -173,6 +185,14 @@ export class RealtyInventoryController {
       adjustedAgreementValue:
         dto.adjustedAgreementValue !== undefined && dto.adjustedAgreementValue !== null && String(dto.adjustedAgreementValue) !== ''
           ? Number(dto.adjustedAgreementValue)
+          : undefined,
+      gstRateOverride:
+        dto.gstRateOverride !== undefined && dto.gstRateOverride !== null && String(dto.gstRateOverride) !== ''
+          ? Number(dto.gstRateOverride)
+          : undefined,
+      adjustedParkingCharges:
+        dto.adjustedParkingCharges !== undefined && dto.adjustedParkingCharges !== null && String(dto.adjustedParkingCharges) !== ''
+          ? Number(dto.adjustedParkingCharges)
           : undefined,
       parkingSlotId: dto.parkingSlotId !== undefined ? Number(dto.parkingSlotId) : undefined,
       validDays: dto.validDays !== undefined ? Number(dto.validDays) : undefined,

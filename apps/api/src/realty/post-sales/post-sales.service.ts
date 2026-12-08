@@ -82,6 +82,9 @@ export interface CreateBookingDto {
   discountPct?: number | undefined;
   flatDiscountAmt?: number | undefined;
   adjustedAgreementValue?: number | undefined;
+  gstRateOverride?: number | undefined;
+  adjustedParkingCharges?: number | undefined;
+  discountReason?: string | undefined;
   parkingSlotId?: number | undefined;
   stampByBuilder?: boolean | undefined;
   regByBuilder?: boolean | undefined;
@@ -388,6 +391,11 @@ export class PostSalesService implements OnModuleInit {
       .where(eq(schema.reSchemeStages.schemeId, dto.schemeId))
       .orderBy(schema.rePayStages.sequence);
 
+    const finalParkingCharges =
+      dto.adjustedParkingCharges !== undefined && dto.adjustedParkingCharges !== null && !isNaN(Number(dto.adjustedParkingCharges))
+        ? Math.max(0, Number(dto.adjustedParkingCharges))
+        : parkingSlotPrice;
+
     // 6. Compute Accurate Financials via RealtyPricingService
     const calc = this.pricingService.calculateCostSheet({
       carpetArea: parseFloat(unit.carpetArea || '0') || 0,
@@ -399,12 +407,13 @@ export class PostSalesService implements OnModuleInit {
       discountPct: dto.discountPct,
       flatDiscountAmt: dto.flatDiscountAmt,
       adjustedAgreementValue: dto.adjustedAgreementValue,
-      parkingCharges: parkingSlotPrice,
+      parkingCharges: finalParkingCharges,
       stampDutyPct: settings && settings.stampDutyPct ? parseFloat(settings.stampDutyPct) : 6.0,
       metroCessPct: settings && settings.metroCessPct ? parseFloat(settings.metroCessPct) : 1.0,
       registrationPct: settings && settings.registrationPct ? parseFloat(settings.registrationPct) : 1.0,
       registrationCap: settings && settings.registrationCap ? parseFloat(settings.registrationCap) : 30000,
       gstRate: settings && settings.gstRateUnderConstruction ? parseFloat(settings.gstRateUnderConstruction) : 5.0,
+      gstRateOverride: dto.gstRateOverride,
       otherCharges: chargeHeads.map((ch) => ({
         code: ch.code,
         name: ch.name,
@@ -492,7 +501,7 @@ export class PostSalesService implements OnModuleInit {
       await this.db.db.insert(schema.reBookingParkings).values({
         bookingId,
         slotId: dto.parkingSlotId,
-        price: parkingSlotPrice.toFixed(2),
+        price: finalParkingCharges.toFixed(2),
       });
 
       await this.db.db
@@ -2236,6 +2245,14 @@ export class PostSalesService implements OnModuleInit {
 
     const templates = await this.getLetterTemplates(tenantId);
     const effectiveSiteId = b?.site?.id || unit?.siteId;
+    const projectSettings = effectiveSiteId
+      ? await this.db.db.query.reProjectSettings.findFirst({
+          where: and(
+            eq(schema.reProjectSettings.tenantId, tenantId),
+            eq(schema.reProjectSettings.siteId, effectiveSiteId)
+          ),
+        })
+      : null;
     const template = dto.templateId
       ? templates.find((t) => t.id === Number(dto.templateId))
       : templates.find((t) => t.type === dto.templateType && (t.siteId === null || t.siteId === effectiveSiteId));
@@ -2251,6 +2268,13 @@ export class PostSalesService implements OnModuleInit {
       ? new Date(b.bookingDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
       : today;
 
+    const resolvedCompanyName =
+      projectSettings?.companyName ||
+      (b as any)?.site?.name ||
+      (bookingDetail as any)?.company?.legalName ||
+      (bookingDetail as any)?.company?.name ||
+      'Kings Builders & Developers';
+
     const mergeValues: Record<string, string> = {
       customer_name: customerName,
       co_applicant_name: coApplicantName,
@@ -2263,7 +2287,7 @@ export class PostSalesService implements OnModuleInit {
       unit_no: unitNo,
       unit_type: unit?.unitType?.name || '',
       carpet_area: unit?.carpetArea ? `${unit.carpetArea} sq.ft.` : '',
-      rera_reg_no: 'P51800045678',
+      rera_reg_no: projectSettings?.reraNo || 'P51800045678',
       booking_no: b?.bookingNo || '',
       booking_date: bookingDate,
       agreement_value: agreementValue,
@@ -2272,7 +2296,7 @@ export class PostSalesService implements OnModuleInit {
       stage_name: 'Milestone Installment',
       due_date: today,
       bank_name: 'Lending Bank',
-      company_name: 'Kings Builders & Developers',
+      company_name: resolvedCompanyName,
       date: today,
       letter_no: 'PENDING',
     };
@@ -2343,7 +2367,28 @@ export class PostSalesService implements OnModuleInit {
         bookingNo: schema.reBookings.bookingNo,
         bookingDate: schema.reBookings.bookingDate,
         agreementValue: schema.reBookings.agreementValue,
+        siteId: schema.reUnits.siteId,
         siteName: schema.sites.name,
+        siteAddress: schema.sites.address,
+        siteCity: schema.sites.city,
+        sitePincode: schema.sites.pincode,
+        projectLogoUrl: schema.reProjectSettings.logoUrl,
+        projectCompanyName: schema.reProjectSettings.companyName,
+        projectAddress: schema.reProjectSettings.address,
+        projectPhone: schema.reProjectSettings.phone,
+        projectEmail: schema.reProjectSettings.email,
+        projectCin: schema.reProjectSettings.cin,
+        projectGstin: schema.reProjectSettings.gstin,
+        projectPan: schema.reProjectSettings.pan,
+        projectReraNo: schema.reProjectSettings.reraNo,
+        companyName: schema.companies.name,
+        companyLegalName: schema.companies.legalName,
+        companyAddress: schema.companies.address,
+        companyPhone: schema.companies.phone,
+        companyEmail: schema.companies.email,
+        companyCin: schema.companies.cin,
+        companyGstin: schema.companies.gstin,
+        companyPan: schema.companies.pan,
         unitNo: schema.reUnits.unitNo,
         carpetArea: schema.reUnits.carpetArea,
         wingName: schema.reWings.name,
@@ -2361,6 +2406,14 @@ export class PostSalesService implements OnModuleInit {
       .innerJoin(schema.reBookings, eq(schema.reLettersIssued.bookingId, schema.reBookings.id))
       .leftJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
       .leftJoin(schema.sites, eq(schema.reUnits.siteId, schema.sites.id))
+      .leftJoin(
+        schema.reProjectSettings,
+        and(
+          eq(schema.reProjectSettings.siteId, schema.reUnits.siteId),
+          eq(schema.reProjectSettings.tenantId, tenantId)
+        )
+      )
+      .leftJoin(schema.companies, eq(schema.sites.companyId, schema.companies.id))
       .leftJoin(schema.reWings, eq(schema.reUnits.wingId, schema.reWings.id))
       .leftJoin(schema.reLetterTemplates, eq(schema.reLettersIssued.templateId, schema.reLetterTemplates.id))
       .leftJoin(
@@ -2388,6 +2441,17 @@ export class PostSalesService implements OnModuleInit {
         ? new Date(r.bookingDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
         : formattedDate;
 
+      const fullSiteAddress = [r.siteAddress, r.siteCity, r.sitePincode].filter(Boolean).join(', ');
+      const resolvedEntityName =
+        r.projectCompanyName || r.siteName || r.companyLegalName || r.companyName || 'Kings Builders & Developers';
+      const resolvedAddress = r.projectAddress || fullSiteAddress || r.companyAddress || undefined;
+      const resolvedPhone = r.projectPhone || r.companyPhone || undefined;
+      const resolvedEmail = r.projectEmail || r.companyEmail || undefined;
+      const resolvedCin = r.projectCin || r.companyCin || undefined;
+      const resolvedGstin = r.projectGstin || r.companyGstin || undefined;
+      const resolvedPan = r.projectPan || r.companyPan || undefined;
+      const resolvedRera = r.projectReraNo || 'P51800045678';
+
       const mergeValues: Record<string, string> = {
         customer_name: custName,
         co_applicant_name: 'N/A',
@@ -2400,7 +2464,7 @@ export class PostSalesService implements OnModuleInit {
         unit_no: uNo,
         unit_type: '',
         carpet_area: r.carpetArea ? `${r.carpetArea} sq.ft.` : '',
-        rera_reg_no: 'P51800045678',
+        rera_reg_no: resolvedRera,
         booking_no: r.bookingNo || '',
         booking_date: formattedBookingDate,
         agreement_value: parseFloat(r.agreementValue || '0').toLocaleString('en-IN'),
@@ -2409,7 +2473,7 @@ export class PostSalesService implements OnModuleInit {
         stage_name: 'Milestone Installment',
         due_date: formattedDate,
         bank_name: 'Lending Bank',
-        company_name: 'Kings Builders & Developers',
+        company_name: resolvedEntityName,
         date: formattedDate,
         letter_no: letterNo,
       };
@@ -2427,7 +2491,21 @@ export class PostSalesService implements OnModuleInit {
         bookingId: r.bookingId,
         bookingNo: r.bookingNo,
         unitNo: uNo,
+        siteId: r.siteId || null,
         siteName: r.siteName || null,
+        projectLogoUrl: r.projectLogoUrl || null,
+        projectDetails: {
+          name: resolvedEntityName,
+          legalName: resolvedEntityName,
+          address: resolvedAddress,
+          phone: resolvedPhone,
+          email: resolvedEmail,
+          cin: resolvedCin,
+          gstin: resolvedGstin,
+          pan: resolvedPan,
+          reraNo: r.projectReraNo || undefined,
+          logoUrl: r.projectLogoUrl || null,
+        },
         customerName: custName,
         templateId: r.templateId,
         templateType: r.templateType || 'allotment',
