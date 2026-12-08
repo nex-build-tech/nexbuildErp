@@ -24,9 +24,11 @@ export default function TrushiftLandingPage() {
       <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur sticky top-0 z-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="size-9 rounded-xl bg-indigo-600 text-white font-black text-sm flex items-center justify-center shadow">
-              TS
-            </span>
+            <img
+              src="/trushift/images/logo.png"
+              alt="TruShift Logo"
+              className="size-9 rounded-xl object-cover shadow"
+            />
             <div>
               <div className="font-bold text-base leading-tight text-white">TruShift</div>
               <div className="text-[11px] text-slate-400">by NexBuild ERP</div>
