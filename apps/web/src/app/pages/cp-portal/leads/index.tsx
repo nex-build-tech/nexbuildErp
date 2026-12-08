@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   UserGroupIcon,
   PlusIcon,
@@ -315,7 +315,7 @@ export default function CpLeadsPage() {
                     <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                       Preferred Configuration
                     </label>
-                    <select
+                    <Select
                       value={formData.configPref}
                       onChange={(e) => setFormData({ ...formData, configPref: e.target.value })}
                       className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
@@ -324,7 +324,7 @@ export default function CpLeadsPage() {
                       <option value="2 BHK">2 BHK (Luxury)</option>
                       <option value="3 BHK">3 BHK (Grand)</option>
                       <option value="4 BHK Penthouse">4 BHK Penthouse</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">

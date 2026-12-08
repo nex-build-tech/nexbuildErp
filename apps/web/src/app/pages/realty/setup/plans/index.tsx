@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { CompanySiteSelector, useCompanySite } from "../../_shared/CompanySiteFilter";
 import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import {
@@ -589,14 +589,14 @@ export default function PaymentPlansPage() {
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
                       GST Mode
                     </label>
-                    <select
+                    <Select
                       value={schemeForm.gstMode}
                       onChange={(e) => setSchemeForm({ ...schemeForm, gstMode: e.target.value as any })}
                       className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
                     >
                       <option value="with">With GST (Standard 5%)</option>
                       <option value="without">Without GST (Builder Absorbs / Reverses)</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex items-center gap-3 pt-6">

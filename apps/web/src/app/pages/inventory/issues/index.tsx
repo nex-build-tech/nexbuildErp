@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input } from "@/components/ui";
+import { Card, Button, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   ArrowUpTrayIcon,
@@ -364,7 +364,7 @@ export default function MaterialIssuesPage() {
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Site &amp; Project
                     </label>
-                    <select
+                    <Select
                       value={selectedSiteId}
                       onChange={(e) => setSelectedSiteId(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -375,14 +375,14 @@ export default function MaterialIssuesPage() {
                           {s.name} ({s.code})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Issuing Warehouse Store
                     </label>
-                    <select
+                    <Select
                       value={selectedWarehouseId}
                       onChange={(e) => setSelectedWarehouseId(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -393,7 +393,7 @@ export default function MaterialIssuesPage() {
                           {w.name} ({w.code})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -402,7 +402,7 @@ export default function MaterialIssuesPage() {
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Contractor (Optional)
                     </label>
-                    <select
+                    <Select
                       value={selectedContractorId}
                       onChange={(e) => setSelectedContractorId(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -413,7 +413,7 @@ export default function MaterialIssuesPage() {
                           {c.name} ({c.contractorType})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
@@ -462,7 +462,7 @@ export default function MaterialIssuesPage() {
                       className="grid grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-dark-700 p-2 rounded-lg text-xs"
                     >
                       <div className="col-span-6">
-                        <select
+                        <Select
                           value={line.itemId}
                           onChange={(e) => handleLineChange(idx, "itemId", e.target.value)}
                           className="w-full p-1.5 border rounded bg-white dark:bg-dark-800 border-slate-200 dark:border-dark-600 text-xs"
@@ -474,7 +474,7 @@ export default function MaterialIssuesPage() {
                               {s.itemName} (Available: {Number(s.quantity).toFixed(1)} {s.unitCode})
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
 
                       <div className="col-span-3">

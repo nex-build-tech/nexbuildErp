@@ -14,6 +14,7 @@ import { useTenantBootstrap } from "@/app/contexts/tenant/context";
 import NexBuildHorizontal from "@/assets/nexbuild-horizontal.svg?react";
 import NexBuildHorizontalWhite from "@/assets/nexbuild-horizontal-white.svg?react";
 import { HeroPreview } from "./HeroPreview";
+import { Select } from "@/components/ui";
 import {
   ENGINE_TABS,
   LIFECYCLE_STEPS,
@@ -513,7 +514,7 @@ export default function LandingPage() {
                         <label className="block text-xs font-semibold text-[#12263F]">
                           Primary Focus
                         </label>
-                        <select
+                        <Select
                           value={formState.focus}
                           onChange={(e) =>
                             setFormState({
@@ -527,7 +528,7 @@ export default function LandingPage() {
                           <option>Construction Procurement &amp; Billing</option>
                           <option>Realty Sales &amp; Post-Sales CRM</option>
                           <option>Multi-Tenant Enterprise SaaS</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
 

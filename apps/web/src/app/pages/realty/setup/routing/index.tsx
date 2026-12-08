@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import {
   ArrowPathIcon,
@@ -248,14 +248,14 @@ export default function RealtySetupRoutingPage() {
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Distribution Strategy
                   </label>
-                  <select
+                  <Select
                     value={formData.strategy}
                     onChange={(e) => setFormData({ ...formData, strategy: e.target.value as any })}
                     className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
                   >
                     <option value="round_robin">Round Robin (Equal Rotation)</option>
                     <option value="load_balanced">Load Balanced (Active Capacity)</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">

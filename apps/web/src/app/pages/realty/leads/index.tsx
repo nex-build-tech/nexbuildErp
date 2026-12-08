@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   MagnifyingGlassIcon,
   PlusIcon,
@@ -552,7 +552,7 @@ export default function RealtyLeadsPage() {
             </div>
 
             <div>
-              <select
+              <Select
                 value={selectedStage}
                 onChange={(e) => setSelectedStage(e.target.value)}
                 className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -577,11 +577,11 @@ export default function RealtyLeadsPage() {
                     <option value="lost">Lost</option>
                   </>
                 )}
-              </select>
+              </Select>
             </div>
 
             <div>
-              <select
+              <Select
                 value={selectedTemp}
                 onChange={(e) => setSelectedTemp(e.target.value)}
                 className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -590,11 +590,11 @@ export default function RealtyLeadsPage() {
                 <option value="hot">🔥 Hot (Score 60+)</option>
                 <option value="warm">☀️ Warm (Score 40-59)</option>
                 <option value="cold">❄️ Cold (Score &lt; 40)</option>
-              </select>
+              </Select>
             </div>
 
             <div>
-              <select
+              <Select
                 value={selectedSource}
                 onChange={(e) => setSelectedSource(e.target.value)}
                 className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -605,7 +605,7 @@ export default function RealtyLeadsPage() {
                     {src.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
         </Card>

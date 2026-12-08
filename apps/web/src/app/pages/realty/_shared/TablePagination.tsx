@@ -1,6 +1,7 @@
 import React from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 
+import { Select } from "@/components/ui";
 export interface PaginationState<T = any> {
   currentPage: number;
   pageSize: number;
@@ -79,7 +80,7 @@ export function TablePagination(props: TablePaginationProps) {
         {onPageSizeChange && (
           <div className="flex items-center gap-1.5 ml-2">
             <span>Show</span>
-            <select
+            <Select
               value={safePageSize}
               onChange={(e) => {
                 onPageSizeChange(Number(e.target.value));
@@ -92,7 +93,7 @@ export function TablePagination(props: TablePaginationProps) {
                   {opt}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
       </div>

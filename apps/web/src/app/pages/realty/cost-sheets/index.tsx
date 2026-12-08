@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   CurrencyRupeeIcon,
   PlusIcon,
@@ -468,7 +468,7 @@ export default function RealtyCostSheetsPage() {
             />
           </div>
 
-          <select
+          <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 font-semibold"
@@ -478,7 +478,7 @@ export default function RealtyCostSheetsPage() {
             <option value="pending_approval">Pending Approval</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
-          </select>
+          </Select>
         </div>
 
         {/* Register Table */}

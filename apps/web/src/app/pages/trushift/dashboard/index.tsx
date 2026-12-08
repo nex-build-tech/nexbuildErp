@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { getRoleCode } from "@/app/navigation";
@@ -655,7 +655,7 @@ export default function TrushiftDashboardPage() {
                     <label className="block font-semibold text-gray-700 dark:text-gray-300 mb-1">
                       Site *
                     </label>
-                    <select
+                    <Select
                       required
                       value={regForm.siteId}
                       onChange={(e) => setRegForm({ ...regForm, siteId: e.target.value })}
@@ -667,7 +667,7 @@ export default function TrushiftDashboardPage() {
                           {s.name} ({s.code})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
@@ -762,7 +762,7 @@ export default function TrushiftDashboardPage() {
                     <label className="block font-semibold text-gray-700 dark:text-gray-300 mb-1">
                       Leave Type *
                     </label>
-                    <select
+                    <Select
                       required
                       value={leaveForm.leaveTypeId}
                       onChange={(e) => setLeaveForm({ ...leaveForm, leaveTypeId: e.target.value })}
@@ -774,7 +774,7 @@ export default function TrushiftDashboardPage() {
                           {lt.name} ({lt.code})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -808,7 +808,7 @@ export default function TrushiftDashboardPage() {
                     <label className="block font-semibold text-gray-700 dark:text-gray-300 mb-1">
                       Day Type
                     </label>
-                    <select
+                    <Select
                       value={leaveForm.halfDayPart}
                       onChange={(e) => setLeaveForm({ ...leaveForm, halfDayPart: e.target.value })}
                       className="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-dark-900 px-3 py-2 text-xs text-gray-900 dark:text-gray-100"
@@ -816,7 +816,7 @@ export default function TrushiftDashboardPage() {
                       <option value="">Full Day(s)</option>
                       <option value="first_half">First Half (Half Day)</option>
                       <option value="second_half">Second Half (Half Day)</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>

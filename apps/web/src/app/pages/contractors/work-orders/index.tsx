@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input } from "@/components/ui";
+import { Card, Button, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   BriefcaseIcon,
@@ -272,7 +272,7 @@ export default function WorkOrdersPage() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              <select
+              <Select
                 value={filterSite}
                 onChange={(e) => setFilterSite(e.target.value)}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-700 dark:text-dark-200"
@@ -283,9 +283,9 @@ export default function WorkOrdersPage() {
                     {s.name}
                   </option>
                 ))}
-              </select>
+              </Select>
 
-              <select
+              <Select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-700 dark:text-dark-200"
@@ -294,7 +294,7 @@ export default function WorkOrdersPage() {
                 <option value="active">Active</option>
                 <option value="completed">Completed</option>
                 <option value="suspended">Suspended</option>
-              </select>
+              </Select>
             </div>
           </div>
         </Card>
@@ -556,7 +556,7 @@ export default function WorkOrdersPage() {
                     <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 mb-1.5">
                       Subcontractor <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <Select
                       value={newWo.contractorId}
                       onChange={(e) => setNewWo({ ...newWo, contractorId: e.target.value })}
                       required
@@ -567,14 +567,14 @@ export default function WorkOrdersPage() {
                           {c.name} ({c.trade || "Civil"})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 mb-1.5">
                       Project Site <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <Select
                       value={newWo.siteId}
                       onChange={(e) => setNewWo({ ...newWo, siteId: e.target.value })}
                       required
@@ -585,14 +585,14 @@ export default function WorkOrdersPage() {
                           {s.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 mb-1.5">
                       Contract Type
                     </label>
-                    <select
+                    <Select
                       value={newWo.contractType}
                       onChange={(e) => setNewWo({ ...newWo, contractType: e.target.value })}
                       className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-800 dark:text-dark-100"
@@ -600,7 +600,7 @@ export default function WorkOrdersPage() {
                       <option value="item_rate">Item Rate Contract (BOQ)</option>
                       <option value="lump_sum">Lump Sum Contract</option>
                       <option value="cost_plus">Cost Plus Contract</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -724,7 +724,7 @@ export default function WorkOrdersPage() {
                                 />
                               </td>
                               <td className="p-2">
-                                <select
+                                <Select
                                   value={it.unitCode}
                                   onChange={(e) => updateBoqItem(idx, "unitCode", e.target.value)}
                                   className="w-full py-1 px-2 text-xs rounded border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800"
@@ -743,7 +743,7 @@ export default function WorkOrdersPage() {
                                       <option value="RFT">RFT</option>
                                     </>
                                   )}
-                                </select>
+                                </Select>
                               </td>
                               <td className="p-2">
                                 <Input

@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   BanknotesIcon,
   PlusIcon,
@@ -718,7 +718,7 @@ export default function RealtyReceiptsPage() {
                   <label className="text-xs font-semibold text-slate-500 uppercase">
                     Select Booking / Unit *
                   </label>
-                  <select
+                  <Select
                     required
                     value={selectedBookingId}
                     onChange={(e) => handleBookingSelect(Number(e.target.value))}
@@ -730,7 +730,7 @@ export default function RealtyReceiptsPage() {
                         {b.bookingNo} - Unit {b.unitNo} ({b.customerName}) - {formatCurrency(b.agreementValue)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
@@ -747,7 +747,7 @@ export default function RealtyReceiptsPage() {
 
                   <div>
                     <label className="text-xs font-semibold text-slate-500 uppercase">Payment Mode *</label>
-                    <select
+                    <Select
                       value={paymentMode}
                       onChange={(e) => setPaymentMode(e.target.value)}
                       className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -758,7 +758,7 @@ export default function RealtyReceiptsPage() {
                       <option value="dd">Demand Draft</option>
                       <option value="imps">IMPS</option>
                       <option value="cash">Cash (Statutory limit ₹2L)</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -865,7 +865,7 @@ export default function RealtyReceiptsPage() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-500 uppercase">Bounce Reason</label>
-                  <select
+                  <Select
                     value={bounceReason}
                     onChange={(e) => setBounceReason(e.target.value)}
                     className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -875,7 +875,7 @@ export default function RealtyReceiptsPage() {
                     <option value="Account frozen / blocked">Account frozen / blocked</option>
                     <option value="Stop payment by drawer">Stop payment by drawer</option>
                     <option value="Post-dated cheque presented early">Post-dated cheque presented early</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
@@ -935,7 +935,7 @@ export default function RealtyReceiptsPage() {
 
                   <div>
                     <label className="text-xs font-semibold text-slate-500 uppercase">Payment Mode *</label>
-                    <select
+                    <Select
                       value={editMode}
                       onChange={(e) => setEditMode(e.target.value)}
                       className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -946,7 +946,7 @@ export default function RealtyReceiptsPage() {
                       <option value="dd">Demand Draft</option>
                       <option value="imps">IMPS</option>
                       <option value="cash">Cash</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button } from "@/components/ui";
+import { Card, Button, Select } from "@/components/ui";
 import { CompanySiteSelector, useCompanySite } from "../../_shared/CompanySiteFilter";
 import {
   ArrowLeftIcon,
@@ -171,7 +171,7 @@ export default function RealtyNewReceiptPage() {
               <label className="text-xs font-semibold text-slate-500 uppercase">
                 Select Booking / Unit *
               </label>
-              <select
+              <Select
                 required
                 value={selectedBookingId}
                 onChange={(e) => handleBookingSelect(Number(e.target.value))}
@@ -183,7 +183,7 @@ export default function RealtyNewReceiptPage() {
                     {b.bookingNo} - Unit {b.unitNo} ({b.customerName}) - ₹{b.agreementValue.toLocaleString("en-IN")}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -200,7 +200,7 @@ export default function RealtyNewReceiptPage() {
 
               <div>
                 <label className="text-xs font-semibold text-slate-500 uppercase">Payment Mode *</label>
-                <select
+                <Select
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value)}
                   className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -211,7 +211,7 @@ export default function RealtyNewReceiptPage() {
                   <option value="dd">Demand Draft</option>
                   <option value="imps">IMPS</option>
                   <option value="cash">Cash</option>
-                </select>
+                </Select>
               </div>
             </div>
 

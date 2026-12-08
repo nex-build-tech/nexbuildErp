@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   ShareIcon,
   ArrowDownTrayIcon,
@@ -89,7 +89,7 @@ export default function CpInventoryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">Filter by Configuration</label>
-              <select
+              <Select
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value)}
                 className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
@@ -98,11 +98,11 @@ export default function CpInventoryPage() {
                 <option value="1 BHK">1 BHK</option>
                 <option value="2 BHK">2 BHK</option>
                 <option value="3 BHK">3 BHK</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">Filter by Wing / Building</label>
-              <select
+              <Select
                 value={selectedWing}
                 onChange={(e) => setSelectedWing(e.target.value)}
                 className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
@@ -110,7 +110,7 @@ export default function CpInventoryPage() {
                 <option value="">All Wings (Tower A & Tower B)</option>
                 <option value="Wing A">Tower A</option>
                 <option value="Wing B">Tower B</option>
-              </select>
+              </Select>
             </div>
           </div>
         </Card>

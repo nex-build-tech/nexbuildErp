@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input } from "@/components/ui";
+import { Card, Button, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   InboxArrowDownIcon,
@@ -434,7 +434,7 @@ export default function GrnPage() {
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Select Purchase Order (PO)
                     </label>
-                    <select
+                    <Select
                       value={selectedPoId}
                       onChange={(e) => handleSelectPo(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600 font-mono"
@@ -445,7 +445,7 @@ export default function GrnPage() {
                           {p.poNumber} — {p.vendorName} ({p.siteName})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>

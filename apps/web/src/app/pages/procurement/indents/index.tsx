@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input } from "@/components/ui";
+import { Card, Button, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   ClipboardDocumentCheckIcon,
@@ -398,7 +398,7 @@ export default function MaterialIndentsPage() {
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Site / Project
                     </label>
-                    <select
+                    <Select
                       value={newSiteId}
                       onChange={(e) => setNewSiteId(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -409,13 +409,13 @@ export default function MaterialIndentsPage() {
                           {s.name} ({s.code})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Priority
                     </label>
-                    <select
+                    <Select
                       value={newPriority}
                       onChange={(e) => setNewPriority(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -424,7 +424,7 @@ export default function MaterialIndentsPage() {
                       <option value="medium">Medium</option>
                       <option value="high">High</option>
                       <option value="urgent">Urgent</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -460,7 +460,7 @@ export default function MaterialIndentsPage() {
                       key={idx}
                       className="flex gap-2 items-center bg-slate-50 dark:bg-dark-700 p-2 rounded-lg"
                     >
-                      <select
+                      <Select
                         value={line.itemId}
                         onChange={(e) => handleLineChange(idx, "itemId", e.target.value)}
                         className="flex-1 text-xs p-2 border rounded bg-white dark:bg-dark-800 border-slate-200 dark:border-dark-600"
@@ -472,7 +472,7 @@ export default function MaterialIndentsPage() {
                             {it.name} ({it.code})
                           </option>
                         ))}
-                      </select>
+                      </Select>
 
                       <input
                         type="number"

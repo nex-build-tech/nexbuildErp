@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   UserGroupIcon,
   CheckCircleIcon,
@@ -259,7 +259,7 @@ export default function CpDashboardPage() {
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Requirement
                   </label>
-                  <select
+                  <Select
                     value={quickForm.configPref}
                     onChange={(e) => setQuickForm({ ...quickForm, configPref: e.target.value })}
                     className="w-full py-2 px-2 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
@@ -268,7 +268,7 @@ export default function CpDashboardPage() {
                     <option value="2 BHK">2 BHK</option>
                     <option value="3 BHK">3 BHK</option>
                     <option value="4 BHK Penthouse">4 BHK</option>
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">

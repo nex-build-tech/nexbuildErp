@@ -4,6 +4,7 @@ import { useAuthContext } from "@/app/contexts/auth/context";
 import { fetchCompaniesOnce } from "@/components/template/CompanySelector";
 import { BuildingOfficeIcon, BuildingOffice2Icon } from "@heroicons/react/24/outline";
 
+import { Select } from "@/components/ui";
 export interface CompanyItem {
   id: number;
   name: string;
@@ -365,7 +366,7 @@ export function CompanySiteSelector({
         <span className="text-[10px] font-bold text-slate-400 dark:text-dark-400 uppercase tracking-wider shrink-0 select-none">
           Project:
         </span>
-        <select
+        <Select
           value={selectedSiteId === null ? "all" : String(selectedSiteId)}
           onChange={(e) => {
             const val = e.target.value;
@@ -387,7 +388,7 @@ export function CompanySiteSelector({
               No sites
             </option>
           )}
-        </select>
+        </Select>
       </div>
     );
   }
@@ -402,7 +403,7 @@ export function CompanySiteSelector({
         <span className="text-[10px] font-bold text-slate-400 dark:text-dark-400 uppercase tracking-wider shrink-0 select-none">
           Co:
         </span>
-        <select
+        <Select
           value={selectedCompanyId === "all" ? "all" : String(selectedCompanyId)}
           onChange={(e) => {
             const val = e.target.value;
@@ -421,7 +422,7 @@ export function CompanySiteSelector({
                 {c.name}
               </option>
             ))}
-        </select>
+        </Select>
       </div>
 
       {/* Project / Site Selector */}
@@ -430,7 +431,7 @@ export function CompanySiteSelector({
         <span className="text-[10px] font-bold text-slate-400 dark:text-dark-400 uppercase tracking-wider shrink-0 select-none">
           Site:
         </span>
-        <select
+        <Select
           value={selectedSiteId === null ? "all" : String(selectedSiteId)}
           onChange={(e) => {
             const val = e.target.value;
@@ -454,7 +455,7 @@ export function CompanySiteSelector({
               No sites
             </option>
           )}
-        </select>
+        </Select>
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge, Spinner } from "@/components/ui";
+import { Card, Button, Badge, Spinner, Select } from "@/components/ui";
 import { useCompanySite, CompanySiteSelector } from "../../_shared/CompanySiteFilter";
 import {
   BuildingOfficeIcon,
@@ -2210,7 +2210,7 @@ export default function ProjectSetupWizardPage() {
 
                   <div className="flex items-center gap-2">
                     <label className="text-slate-500 font-semibold">Wing:</label>
-                    <select
+                    <Select
                       value={unitWingFilter}
                       onChange={(e) => {
                         setUnitWingFilter(e.target.value);
@@ -2224,12 +2224,12 @@ export default function ProjectSetupWizardPage() {
                           {w.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <label className="text-slate-500 font-semibold">Status:</label>
-                    <select
+                    <Select
                       value={unitStatusFilter}
                       onChange={(e) => {
                         setUnitStatusFilter(e.target.value);
@@ -2242,7 +2242,7 @@ export default function ProjectSetupWizardPage() {
                       <option value="hold">On Hold ({units.filter((u) => u.status === "hold").length})</option>
                       <option value="booked">Booked ({units.filter((u) => u.status === "booked").length})</option>
                       <option value="blocked">Blocked ({units.filter((u) => u.status === "blocked").length})</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -2428,7 +2428,7 @@ export default function ProjectSetupWizardPage() {
 
                   <div className="flex items-center gap-2">
                     <label className="text-slate-500 font-semibold">Type:</label>
-                    <select
+                    <Select
                       value={parkingTypeFilter}
                       onChange={(e) => setParkingTypeFilter(e.target.value)}
                       className="rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-2 py-1 text-xs"
@@ -2439,12 +2439,12 @@ export default function ProjectSetupWizardPage() {
                       <option value="podium">Podium</option>
                       <option value="basement">Basement</option>
                       <option value="tower">Tower</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <label className="text-slate-500 font-semibold">Status:</label>
-                    <select
+                    <Select
                       value={parkingStatusFilter}
                       onChange={(e) => setParkingStatusFilter(e.target.value)}
                       className="rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-2 py-1 text-xs"
@@ -2453,7 +2453,7 @@ export default function ProjectSetupWizardPage() {
                       <option value="available">Available</option>
                       <option value="hold">On Hold</option>
                       <option value="booked">Booked</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -2638,7 +2638,7 @@ export default function ProjectSetupWizardPage() {
                         <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
                           Default Parking Type
                         </label>
-                        <select
+                        <Select
                           className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
                           value={priceListForm.parkingType}
                           onChange={(e) => setPriceListForm({ ...priceListForm, parkingType: e.target.value as any })}
@@ -2648,7 +2648,7 @@ export default function ProjectSetupWizardPage() {
                           <option value="podium">Podium</option>
                           <option value="basement">Basement</option>
                           <option value="tower">Tower</option>
-                        </select>
+                        </Select>
                       </div>
 
                       <div>
@@ -3100,7 +3100,7 @@ export default function ProjectSetupWizardPage() {
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
                       Project Phase *
                     </label>
-                    <select
+                    <Select
                       value={wingForm.phaseId}
                       onChange={(e) => setWingForm({ ...wingForm, phaseId: Number(e.target.value) })}
                       className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3.5 py-2 text-sm"
@@ -3111,7 +3111,7 @@ export default function ProjectSetupWizardPage() {
                         </option>
                       ))}
                       <option value={0}>+ Create New Phase...</option>
-                    </select>
+                    </Select>
 
                     {wingForm.phaseId === 0 && (
                       <input
@@ -3237,14 +3237,14 @@ export default function ProjectSetupWizardPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Category</label>
-                    <select
+                    <Select
                       value={unitTypeForm.category}
                       onChange={(e) => setUnitTypeForm({ ...unitTypeForm, category: e.target.value as "RES" | "COM" })}
                       className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
                     >
                       <option value="RES">Residential</option>
                       <option value="COM">Commercial</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
@@ -3292,7 +3292,7 @@ export default function ProjectSetupWizardPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Wing *</label>
-                    <select
+                    <Select
                       value={unitForm.wingId}
                       onChange={(e) => {
                         const newWingId = Number(e.target.value);
@@ -3306,11 +3306,11 @@ export default function ProjectSetupWizardPage() {
                           {w.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Floor *</label>
-                    <select
+                    <Select
                       value={unitForm.floorId}
                       onChange={(e) => setUnitForm({ ...unitForm, floorId: Number(e.target.value) })}
                       className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
@@ -3322,7 +3322,7 @@ export default function ProjectSetupWizardPage() {
                             {f.name} (Lvl {f.levelNo})
                           </option>
                         ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -3340,7 +3340,7 @@ export default function ProjectSetupWizardPage() {
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Typology *</label>
-                    <select
+                    <Select
                       value={unitForm.unitTypeId}
                       onChange={(e) => {
                         const utId = Number(e.target.value);
@@ -3358,7 +3358,7 @@ export default function ProjectSetupWizardPage() {
                           {t.code} - {t.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -3427,7 +3427,7 @@ export default function ProjectSetupWizardPage() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Unit Status</label>
-                  <select
+                  <Select
                     value={unitForm.status}
                     onChange={(e) => setUnitForm({ ...unitForm, status: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
@@ -3436,7 +3436,7 @@ export default function ProjectSetupWizardPage() {
                     <option value="hold">On Hold</option>
                     <option value="blocked">Blocked</option>
                     <option value="booked">Booked</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex items-center justify-end gap-3 pt-4 border-t dark:border-dark-700">
@@ -3473,7 +3473,7 @@ export default function ProjectSetupWizardPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="col-span-2 sm:col-span-1">
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Target Wing *</label>
-                    <select
+                    <Select
                       value={bulkUnitsForm.wingId || (wings[0]?.id || 0)}
                       onChange={(e) => setBulkUnitsForm({ ...bulkUnitsForm, wingId: Number(e.target.value) })}
                       className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-1.5 text-sm"
@@ -3483,7 +3483,7 @@ export default function ProjectSetupWizardPage() {
                           {w.name} ({w.totalFloors} Flrs)
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Start Floor</label>
@@ -3555,7 +3555,7 @@ export default function ProjectSetupWizardPage() {
                       >
                         <div className="col-span-12 sm:col-span-3">
                           <label className="text-[11px] font-medium text-slate-500 block mb-1">Typology *</label>
-                          <select
+                          <Select
                             value={cfg.unitTypeId || (unitTypes[0]?.id || 0)}
                             onChange={(e) => {
                               const nextTypeId = Number(e.target.value);
@@ -3582,7 +3582,7 @@ export default function ProjectSetupWizardPage() {
                                 {t.code} - {t.name}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
 
                         <div className="col-span-4 sm:col-span-2">
@@ -3642,7 +3642,7 @@ export default function ProjectSetupWizardPage() {
 
                         <div className="col-span-10 sm:col-span-2">
                           <label className="text-[11px] font-medium text-slate-500 block mb-1">Facing</label>
-                          <select
+                          <Select
                             value={cfg.facing}
                             onChange={(e) =>
                               setBulkUnitsForm((prev) => ({
@@ -3659,7 +3659,7 @@ export default function ProjectSetupWizardPage() {
                                 {dir}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
 
                         <div className="col-span-2 sm:col-span-1 flex justify-end">
@@ -3748,7 +3748,7 @@ export default function ProjectSetupWizardPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Bay Type</label>
-                    <select
+                    <Select
                       value={parkingSlotForm.type}
                       onChange={(e) => setParkingSlotForm({ ...parkingSlotForm, type: e.target.value as any })}
                       className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
@@ -3758,7 +3758,7 @@ export default function ProjectSetupWizardPage() {
                       <option value="podium">Podium</option>
                       <option value="basement">Basement</option>
                       <option value="tower">Tower</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Standard Price (₹)</label>
@@ -3774,7 +3774,7 @@ export default function ProjectSetupWizardPage() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Status</label>
-                  <select
+                  <Select
                     value={parkingSlotForm.status}
                     onChange={(e) => setParkingSlotForm({ ...parkingSlotForm, status: e.target.value as any })}
                     className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 px-3 py-2 text-sm"
@@ -3782,7 +3782,7 @@ export default function ProjectSetupWizardPage() {
                     <option value="available">Available</option>
                     <option value="hold">On Hold</option>
                     <option value="booked">Booked</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex items-center justify-end gap-3 pt-4 border-t dark:border-dark-700">
@@ -3815,7 +3815,7 @@ export default function ProjectSetupWizardPage() {
               <form onSubmit={handleBatchGenerateParking} className="space-y-4">
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">Parking Type</label>
-                  <select
+                  <Select
                     value={parkingBatchForm.type}
                     onChange={(e) => {
                       const nextType = e.target.value as "open" | "stilt" | "podium" | "basement" | "tower";
@@ -3840,7 +3840,7 @@ export default function ProjectSetupWizardPage() {
                     <option value="podium">Podium Parking</option>
                     <option value="basement">Basement Parking</option>
                     <option value="tower">Tower Parking</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3">

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button } from "@/components/ui";
+import { Card, Button, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { getRoleCode } from "@/app/navigation";
@@ -650,7 +650,7 @@ export default function UsersManagementPage() {
             {/* Tenant Filter (Super Admin only) */}
             {isSuperAdmin && (
               <div className="w-full sm:w-56 shrink-0">
-                <select
+                <Select
                   value={selectedTenantId}
                   onChange={(e) => setSelectedTenantId(e.target.value)}
                   className="w-full py-2 px-3 text-xs rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50 dark:bg-dark-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/20"
@@ -661,13 +661,13 @@ export default function UsersManagementPage() {
                       {t.name} ({t.slug})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
 
             {/* Role Filter */}
             <div className="w-full sm:w-48 shrink-0">
-              <select
+              <Select
                 value={selectedRoleId}
                 onChange={(e) => setSelectedRoleId(e.target.value)}
                 className="w-full py-2 px-3 text-xs rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50 dark:bg-dark-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/20"
@@ -678,12 +678,12 @@ export default function UsersManagementPage() {
                     {r.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             {/* Status Filter */}
             <div className="w-full sm:w-36 shrink-0">
-              <select
+              <Select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className="w-full py-2 px-3 text-xs rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50 dark:bg-dark-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/20"
@@ -691,7 +691,7 @@ export default function UsersManagementPage() {
                 <option value="all">⚡ All Statuses</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
-              </select>
+              </Select>
             </div>
 
             <Button

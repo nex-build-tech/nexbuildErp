@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   BuildingOffice2Icon,
   Squares2X2Icon,
@@ -512,7 +512,7 @@ export default function RealtyInventoryPage() {
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            <select
+            <Select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 font-semibold"
@@ -528,9 +528,9 @@ export default function RealtyInventoryPage() {
               <option value="4BHK">4 BHK</option>
               <option value="REFUGE">Refuge</option>
               <option value="TERRACE">Terrace</option>
-            </select>
+            </Select>
 
-            <select
+            <Select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 font-semibold"
@@ -542,7 +542,7 @@ export default function RealtyInventoryPage() {
               <option value="booked">Booked</option>
               <option value="registered">Registered</option>
               <option value="not_for_sale">Not for Sale</option>
-            </select>
+            </Select>
 
             {(statusFilter !== "all" || typeFilter !== "all" || searchUnit) && (
               <Button
@@ -1009,7 +1009,7 @@ export default function RealtyInventoryPage() {
                   <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
                     Hold Duration (Hours)
                   </label>
-                  <select
+                  <Select
                     value={holdHours}
                     onChange={(e) => setHoldHours(Number(e.target.value))}
                     className="w-full rounded-xl border px-3 py-2 text-sm"
@@ -1018,7 +1018,7 @@ export default function RealtyInventoryPage() {
                     <option value={48}>48 Hours (2 Days - Standard)</option>
                     <option value={72}>72 Hours (3 Days - Weekend Special)</option>
                     <option value={120}>120 Hours (5 Days - Management Approved)</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>

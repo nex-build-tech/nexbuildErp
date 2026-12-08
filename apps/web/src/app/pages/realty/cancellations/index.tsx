@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
 import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
@@ -367,7 +367,7 @@ export default function RealtyCancellationsPage() {
                   <label className="text-xs font-semibold text-slate-500 uppercase">
                     Select Booking to Cancel *
                   </label>
-                  <select
+                  <Select
                     required
                     value={cancelBookingId}
                     onChange={(e) => handleBookingSelectForCancel(Number(e.target.value))}
@@ -379,7 +379,7 @@ export default function RealtyCancellationsPage() {
                         {b.bookingNo} - Unit {b.unitNo} ({b.customerName}) - {formatCurrency(b.agreementValue)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
@@ -442,7 +442,7 @@ export default function RealtyCancellationsPage() {
                   <label className="text-xs font-semibold text-slate-500 uppercase">
                     Select Booking Account *
                   </label>
-                  <select
+                  <Select
                     required
                     value={transferBookingId}
                     onChange={(e) => setTransferBookingId(Number(e.target.value))}
@@ -454,7 +454,7 @@ export default function RealtyCancellationsPage() {
                         {b.bookingNo} - Unit {b.unitNo} ({b.customerName})
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-800">

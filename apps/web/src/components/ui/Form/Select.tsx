@@ -1,20 +1,27 @@
 // Import Dependencies
-import {
+import React, {
   ReactNode,
   useEffect,
   useMemo,
   useRef,
+  useState,
   RefObject,
   HTMLAttributes,
   ComponentPropsWithoutRef,
+  Children,
+  isValidElement,
 } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { ChevronDownIcon } from "@heroicons/react/20/solid";
+import {
+  ChevronDownIcon,
+  MagnifyingGlassIcon,
+  CheckIcon,
+} from "@heroicons/react/20/solid";
 
 // Local Imports
 import { useId } from "@/hooks";
 import { InputErrorMsg } from "@/components/ui/Form/InputErrorMsg";
-import { useThemeContext } from "@/app/contexts/theme/context";
 
 // Types
 export type SelectOption = {
@@ -35,7 +42,7 @@ type SelectClassNames = {
   description?: string;
 };
 
-type SelectProps = {
+export type SelectProps = {
   label?: ReactNode;
   prefix?: ReactNode;
   suffix?: ReactNode;
@@ -48,45 +55,62 @@ type SelectProps = {
   data?: (SelectOption | string | number)[];
   ref?: RefObject<HTMLSelectElement>;
   multiple?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
 } & Omit<ComponentPropsWithoutRef<"select">, "prefix">;
 
 // ----------------------------------------------------------------------
 
-/**
- * Finds the nearest parent element with a non-transparent background color.
- *
- * @param {HTMLElement} element - The starting element to check.
- * @returns {string|null} - The background color of the nearest parent or `null` if none is found.
- */
-function findNearestBackgroundColor(element: HTMLElement): string | null {
-  if (!(element instanceof HTMLElement)) {
-    throw new TypeError("The input must be an HTMLElement.");
+function extractText(node: ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") {
+    return "";
   }
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractText).join("");
+  }
+  if (isValidElement(node)) {
+    const props = node.props as { children?: ReactNode };
+    return extractText(props.children);
+  }
+  return "";
+}
 
-  let current = element.parentElement;
-
-  while (current && current !== document.documentElement) {
-    const bgColor = window.getComputedStyle(current).backgroundColor;
-
-    // Check if background color is not transparent or unset
-    if (
-      bgColor &&
-      bgColor !== "rgba(0, 0, 0, 0)" &&
-      bgColor !== "transparent"
-    ) {
-      return bgColor;
+function parseOptionsFromChildren(children: ReactNode): SelectOption[] {
+  const result: SelectOption[] = [];
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child)) return;
+    if (child.type === "option") {
+      const props = child.props as {
+        value?: string | number;
+        disabled?: boolean;
+        children?: ReactNode;
+      };
+      const label = props.children ?? props.value ?? "";
+      const value =
+        props.value !== undefined ? props.value : extractText(label);
+      result.push({
+        label,
+        value,
+        disabled: props.disabled,
+      });
+    } else if (child.type === "optgroup") {
+      const props = child.props as { children?: ReactNode };
+      result.push(...parseOptionsFromChildren(props.children));
+    } else if (child.type === React.Fragment) {
+      const props = child.props as { children?: ReactNode };
+      result.push(...parseOptionsFromChildren(props.children));
     }
-
-    current = current.parentElement; // Move to the parent
-  }
-
-  return null; // No parent with a background color found
+  });
+  return result;
 }
 
 const Select = ({
   label,
   prefix,
-  suffix = <ChevronDownIcon className="w-2/3" />,
+  suffix = <ChevronDownIcon className="size-4" />,
   description,
   classNames = {},
   className,
@@ -100,45 +124,207 @@ const Select = ({
   data = [],
   children,
   ref,
+  value,
+  defaultValue,
+  onChange,
+  name,
+  searchable = true,
+  searchPlaceholder = "Search...",
   ...rest
 }: SelectProps) => {
   const inputId = useId(id, "select");
-  const selectRef = useRef<HTMLSelectElement>(null);
-  const theme = useThemeContext();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const options = useMemo(
-    () =>
-      data.map((item) => {
-        const formatted: SelectOption =
-          typeof item !== "object"
-            ? { label: item, value: item }
-            : (item as SelectOption);
-        return (
-          <option
-            key={formatted.value}
-            value={formatted.value}
-            disabled={formatted.disabled}
-          >
-            {formatted.label}
-          </option>
-        );
-      }),
-    [data],
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [internalValue, setInternalValue] = useState<string | number>(
+    defaultValue !== undefined ? String(defaultValue) : "",
+  );
+  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
+
+  const parsedOptions = useMemo<SelectOption[]>(() => {
+    const fromData: SelectOption[] = data.map((item) =>
+      typeof item !== "object"
+        ? { label: item, value: item }
+        : (item as SelectOption),
+    );
+    const fromChildren = parseOptionsFromChildren(children);
+    return [...fromData, ...fromChildren];
+  }, [data, children]);
+
+  const isControlled = value !== undefined;
+  const currentValue = isControlled
+    ? value === null
+      ? ""
+      : String(value)
+    : String(internalValue);
+
+  const selectedOption = useMemo(
+    () => parsedOptions.find((opt) => String(opt.value) === currentValue),
+    [parsedOptions, currentValue],
   );
 
-  const affixClass = clsx(
-    "pointer-events-none absolute top-0 flex h-full w-9 items-center justify-center transition-colors",
-    error
-      ? "text-error dark:text-error-light"
-      : "peer-focus:text-primary-600 dark:text-dark-300 dark:peer-focus:text-primary-500 text-gray-400",
-  );
+  const filteredOptions = useMemo(() => {
+    if (!searchable || !searchQuery.trim()) return parsedOptions;
+    const q = searchQuery.toLowerCase().trim();
+    return parsedOptions.filter((opt) =>
+      extractText(opt.label).toLowerCase().includes(q),
+    );
+  }, [parsedOptions, searchQuery, searchable]);
 
+  // Position dropdown when opened
   useEffect(() => {
-    const el = selectRef.current;
-    if (!el) return;
-    const color = findNearestBackgroundColor(el);
-    el.style.setProperty("--bg-color", color);
-  }, [theme]);
+    if (!isOpen || !triggerRef.current) return;
+
+    const updatePosition = () => {
+      if (!triggerRef.current) return;
+      const rect = triggerRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      const dropdownMaxHeight = 280;
+      const openUpward =
+        spaceBelow < dropdownMaxHeight && spaceAbove > spaceBelow;
+
+      setDropdownStyle({
+        position: "fixed",
+        left: `${rect.left}px`,
+        width: `${Math.max(rect.width, 180)}px`,
+        zIndex: 9999,
+        ...(openUpward
+          ? { bottom: `${window.innerHeight - rect.top + 4}px` }
+          : { top: `${rect.bottom + 4}px` }),
+      });
+    };
+
+    updatePosition();
+    window.addEventListener("scroll", updatePosition, true);
+    window.addEventListener("resize", updatePosition);
+
+    return () => {
+      window.removeEventListener("scroll", updatePosition, true);
+      window.removeEventListener("resize", updatePosition);
+    };
+  }, [isOpen]);
+
+  // Focus search input on open
+  useEffect(() => {
+    if (isOpen) {
+      setSearchQuery("");
+      const idx = parsedOptions.findIndex(
+        (opt) => String(opt.value) === currentValue,
+      );
+      setHighlightedIndex(idx >= 0 ? idx : 0);
+      if (searchable) {
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+        });
+      }
+    }
+  }, [isOpen, searchable]);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        dropdownRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isOpen]);
+
+  const handleSelect = (opt: SelectOption) => {
+    if (opt.disabled) return;
+    const nextVal = String(opt.value);
+    if (!isControlled) {
+      setInternalValue(nextVal);
+    }
+    if (onChange) {
+      const syntheticEvent = {
+        target: { value: nextVal, name: name || "" },
+        currentTarget: { value: nextVal, name: name || "" },
+      } as React.ChangeEvent<HTMLSelectElement>;
+      onChange(syntheticEvent);
+    }
+    setIsOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!isOpen) {
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+        e.preventDefault();
+        if (!disabled) setIsOpen(true);
+      }
+      return;
+    }
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        filteredOptions.length > 0 ? (prev + 1) % filteredOptions.length : 0,
+      );
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        filteredOptions.length > 0
+          ? (prev - 1 + filteredOptions.length) % filteredOptions.length
+          : 0,
+      );
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const opt = filteredOptions[highlightedIndex];
+      if (opt && !opt.disabled) {
+        handleSelect(opt);
+      }
+    }
+  };
+
+  // Fallback for multiple select
+  if (multiple) {
+    return (
+      <div className={clsx("input-root", classNames.root)} {...rootProps}>
+        {label && (
+          <label
+            htmlFor={inputId}
+            className={clsx("input-label", classNames.label)}
+            {...labelProps}
+          >
+            <span className={clsx("input-label-text", classNames.labelText)}>
+              {label}
+            </span>
+          </label>
+        )}
+        <select
+          ref={ref}
+          id={inputId}
+          name={name}
+          multiple
+          disabled={disabled}
+          value={value}
+          defaultValue={defaultValue}
+          onChange={onChange}
+          className={clsx("form-select", className, classNames.select)}
+          {...rest}
+        >
+          {children}
+        </select>
+      </div>
+    );
+  }
 
   return (
     <div className={clsx("input-root", classNames.root)} {...rootProps}>
@@ -148,7 +334,7 @@ const Select = ({
           className={clsx("input-label", classNames.label)}
           {...labelProps}
         >
-          <span className={clsx("input-label", classNames.labelText)}>
+          <span className={clsx("input-label-text", classNames.labelText)}>
             {label}
           </span>
         </label>
@@ -161,57 +347,135 @@ const Select = ({
           classNames.wrapper,
         )}
       >
-        <select
+        {/* Hidden native select for form submission compatibility */}
+        {name && (
+          <input type="hidden" name={name} value={currentValue} />
+        )}
+
+        <button
+          ref={triggerRef}
+          type="button"
+          id={inputId}
+          disabled={disabled}
+          onClick={() => !disabled && setIsOpen((prev) => !prev)}
+          onKeyDown={handleKeyDown}
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
           className={clsx(
-            multiple ? "form-multiselect" : "form-select-base",
+            "flex w-full items-center justify-between gap-2 text-left transition-colors",
             !unstyled && [
-              !multiple && "form-select",
-              suffix && "ltr:pr-9 rtl:pl-9",
-              prefix && "ltr:pl-9 rtl:pr-9",
+              "form-select-base form-select rounded-lg border px-3 py-2 text-sm",
               error
                 ? "border-error dark:border-error-lighter"
-                : [
-                    disabled
-                      ? "bg-gray-150 dark:border-dark-500 dark:bg-dark-600 cursor-not-allowed border-gray-300 opacity-60"
-                      : "peer focus:border-primary-600 dark:border-dark-450 dark:hover:border-dark-400 dark:focus:border-primary-500 border-gray-300 hover:border-gray-400",
-                  ],
+                : isOpen
+                  ? "border-primary-600 dark:border-primary-500 ring-1 ring-primary-600/20"
+                  : "border-gray-300 hover:border-gray-400 dark:border-dark-450 dark:hover:border-dark-400",
+              disabled
+                ? "cursor-not-allowed bg-gray-150 opacity-60 dark:bg-dark-600"
+                : "cursor-pointer bg-white dark:bg-dark-700",
             ],
             className,
             classNames.select,
           )}
-          id={inputId}
-          ref={ref || selectRef}
-          disabled={disabled}
-          data-disabled={disabled}
-          multiple={multiple}
-          {...rest}
         >
-          {children || options}
-        </select>
-        {!multiple && !unstyled && prefix && (
-          <div
-            className={clsx(
-              "prefix ltr:left-0 rtl:right-0",
-              affixClass,
-              classNames.prefix,
+          <span className="flex min-w-0 flex-1 items-center gap-2 truncate">
+            {prefix && (
+              <span className={clsx("shrink-0 text-gray-400", classNames.prefix)}>
+                {prefix}
+              </span>
             )}
-          >
-            {prefix}
-          </div>
-        )}
+            <span
+              className={clsx(
+                "truncate",
+                !selectedOption && "text-gray-400 dark:text-dark-300",
+              )}
+            >
+              {selectedOption
+                ? selectedOption.label
+                : parsedOptions[0]?.label ?? "Select..."}
+            </span>
+          </span>
+          {!unstyled && (
+            <span
+              className={clsx(
+                "shrink-0 text-gray-400 transition-transform duration-150 dark:text-dark-300",
+                isOpen && "rotate-180",
+                classNames.suffix,
+              )}
+            >
+              {suffix}
+            </span>
+          )}
+        </button>
 
-        {!multiple && !unstyled && (
-          <div
-            className={clsx(
-              "suffix ltr:right-0 rtl:left-0",
-              affixClass,
-              classNames.suffix,
-            )}
-          >
-            {suffix}
-          </div>
-        )}
+        {isOpen &&
+          createPortal(
+            <div
+              ref={dropdownRef}
+              style={dropdownStyle}
+              onKeyDown={handleKeyDown}
+              className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-750"
+            >
+              {searchable && (
+                <div className="flex items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-dark-500">
+                  <MagnifyingGlassIcon className="size-4 shrink-0 text-gray-400 dark:text-dark-300" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setHighlightedIndex(0);
+                    }}
+                    placeholder={searchPlaceholder}
+                    className="w-full bg-transparent text-sm text-gray-800 placeholder-gray-400 outline-none dark:text-dark-100 dark:placeholder-dark-300"
+                  />
+                </div>
+              )}
+
+              <ul
+                role="listbox"
+                className="max-h-60 overflow-y-auto py-1"
+              >
+                {filteredOptions.length === 0 ? (
+                  <li className="px-3 py-2 text-center text-sm text-gray-400 dark:text-dark-300">
+                    No results found
+                  </li>
+                ) : (
+                  filteredOptions.map((opt, idx) => {
+                    const isSelected = String(opt.value) === currentValue;
+                    const isHighlighted = idx === highlightedIndex;
+                    return (
+                      <li
+                        key={`${String(opt.value)}-${idx}`}
+                        role="option"
+                        aria-selected={isSelected}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => handleSelect(opt)}
+                        className={clsx(
+                          "flex cursor-pointer items-center gap-2 px-3 py-2 text-sm transition-colors",
+                          opt.disabled && "cursor-not-allowed opacity-50",
+                          isSelected
+                            ? "bg-primary-600 font-medium text-white dark:bg-primary-500"
+                            : isHighlighted
+                              ? "bg-gray-100 text-gray-900 dark:bg-dark-600 dark:text-dark-50"
+                              : "text-gray-700 dark:text-dark-100",
+                        )}
+                      >
+                        <span className="flex size-4 shrink-0 items-center justify-center">
+                          {isSelected && <CheckIcon className="size-4" />}
+                        </span>
+                        <span className="truncate">{opt.label}</span>
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            </div>,
+            document.body,
+          )}
       </div>
+
       <InputErrorMsg
         when={!!(error && typeof error !== "boolean")}
         className={classNames.error}

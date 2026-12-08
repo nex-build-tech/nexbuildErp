@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { Page } from "@/components/shared/Page";
+import { Select } from "@/components/ui";
 import {
   UserGroupIcon,
   PlusIcon,
@@ -226,7 +227,7 @@ export default function LabourAttendancePage() {
               <span>Labour Muster Roll</span>
             </div>
 
-            <select
+            <Select
               value={selectedSite}
               onChange={(e) => setSelectedSite(e.target.value)}
               className="text-sm rounded-lg border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-700 px-3 py-1.5 focus:ring-primary-500"
@@ -236,7 +237,7 @@ export default function LabourAttendancePage() {
                   {s.name} ({s.code})
                 </option>
               ))}
-            </select>
+            </Select>
 
             <input
               type="date"

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   ArrowDownTrayIcon,
@@ -272,7 +272,7 @@ export default function TrushiftAnalyticsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <BuildingOffice2Icon className="w-4 h-4 text-gray-400" />
-                <select
+                <Select
                   value={selectedSiteId}
                   onChange={(e) => setSelectedSiteId(e.target.value)}
                   className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-2.5 text-xs text-gray-800 dark:text-gray-200"
@@ -283,7 +283,7 @@ export default function TrushiftAnalyticsPage() {
                       {s.name} ({s.code})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <input
                 type="month"

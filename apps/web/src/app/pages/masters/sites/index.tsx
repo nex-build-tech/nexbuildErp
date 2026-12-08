@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   BuildingOfficeIcon,
@@ -310,7 +310,7 @@ export default function SitesMaster() {
             </div>
 
             <div>
-              <select
+              <Select
                 value={selectedCompanyId}
                 onChange={(e) => setSelectedCompanyId(e.target.value)}
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-800 text-slate-800 dark:text-dark-100 font-medium"
@@ -323,11 +323,11 @@ export default function SitesMaster() {
                       {c.name} ({c.code})
                     </option>
                   ))}
-              </select>
+              </Select>
             </div>
 
             <div>
-              <select
+              <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-800 text-slate-800 dark:text-dark-100 font-medium"
@@ -338,7 +338,7 @@ export default function SitesMaster() {
                 <option value="planning">Planning</option>
                 <option value="on_hold">On Hold</option>
                 <option value="completed">Completed</option>
-              </select>
+              </Select>
             </div>
           </div>
         </Card>

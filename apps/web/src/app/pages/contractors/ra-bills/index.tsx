@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input } from "@/components/ui";
+import { Card, Button, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   CalculatorIcon,
@@ -357,7 +357,7 @@ export default function RaBillsPage() {
               />
             </div>
             <div className="flex items-center gap-3 w-full md:w-auto">
-              <select
+              <Select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-700 dark:text-dark-200"
@@ -367,7 +367,7 @@ export default function RaBillsPage() {
                 <option value="certified">Certified</option>
                 <option value="approved">Approved</option>
                 <option value="paid">Paid</option>
-              </select>
+              </Select>
             </div>
           </div>
         </Card>
@@ -759,7 +759,7 @@ export default function RaBillsPage() {
                     <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 mb-1.5">
                       Subcontract Work Order <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <Select
                       value={selectedWoId}
                       onChange={handleWoChange}
                       required
@@ -770,7 +770,7 @@ export default function RaBillsPage() {
                           {wo.woNumber} &mdash; {wo.contractorName} ({wo.title})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
@@ -869,7 +869,7 @@ export default function RaBillsPage() {
                         {measurements.map((m, idx) => (
                           <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-dark-750/50">
                             <td className="p-2">
-                              <select
+                              <Select
                                 value={m.woItemId}
                                 onChange={(e) => updateMeasurementLine(idx, "woItemId", e.target.value)}
                                 className="w-full py-1 px-1.5 text-xs rounded border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800"
@@ -879,7 +879,7 @@ export default function RaBillsPage() {
                                     {bi.itemCode} - {bi.description?.slice(0, 25)}...
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </td>
                             <td className="p-2">
                               <Input

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input } from "@/components/ui";
+import { Card, Button, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   DocumentTextIcon,
@@ -664,7 +664,7 @@ export default function PurchaseOrdersPage() {
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Supplier / Vendor
                     </label>
-                    <select
+                    <Select
                       value={selectedVendorId}
                       onChange={(e) => setSelectedVendorId(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -675,14 +675,14 @@ export default function PurchaseOrdersPage() {
                           {v.name} ({v.stateCode === "27" ? "Maharashtra - Intra" : `State ${v.stateCode} - Inter`})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
                     <label className="block font-semibold mb-1 text-slate-700 dark:text-dark-200">
                       Delivery Site
                     </label>
-                    <select
+                    <Select
                       value={selectedSiteId}
                       onChange={(e) => setSelectedSiteId(e.target.value)}
                       className="w-full p-2 border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -693,7 +693,7 @@ export default function PurchaseOrdersPage() {
                           {s.name} ({s.code})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -729,7 +729,7 @@ export default function PurchaseOrdersPage() {
                       className="grid grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-dark-700 p-2.5 rounded-lg text-xs"
                     >
                       <div className="col-span-5">
-                        <select
+                        <Select
                           value={line.itemId}
                           onChange={(e) => handleLineChange(idx, "itemId", e.target.value)}
                           className="w-full p-1.5 border rounded bg-white dark:bg-dark-800 border-slate-200 dark:border-dark-600 text-xs"
@@ -741,7 +741,7 @@ export default function PurchaseOrdersPage() {
                               {it.name} ({it.code}) - {it.gstRate}%
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
 
                       <div className="col-span-2">

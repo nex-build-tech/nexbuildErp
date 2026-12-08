@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
 import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
@@ -397,7 +397,7 @@ export default function RealtyCustomerLettersPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <Select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -408,9 +408,9 @@ export default function RealtyCustomerLettersPage() {
                     {meta.label}
                   </option>
                 ))}
-              </select>
+              </Select>
 
-              <select
+              <Select
                 value={channelFilter}
                 onChange={(e) => setChannelFilter(e.target.value)}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -420,7 +420,7 @@ export default function RealtyCustomerLettersPage() {
                 <option value="email">Email Only</option>
                 <option value="whatsapp">WhatsApp Only</option>
                 <option value="print">Physical Print</option>
-              </select>
+              </Select>
 
               {(searchQuery || typeFilter !== "all" || channelFilter !== "all") && (
                 <Button
@@ -579,7 +579,7 @@ export default function RealtyCustomerLettersPage() {
                       className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-white"
                     />
                   </div>
-                  <select
+                  <Select
                     required
                     value={selectedBookingId}
                     onChange={(e) => setSelectedBookingId(Number(e.target.value))}
@@ -593,7 +593,7 @@ export default function RealtyCustomerLettersPage() {
                         {b.bookingNo} - Unit {b.unitNo} ({b.customerName})
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
@@ -617,7 +617,7 @@ export default function RealtyCustomerLettersPage() {
                       .
                     </div>
                   ) : (
-                    <select
+                    <Select
                       required
                       value={selectedTemplateId}
                       onChange={(e) => handleTemplateChange(Number(e.target.value))}
@@ -629,7 +629,7 @@ export default function RealtyCustomerLettersPage() {
                           {t.isDefault ? " ★" : ""}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
 
@@ -637,7 +637,7 @@ export default function RealtyCustomerLettersPage() {
                   <label className="text-xs font-semibold text-slate-500 uppercase">
                     Dispatch Channel
                   </label>
-                  <select
+                  <Select
                     value={channel}
                     onChange={(e) => setChannel(e.target.value)}
                     className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -646,7 +646,7 @@ export default function RealtyCustomerLettersPage() {
                     <option value="email">Email Only (PDF Attachment)</option>
                     <option value="whatsapp">WhatsApp Only</option>
                     <option value="print">Print for Physical Courier</option>
-                  </select>
+                  </Select>
                 </div>
 
                 {selectedTemplate && (

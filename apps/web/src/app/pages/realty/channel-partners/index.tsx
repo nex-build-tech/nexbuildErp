@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   UserGroupIcon,
   CheckBadgeIcon,
@@ -422,7 +422,7 @@ export default function RealtyChannelPartnersPage() {
                   />
                 </div>
                 <div>
-                  <select
+                  <Select
                     value={selectedTier}
                     onChange={(e) => setSelectedTier(e.target.value)}
                     className="w-full py-2 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
@@ -431,7 +431,7 @@ export default function RealtyChannelPartnersPage() {
                     <option value="platinum">Platinum (Top Tier)</option>
                     <option value="gold">Gold</option>
                     <option value="silver">Silver</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
             </Card>

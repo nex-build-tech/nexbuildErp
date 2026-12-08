@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   PlusIcon,
@@ -291,7 +291,7 @@ export default function TrushiftLeavesMasterPage() {
               <div className="text-xs font-semibold text-gray-700 dark:text-gray-300">
                 Leave Applications
               </div>
-              <select
+              <Select
                 value={requestStatusFilter}
                 onChange={(e) => setRequestStatusFilter(e.target.value)}
                 className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1 px-2.5 text-xs text-gray-800 dark:text-gray-200"
@@ -300,7 +300,7 @@ export default function TrushiftLeavesMasterPage() {
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
                 <option value="all">All Requests</option>
-              </select>
+              </Select>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-gray-600 dark:text-gray-400">

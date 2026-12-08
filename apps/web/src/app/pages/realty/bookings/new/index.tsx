@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   REALTY_STORAGE_SITE_KEY,
   REALTY_STORAGE_COMPANY_KEY,
@@ -626,7 +626,7 @@ export default function RealtyNewBookingPage() {
                   </span>
                 )}
               </label>
-              <select
+              <Select
                 value={selectedProjectId || ""}
                 onChange={(e) => {
                   const val = e.target.value ? Number(e.target.value) : "";
@@ -642,7 +642,7 @@ export default function RealtyNewBookingPage() {
                     {p.name} ({p.code})
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -655,7 +655,7 @@ export default function RealtyNewBookingPage() {
                     </span>
                   )}
                 </label>
-                <select
+                <Select
                   value={selectedUnitId}
                   onChange={(e) => setSelectedUnitId(e.target.value ? Number(e.target.value) : "")}
                   disabled={loadingUnits || !selectedProjectId}
@@ -675,7 +675,7 @@ export default function RealtyNewBookingPage() {
                       Unit {u.unitNo} ({u.unitType?.name || "Apartment"}, {u.carpetArea} sqft{u.floor?.levelNo !== undefined ? `, Floor ${u.floor.levelNo}` : ""}) - Rate ₹{parseFloat(u.baseRate).toLocaleString("en-IN")}/sqft
                     </option>
                   ))}
-                </select>
+                </Select>
                 {selectedUnit && (
                   <div className="mt-2 p-3 bg-slate-50 dark:bg-dark-750 rounded-lg text-xs space-y-1">
                     <div className="flex justify-between">
@@ -707,7 +707,7 @@ export default function RealtyNewBookingPage() {
                     </span>
                   )}
                 </label>
-                <select
+                <Select
                   value={selectedSchemeId}
                   onChange={(e) => setSelectedSchemeId(e.target.value ? Number(e.target.value) : "")}
                   disabled={loadingUnits || !selectedProjectId}
@@ -727,7 +727,7 @@ export default function RealtyNewBookingPage() {
                       {s.name} (Max Disc: {s.maxDiscountPct}%)
                     </option>
                   ))}
-                </select>
+                </Select>
 
                 {selectedScheme && (
                   <div className="mt-2 p-3 bg-slate-50 dark:bg-dark-750 rounded-lg text-xs space-y-1">
@@ -754,7 +754,7 @@ export default function RealtyNewBookingPage() {
                     Tracks booking attribution &amp; auto-fills applicant details
                   </span>
                 </label>
-                <select
+                <Select
                   value={selectedLeadId}
                   onChange={(e) => {
                     const val = e.target.value ? Number(e.target.value) : "";
@@ -784,7 +784,7 @@ export default function RealtyNewBookingPage() {
                       #{l.id} — {l.name} {l.mobile ? `(${l.mobile})` : ""} [{(l.stage || "new").toUpperCase()}]
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -853,7 +853,7 @@ export default function RealtyNewBookingPage() {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
                   Title
                 </label>
-                <select
+                <Select
                   value={applicant.title}
                   onChange={(e) => setApplicant({ ...applicant, title: e.target.value })}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
@@ -862,7 +862,7 @@ export default function RealtyNewBookingPage() {
                   <option value="Mrs.">Mrs.</option>
                   <option value="Ms.">Ms.</option>
                   <option value="Dr.">Dr.</option>
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -920,7 +920,7 @@ export default function RealtyNewBookingPage() {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
                   Gender
                 </label>
-                <select
+                <Select
                   value={applicant.gender}
                   onChange={(e) => setApplicant({ ...applicant, gender: e.target.value as any })}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
@@ -928,7 +928,7 @@ export default function RealtyNewBookingPage() {
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                   <option value="other">Other</option>
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -1103,7 +1103,7 @@ export default function RealtyNewBookingPage() {
                         <label className="block text-[11px] font-semibold text-slate-600 dark:text-dark-300 mb-1">
                           Relation
                         </label>
-                        <select
+                        <Select
                           value={co.relation}
                           onChange={(e) => updateCoApplicant(idx, "relation", e.target.value)}
                           className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700"
@@ -1117,7 +1117,7 @@ export default function RealtyNewBookingPage() {
                           <option value="Sister">Sister</option>
                           <option value="Partner">Business Partner</option>
                           <option value="Co-Owner">Co-Owner</option>
-                        </select>
+                        </Select>
                       </div>
 
                       <div>
@@ -1446,7 +1446,7 @@ export default function RealtyNewBookingPage() {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
                   Allocate Parking Slot (Stilt / Covered)
                 </label>
-                <select
+                <Select
                   value={selectedParkingSlotId}
                   onChange={(e) => {
                     const nextId = e.target.value ? Number(e.target.value) : "";
@@ -1461,7 +1461,7 @@ export default function RealtyNewBookingPage() {
                       Slot {p.slotNo} ({p.type.toUpperCase()}) - ₹{parseFloat(p.price).toLocaleString("en-IN")}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {selectedParkingSlotId !== "" && (
@@ -1566,7 +1566,7 @@ export default function RealtyNewBookingPage() {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1">
                   Payment Mode
                 </label>
-                <select
+                <Select
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value)}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
@@ -1576,7 +1576,7 @@ export default function RealtyNewBookingPage() {
                   <option value="UPI">UPI</option>
                   <option value="Demand Draft">Demand Draft (DD)</option>
                   <option value="Debit Card">Debit / Credit Card</option>
-                </select>
+                </Select>
               </div>
 
               <div>

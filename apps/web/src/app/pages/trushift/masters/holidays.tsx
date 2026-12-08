@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   PlusIcon,
@@ -153,7 +153,7 @@ export default function TrushiftHolidaysMasterPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <Select
               value={selectedYear}
               onChange={(e) => setSelectedYear(Number(e.target.value))}
               className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-3 text-xs font-semibold text-gray-800 dark:text-gray-200"
@@ -163,7 +163,7 @@ export default function TrushiftHolidaysMasterPage() {
                   {y}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button
               variant="outlined"
               onClick={() => void fetchHolidays()}

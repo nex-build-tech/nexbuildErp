@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import {
   DocumentCheckIcon,
   PlusIcon,
@@ -431,7 +431,7 @@ export default function RealtyBookingsPage() {
               <span className="text-[10px] font-bold text-slate-400 dark:text-dark-400 uppercase tracking-wider shrink-0 select-none">
                 Project:
               </span>
-              <select
+              <Select
                 value={selectedSiteId}
                 onChange={(e) => {
                   const val = e.target.value === "all" ? "all" : Number(e.target.value);
@@ -453,7 +453,7 @@ export default function RealtyBookingsPage() {
                   </option>
                 ))}
                 {sites.length === 0 && <option value="all">No Projects Found</option>}
-              </select>
+              </Select>
             </div>
 
             <Button
@@ -551,7 +551,7 @@ export default function RealtyBookingsPage() {
 
             <div className="flex items-center gap-3 w-full md:w-auto">
               <label className="text-xs font-medium text-slate-500 whitespace-nowrap">Status:</label>
-              <select
+              <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="text-xs py-2 px-3 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-700 text-slate-800 dark:text-dark-100"
@@ -563,7 +563,7 @@ export default function RealtyBookingsPage() {
                 <option value="registered">Registered</option>
                 <option value="possession">Possession</option>
                 <option value="cancelled">Cancelled</option>
-              </select>
+              </Select>
             </div>
           </div>
         </Card>

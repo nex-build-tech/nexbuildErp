@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { CompanySiteSelector, useCompanySite } from "../_shared/CompanySiteFilter";
 import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
@@ -274,7 +274,7 @@ export default function RealtyCustomerLedgerPage() {
               <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">
                 Select Allottee / Booking Account
               </label>
-              <select
+              <Select
                 value={selectedBookingId || ""}
                 onChange={(e) => setSelectedBookingId(Number(e.target.value))}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
@@ -284,7 +284,7 @@ export default function RealtyCustomerLedgerPage() {
                     {b.bookingNo} - Unit {b.unitNo} ({b.customerName}) - {formatCurrency(b.agreementValue)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <Button
@@ -437,7 +437,7 @@ export default function RealtyCustomerLedgerPage() {
               <form onSubmit={handleWaiveInterest} className="py-4 space-y-4">
                 <div>
                   <label className="text-xs font-semibold text-slate-500 uppercase">Waiver Percentage</label>
-                  <select
+                  <Select
                     value={waiverPercentage}
                     onChange={(e) => setWaiverPercentage(e.target.value)}
                     className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -445,7 +445,7 @@ export default function RealtyCustomerLedgerPage() {
                     <option value="100">100% Full Waiver</option>
                     <option value="50">50% Partial Waiver</option>
                     <option value="25">25% Partial Waiver</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>

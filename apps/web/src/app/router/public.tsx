@@ -26,6 +26,18 @@ const publicRoutes: RouteObject = {
         Component: (await import("@/app/pages/PrivacyPolicy")).default,
       }),
     },
+    {
+      path: "trushift",
+      lazy: async () => ({
+        Component: (await import("@/app/pages/TrushiftLanding")).default,
+      }),
+    },
+    {
+      path: "trushift/privacy-policy",
+      lazy: async () => ({
+        Component: (await import("@/app/pages/TrushiftLanding/PrivacyPolicy")).default,
+      }),
+    },
   ],
 };
 

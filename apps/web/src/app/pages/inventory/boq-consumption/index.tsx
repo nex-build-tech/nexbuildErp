@@ -3,6 +3,7 @@ import axios from "axios";
 import { Page } from "@/components/shared/Page";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { Select } from "@/components/ui";
 import {
   ChartBarSquareIcon,
   ArrowPathIcon,
@@ -128,7 +129,7 @@ export default function BoqConsumptionPage() {
               <span>BOQ Variance Analysis</span>
             </div>
 
-            <select
+            <Select
               value={selectedSite}
               onChange={(e) => setSelectedSite(e.target.value)}
               className="text-sm rounded-lg border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-700 px-3 py-1.5 focus:ring-primary-500"
@@ -138,9 +139,9 @@ export default function BoqConsumptionPage() {
                   {s.name} ({s.code})
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               value={packageFilter}
               onChange={(e) => setPackageFilter(e.target.value)}
               className="text-sm rounded-lg border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-700 px-3 py-1.5 focus:ring-primary-500"
@@ -151,7 +152,7 @@ export default function BoqConsumptionPage() {
                   {wp}
                 </option>
               ))}
-            </select>
+            </Select>
 
             <button
               onClick={fetchComparison}

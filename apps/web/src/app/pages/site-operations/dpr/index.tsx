@@ -4,6 +4,7 @@ import { Page } from "@/components/shared/Page";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
+import { Select } from "@/components/ui";
 import {
   CalendarDaysIcon,
   PlusIcon,
@@ -196,7 +197,7 @@ export default function DailyProgressReportsPage() {
               <CalendarDaysIcon className="w-6 h-6" />
               <span>Site Progress Log</span>
             </div>
-            <select
+            <Select
               value={selectedSiteFilter}
               onChange={(e) => setSelectedSiteFilter(e.target.value)}
               className="text-sm rounded-lg border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-700 px-3 py-1.5 focus:ring-primary-500"
@@ -207,7 +208,7 @@ export default function DailyProgressReportsPage() {
                   {s.name} ({s.code})
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               onClick={fetchReports}
               className="p-1.5 text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-dark-700"
@@ -587,7 +588,7 @@ export default function DailyProgressReportsPage() {
                       <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                         Project Site *
                       </label>
-                      <select
+                      <Select
                         value={formData.siteId}
                         onChange={(e) => setFormData({ ...formData, siteId: e.target.value })}
                         className="w-full text-sm rounded-lg border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-700 p-2"
@@ -598,7 +599,7 @@ export default function DailyProgressReportsPage() {
                             {s.name}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
 
                     <div>
@@ -618,7 +619,7 @@ export default function DailyProgressReportsPage() {
                       <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                         Working Shift *
                       </label>
-                      <select
+                      <Select
                         value={formData.shift}
                         onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
                         className="w-full text-sm rounded-lg border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-700 p-2"
@@ -626,7 +627,7 @@ export default function DailyProgressReportsPage() {
                         <option value="Day">Day Shift</option>
                         <option value="Night">Night Shift</option>
                         <option value="Full Day">Full 24-hr Pouring</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
 
@@ -754,7 +755,7 @@ export default function DailyProgressReportsPage() {
                             }}
                             className="col-span-2 p-2 rounded-lg border-gray-200 dark:border-dark-600 bg-white dark:bg-dark-700 text-right"
                           />
-                          <select
+                          <Select
                             value={it.uom}
                             onChange={(e) => {
                               const copy = [...formData.items];
@@ -768,7 +769,7 @@ export default function DailyProgressReportsPage() {
                             <option value="TONS">TONS</option>
                             <option value="R.M">R.M</option>
                             <option value="PCS">PCS</option>
-                          </select>
+                          </Select>
                         </div>
                       ))}
                     </div>

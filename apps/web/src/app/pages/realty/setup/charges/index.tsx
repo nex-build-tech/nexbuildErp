@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import { useCompanySite, CompanySiteSelector } from "../../_shared/CompanySiteFilter";
 import {
@@ -495,7 +495,7 @@ export default function ChargeHeadsPriceListPage() {
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
                       Calculation Basis
                     </label>
-                    <select
+                    <Select
                       value={form.calcType}
                       onChange={(e) => setForm({ ...form, calcType: e.target.value as any })}
                       className="w-full rounded-xl border px-3 py-2 text-sm"
@@ -504,7 +504,7 @@ export default function ChargeHeadsPriceListPage() {
                       <option value="per_sqft">Per Sq Ft Carpet</option>
                       <option value="per_month">Per Month</option>
                       <option value="pct_of_agreement">% of Agreement</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-dark-300 block mb-1">
@@ -536,7 +536,7 @@ export default function ChargeHeadsPriceListPage() {
                       <label className="text-xs font-semibold text-slate-600 block mb-1">
                         GST Rate (%)
                       </label>
-                      <select
+                      <Select
                         value={form.gstRate}
                         onChange={(e) => setForm({ ...form, gstRate: e.target.value })}
                         className="w-full rounded-lg border px-3 py-1.5 text-xs font-mono"
@@ -544,7 +544,7 @@ export default function ChargeHeadsPriceListPage() {
                         <option value="18.0000">18% Standard Services</option>
                         <option value="5.0000">5% Residential Construction</option>
                         <option value="12.0000">12% Works Contract</option>
-                      </select>
+                      </Select>
                     </div>
                   )}
                 </div>

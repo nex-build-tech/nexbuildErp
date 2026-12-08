@@ -9,7 +9,7 @@ import {
   ShieldCheckIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { Badge, Button, Card } from "@/components/ui";
+import { Badge, Button, Card, Select } from "@/components/ui";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import axios from "@/utils/axios";
 import { applyAttendanceWatermark, fileToImage } from "@/utils/attendanceWatermark";
@@ -335,7 +335,7 @@ export function AttendanceCheckInModal({
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                   Assigned Site
                 </label>
-                <select
+                <Select
                   value={selectedSiteId}
                   onChange={(e) => setSelectedSiteId(e.target.value ? Number(e.target.value) : "")}
                   disabled={loadingSites}
@@ -350,21 +350,21 @@ export function AttendanceCheckInModal({
                       </option>
                     ))
                   )}
-                </select>
+                </Select>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
                   Punch Type
                 </label>
-                <select
+                <Select
                   value={punchType}
                   onChange={(e) => setPunchType(e.target.value as "check_in" | "check_out")}
                   className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 py-2 px-3 text-xs text-gray-800 dark:text-gray-200"
                 >
                   <option value="check_in">Check-in</option>
                   <option value="check_out">Check-out</option>
-                </select>
+                </Select>
               </div>
             </div>
 

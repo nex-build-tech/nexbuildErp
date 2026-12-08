@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import { TablePagination, usePagination } from "../../_shared/TablePagination";
 import { useCompanySite } from "../../_shared/CompanySiteFilter";
 import {
@@ -662,7 +662,7 @@ export default function RealtySetupLettersPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <select
+              <Select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -673,9 +673,9 @@ export default function RealtySetupLettersPage() {
                     {meta.label}
                   </option>
                 ))}
-              </select>
+              </Select>
 
-              <select
+              <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}
                 className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -683,7 +683,7 @@ export default function RealtySetupLettersPage() {
                 <option value="all">All Statuses</option>
                 <option value="active">Active Only</option>
                 <option value="inactive">Inactive Only</option>
-              </select>
+              </Select>
             </div>
           </div>
         </Card>
@@ -919,7 +919,7 @@ export default function RealtySetupLettersPage() {
                           </button>
                         )}
                       </div>
-                      <select
+                      <Select
                         value={form.type}
                         onChange={(e) =>
                           setForm((p) => ({ ...p, type: e.target.value as LetterTemplateType }))
@@ -931,7 +931,7 @@ export default function RealtySetupLettersPage() {
                             {meta.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
                   </div>
 
@@ -940,7 +940,7 @@ export default function RealtySetupLettersPage() {
                       <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 uppercase mb-1">
                         Project Scope
                       </label>
-                      <select
+                      <Select
                         value={form.siteId}
                         onChange={(e) => setForm((p) => ({ ...p, siteId: e.target.value }))}
                         className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -951,7 +951,7 @@ export default function RealtySetupLettersPage() {
                             {s.name}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
 
                     <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-dark-200 pb-2 cursor-pointer">
@@ -1258,7 +1258,7 @@ export default function RealtySetupLettersPage() {
                 <label className="block text-xs font-semibold text-slate-600 dark:text-dark-300 uppercase mb-1">
                   Target Scope
                 </label>
-                <select
+                <Select
                   value={generateSiteId}
                   onChange={(e) => setGenerateSiteId(e.target.value)}
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -1269,7 +1269,7 @@ export default function RealtySetupLettersPage() {
                       {s.name} (Project-Specific)
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="space-y-2">

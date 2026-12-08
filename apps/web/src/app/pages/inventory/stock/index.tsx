@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Page } from "@/components/shared/Page";
-import { Card, Input } from "@/components/ui";
+import { Card, Input, Select } from "@/components/ui";
 import axios from "@/utils/axios";
 import {
   CircleStackIcon,
@@ -144,7 +144,7 @@ export default function StockSummaryPage() {
               <label className="text-xs font-bold text-slate-600 dark:text-dark-300 shrink-0">
                 Store Location:
               </label>
-              <select
+              <Select
                 value={selectedWarehouseId}
                 onChange={(e) => setSelectedWarehouseId(e.target.value)}
                 className="p-2 text-xs border rounded-lg bg-white dark:bg-dark-700 border-slate-200 dark:border-dark-600"
@@ -155,7 +155,7 @@ export default function StockSummaryPage() {
                     {w.name} ({w.code})
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="w-full md:w-80">

@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from "react-router";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Badge } from "@/components/ui";
+import { Card, Button, Badge, Select } from "@/components/ui";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 
@@ -1927,7 +1927,7 @@ export default function RealtyBookingDetailPage() {
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
                     Booking Status &amp; Stage
                   </h4>
-                  <select
+                  <Select
                     value={modifyForm.status}
                     onChange={(e) => setModifyForm({ ...modifyForm, status: e.target.value })}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100 font-semibold"
@@ -1939,7 +1939,7 @@ export default function RealtyBookingDetailPage() {
                     <option value="registered">Registered</option>
                     <option value="possession">Possession Handed Over</option>
                     <option value="cancelled">Cancelled</option>
-                  </select>
+                  </Select>
                 </div>
 
                 {/* Legal & Registration Dates */}
@@ -2192,7 +2192,7 @@ export default function RealtyBookingDetailPage() {
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Title</label>
-                    <select
+                    <Select
                       value={newApplicantForm.title}
                       onChange={(e) => setNewApplicantForm({ ...newApplicantForm, title: e.target.value })}
                       className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -2201,7 +2201,7 @@ export default function RealtyBookingDetailPage() {
                       <option value="Mrs.">Mrs.</option>
                       <option value="Ms.">Ms.</option>
                       <option value="Dr.">Dr.</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">First Name *</label>
@@ -2228,7 +2228,7 @@ export default function RealtyBookingDetailPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Relationship</label>
-                    <select
+                    <Select
                       value={newApplicantForm.relation}
                       onChange={(e) => setNewApplicantForm({ ...newApplicantForm, relation: e.target.value })}
                       className="w-full p-2 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -2243,7 +2243,7 @@ export default function RealtyBookingDetailPage() {
                       <option value="Partner">Business Partner</option>
                       <option value="Co-Owner">Co-Owner</option>
                       <option value="Other">Other</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="block text-slate-600 dark:text-dark-300 mb-1 font-medium">Mobile Number</label>
@@ -2364,7 +2364,7 @@ export default function RealtyBookingDetailPage() {
                     <label className="block text-slate-700 dark:text-dark-200 font-semibold mb-1">
                       Document Category / Type
                     </label>
-                    <select
+                    <Select
                       value={newDocForm.type}
                       onChange={(e) => setNewDocForm({ ...newDocForm, type: e.target.value as any })}
                       className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-800 text-slate-900 dark:text-dark-100"
@@ -2376,7 +2376,7 @@ export default function RealtyBookingDetailPage() {
                       <option value="registration">Registration / Index II</option>
                       <option value="allotment">Allotment / Offer Letter</option>
                       <option value="other">Other / Bank Sanction</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>

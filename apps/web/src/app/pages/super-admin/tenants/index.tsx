@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "@/utils/axios";
 import { useAuthContext } from "@/app/contexts/auth/context";
 import { Page } from "@/components/shared/Page";
-import { Card, Button, Input, Badge } from "@/components/ui";
+import { Card, Button, Input, Badge, Select } from "@/components/ui";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import {
   BuildingOfficeIcon,
@@ -1127,7 +1127,7 @@ export default function SuperAdminTenantsPage() {
                   <label className="font-bold text-slate-700 dark:text-dark-200 mb-1.5 block">
                     Subscription Tier / Plan
                   </label>
-                  <select
+                  <Select
                     className="w-full rounded-xl border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-750 px-3.5 py-2.5 text-xs text-slate-800 dark:text-dark-100 focus:outline-hidden focus:ring-2 focus:ring-primary-500 font-medium"
                     value={tierPlan}
                     onChange={(e) => {
@@ -1144,7 +1144,7 @@ export default function SuperAdminTenantsPage() {
                     <option value="enterprise">Enterprise Plan (Recommended: 100 Seats)</option>
                     <option value="trial">Trial Account (Recommended: 5 Seats)</option>
                     <option value="custom">Custom Quota</option>
-                  </select>
+                  </Select>
                 </div>
 
                 {/* Max Allowed Users Input */}
@@ -1685,7 +1685,7 @@ export default function SuperAdminTenantsPage() {
                     <label className="font-bold text-slate-700 dark:text-dark-200 mb-1 block">
                       Subscription Plan / Tier
                     </label>
-                    <select
+                    <Select
                       value={newTenantData.plan}
                       onChange={(e) => {
                         const plan = e.target.value;
@@ -1698,7 +1698,7 @@ export default function SuperAdminTenantsPage() {
                       <option value="growth">Growth Tier (25 Users Allowed)</option>
                       <option value="starter">Starter Tier (10 Users Allowed)</option>
                       <option value="trial">Trial Account (5 Users Allowed)</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div>
@@ -2093,7 +2093,7 @@ export default function SuperAdminTenantsPage() {
                       <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1.5">
                         Account Status
                       </label>
-                      <select
+                      <Select
                         value={editTenantData.status}
                         onChange={(e) =>
                           setEditTenantData((p) => ({
@@ -2107,13 +2107,13 @@ export default function SuperAdminTenantsPage() {
                         <option value="trial">Trial</option>
                         <option value="suspended">Inactive (Suspended)</option>
                         <option value="cancelled">Inactive (Cancelled)</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 dark:text-dark-200 mb-1.5">
                         Subscription Plan
                       </label>
-                      <select
+                      <Select
                         value={editTenantData.plan}
                         onChange={(e) => setEditTenantData((p) => ({ ...p, plan: e.target.value }))}
                         className="w-full rounded-xl border border-slate-300 dark:border-dark-600 bg-white dark:bg-dark-900 px-3 py-2 text-xs text-slate-800 dark:text-dark-100"
@@ -2123,7 +2123,7 @@ export default function SuperAdminTenantsPage() {
                         <option value="enterprise">Enterprise</option>
                         <option value="trial">Trial</option>
                         <option value="custom">Custom</option>
-                      </select>
+                      </Select>
                     </div>
                     <Input
                       label="Max User Seats"
