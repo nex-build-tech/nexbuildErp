@@ -35,7 +35,7 @@ export default function TrushiftLandingPage() {
 
           <div className="flex items-center gap-4">
             <Link
-              to="/trushift/privacy-policy"
+              to="/trushift-app/privacy-policy"
               className="text-xs font-medium text-slate-300 hover:text-white transition"
             >
               Privacy Policy
@@ -80,7 +80,7 @@ export default function TrushiftLandingPage() {
               </a>
 
               <Link
-                to="/trushift/privacy-policy"
+                to="/trushift-app/privacy-policy"
                 className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 hover:border-slate-500 px-5 py-3.5 text-sm font-semibold text-slate-200 transition"
               >
                 <ShieldCheckIcon className="size-4 text-emerald-400" />
@@ -168,7 +168,7 @@ export default function TrushiftLandingPage() {
         <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>© {new Date().getFullYear()} TruShift • NexBuild ERP</span>
           <div className="flex items-center gap-4">
-            <Link to="/trushift/privacy-policy" className="hover:text-slate-300">
+            <Link to="/trushift-app/privacy-policy" className="hover:text-slate-300">
               Privacy Policy
             </Link>
             <a href="/trushift/trushift.apk" download="trushift.apk" className="hover:text-slate-300">

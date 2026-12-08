@@ -27,13 +27,13 @@ const publicRoutes: RouteObject = {
       }),
     },
     {
-      path: "trushift",
+      path: "trushift-app",
       lazy: async () => ({
         Component: (await import("@/app/pages/TrushiftLanding")).default,
       }),
     },
     {
-      path: "trushift/privacy-policy",
+      path: "trushift-app/privacy-policy",
       lazy: async () => ({
         Component: (await import("@/app/pages/TrushiftLanding/PrivacyPolicy")).default,
       }),

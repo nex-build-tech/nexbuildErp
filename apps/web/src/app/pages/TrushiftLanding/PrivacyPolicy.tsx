@@ -14,7 +14,7 @@ export default function TrushiftPrivacyPolicyPage() {
             </div>
           </div>
           <Link
-            to="/trushift"
+            to="/trushift-app"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
           >
             <ArrowLeftIcon className="size-4" />
