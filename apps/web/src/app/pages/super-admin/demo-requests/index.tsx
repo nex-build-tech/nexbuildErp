@@ -32,8 +32,9 @@ export default function SuperAdminDemoRequestsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await axios.get<DemoRequest[]>("/super-admin/demo-requests");
-      setRequests(Array.isArray(res.data) ? res.data : []);
+      const res = await axios.get<{ data?: DemoRequest[] } | DemoRequest[]>("/super-admin/demo-requests");
+      const payload = Array.isArray(res.data) ? res.data : res.data?.data;
+      setRequests(Array.isArray(payload) ? payload : []);
     } catch {
       setError("Failed to load demo requests.");
     } finally {
@@ -48,8 +49,12 @@ export default function SuperAdminDemoRequestsPage() {
   const handleStatusChange = async (id: number, status: DemoRequest["status"]) => {
     setUpdatingId(id);
     try {
-      const res = await axios.patch<DemoRequest>(`/super-admin/demo-requests/${id}`, { status });
-      setRequests((prev) => prev.map((r) => (r.id === id ? res.data : r)));
+      const res = await axios.patch<{ data?: DemoRequest } | DemoRequest>(
+        `/super-admin/demo-requests/${id}`,
+        { status },
+      );
+      const updated = "data" in res.data && res.data.data ? res.data.data : (res.data as DemoRequest);
+      setRequests((prev) => prev.map((r) => (r.id === id ? updated : r)));
     } catch {
       setError("Failed to update demo request status.");
     } finally {
