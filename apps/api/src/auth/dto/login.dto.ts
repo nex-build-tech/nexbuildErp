@@ -26,6 +26,11 @@ export class LoginDto {
   @IsString()
   @IsOptional()
   otpCode?: string;
+
+  @ApiPropertyOptional({ example: 'web', description: 'Client surface (web | mobile)' })
+  @IsString()
+  @IsOptional()
+  clientType?: string;
 }
 
 export class VerifyOtpDto {

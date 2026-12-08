@@ -380,6 +380,7 @@ export class UsersService {
     // Super Admin, Admin, Sales Head, Sales Executive, Site Engineer, Staff on Site
     const canonicalGroups: Array<{ aliases: string[]; displayName: string }> = [
       { aliases: ['super_admin'], displayName: 'Super Admin' },
+      { aliases: ['boss', 'owner'], displayName: 'Boss / Owner' },
       { aliases: ['admin'], displayName: 'Admin' },
       { aliases: ['projects_head', 'project_head'], displayName: 'Projects Head' },
       { aliases: ['sales_head'], displayName: 'Sales Head' },

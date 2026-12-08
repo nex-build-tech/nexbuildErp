@@ -371,7 +371,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "LOGIN_REQUEST" });
 
     try {
-      const response = await axios.post("/auth/login", credentials);
+      const response = await axios.post("/auth/login", {
+        ...credentials,
+        clientType: "web",
+      });
       const data = response.data?.data || response.data;
 
       // Check if MFA OTP is required

@@ -362,6 +362,27 @@ export class AuthService {
       throw new ForbiddenException('Only Super Administrators may sign into the platform admin portal.');
     }
 
+    const portalAllowedRoles = new Set([
+      'super_admin',
+      'boss',
+      'owner',
+      'admin',
+      'administrator',
+      'projects_head',
+      'project_head',
+      'sales_head',
+      'sales_exec',
+      'sales_executive',
+    ]);
+    if (
+      dto.clientType === 'web' &&
+      !portalAllowedRoles.has((role.code || '').toLowerCase().trim())
+    ) {
+      throw new ForbiddenException(
+        'Web portal login is restricted to Management & Sales roles. Please use the TruShift mobile app.',
+      );
+    }
+
     // 2. Check if account is locked
     if (user.status === 'locked' && user.lockedUntil && new Date() < user.lockedUntil) {
       const waitMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);

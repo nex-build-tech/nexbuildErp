@@ -190,6 +190,7 @@ export default function UsersManagementPage() {
       const rawRoles: RoleOption[] = Array.isArray(rData) ? rData : [];
       const allowedOrder: Array<{ aliases: string[]; label: string }> = [
         { aliases: ["super_admin"], label: "Super Admin" },
+        { aliases: ["boss", "owner"], label: "Boss / Owner" },
         { aliases: ["admin"], label: "Admin" },
         { aliases: ["projects_head", "project_head"], label: "Projects Head" },
         { aliases: ["sales_head"], label: "Sales Head" },

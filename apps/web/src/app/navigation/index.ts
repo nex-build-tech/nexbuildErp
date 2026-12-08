@@ -184,18 +184,18 @@ export function getNavigationForRole(
     return [bossOverview];
   }
 
-  // 3. Tenant Admin & Projects Head: pre-sales, post-sales, and TruShift attendance.
-  if (
-    code === "admin" ||
-    code === "administrator" ||
-    code === "projects_head" ||
-    code === "project_head"
-  ) {
+  // 3. Tenant Admin: pre-sales, post-sales, and TruShift attendance.
+  if (code === "admin" || code === "administrator") {
     return [
       realtySales,
       realtyPostSales,
       ...(attendanceOn ? [trushiftAttendance] : []),
     ];
+  }
+
+  // 3b. Projects Head: only TruShift attendance (all details).
+  if (code === "projects_head" || code === "project_head") {
+    return [trushiftAttendance];
   }
 
   // 4. Sales Head: "for sales head..show pre sales, post sales.."

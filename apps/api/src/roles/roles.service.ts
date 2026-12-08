@@ -15,6 +15,7 @@ import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 const RESERVED_PRIVILEGED_ROLES = new Set(['super_admin', 'admin', 'boss']);
 const KEPT_ROLE_CODES = new Set([
   'super_admin',
+  'boss',
   'admin',
   'projects_head',
   'project_head',
@@ -187,6 +188,38 @@ export class RolesService implements OnModuleInit {
       allPlatformRoles.find((r) => r.isSystem && codes.includes((r.code || '').toLowerCase().trim()));
 
     const adminRole = getRoleByCodes(['admin']);
+    let bossRole = getRoleByCodes(['boss', 'owner']);
+    if (!bossRole && adminRole) {
+      const bUuid = uuidv4();
+      await this.dbService.db.insert(roles).values({
+        uuid: bUuid,
+        tenantId,
+        code: 'boss',
+        name: 'Boss / Owner',
+        description: 'Complete executive control and overview',
+        isSystem: true,
+      });
+      const [createdBoss] = await this.dbService.db
+        .select()
+        .from(roles)
+        .where(eq(roles.uuid, bUuid))
+        .limit(1);
+      if (createdBoss) {
+        bossRole = createdBoss;
+        const adminPerms = await this.dbService.db
+          .select({ permissionId: rolePermissions.permissionId })
+          .from(rolePermissions)
+          .where(eq(rolePermissions.roleId, adminRole.id));
+        if (adminPerms.length > 0) {
+          await this.dbService.db.insert(rolePermissions).values(
+            adminPerms.map((p) => ({
+              roleId: createdBoss.id,
+              permissionId: p.permissionId,
+            })),
+          );
+        }
+      }
+    }
     const projectsHeadRole = getRoleByCodes(['projects_head', 'project_head']);
     const salesHeadRole = getRoleByCodes(['sales_head']);
     const salesExecRole =
@@ -255,6 +288,9 @@ export class RolesService implements OnModuleInit {
       siteId: number | null;
       ensureRole?: boolean;
     }> = [
+      ...(bossRole
+        ? [{ username: 'NileshKudalkar', fullName: 'Kings Builders & Developers Boss', phone: '9821098001', roleId: bossRole.id, siteId: headOfficeId, ensureRole: true }]
+        : []),
       { username: 'imran.shaikh', fullName: 'Imran Shaikh', phone: '8691969696', roleId: adminRole.id, siteId: headOfficeId },
       { username: 'sachin.swamy', fullName: 'Sachin Swamy', phone: '8652208309', roleId: projectsHeadRole.id, siteId: headOfficeId, ensureRole: true },
       { username: 'anand.das', fullName: 'ANAND Das', phone: '9004670691', roleId: salesHeadRole.id, siteId: salesOfficeId },
