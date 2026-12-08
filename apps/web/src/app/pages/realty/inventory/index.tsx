@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router";
 import axios from "@/utils/axios";
 import { Page } from "@/components/shared/Page";
 import { Card, Button, Badge } from "@/components/ui";
@@ -51,6 +52,10 @@ interface UnitItem {
   holdBy?: number | null;
   holdTill?: string | null;
   isInvestor?: boolean;
+  bookingId?: number | null;
+  bookingNo?: string | null;
+  bookingStatus?: string | null;
+  customerName?: string | null;
 }
 
 interface FloorElevation {
@@ -632,6 +637,23 @@ export default function RealtyInventoryPage() {
                                 <span>{u.carpetArea ? parseFloat(u.carpetArea).toFixed(0) : "0"} sqft</span>
                                 <span className="uppercase">{u.facing || "E"}</span>
                               </div>
+                              {u.bookingId && (
+                                <Link
+                                  to={`/realty/bookings/${u.bookingId}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="mt-1.5 pt-1 border-t border-current/15 block text-[10px] hover:underline"
+                                  title={`Open Booking ${u.bookingNo || u.bookingId}`}
+                                >
+                                  <div className="font-mono font-bold truncate">
+                                    {u.bookingNo || `#${u.bookingId}`}
+                                  </div>
+                                  {u.customerName && (
+                                    <div className="truncate opacity-85 font-medium">
+                                      {u.customerName}
+                                    </div>
+                                  )}
+                                </Link>
+                              )}
                             </button>
                           );
                         })}
@@ -668,6 +690,7 @@ export default function RealtyInventoryPage() {
                     <th className="py-2.5 px-3">Floor Rise</th>
                     <th className="py-2.5 px-3">Facing</th>
                     <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Booking / Allottee</th>
                     <th className="py-2.5 px-3 text-right">Action</th>
                   </tr>
                 </thead>
@@ -685,6 +708,21 @@ export default function RealtyInventoryPage() {
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getStatusColorClasses(u.status)}`}>
                           {u.status}
                         </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {u.bookingId ? (
+                          <Link
+                            to={`/realty/bookings/${u.bookingId}`}
+                            className="text-primary-600 hover:underline font-medium block"
+                          >
+                            <span className="font-mono font-bold block">{u.bookingNo || `#${u.bookingId}`}</span>
+                            {u.customerName && (
+                              <span className="text-[11px] text-slate-600 dark:text-dark-300">{u.customerName}</span>
+                            )}
+                          </Link>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <Button
@@ -823,6 +861,37 @@ export default function RealtyInventoryPage() {
                     </span>
                   )}
                 </div>
+
+                {/* Linked Booking Card */}
+                {selectedUnit.bookingId && (
+                  <div className="p-3.5 rounded-xl border border-primary-200 dark:border-primary-800 bg-primary-50/50 dark:bg-primary-950/30 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-500">Booking Ref</span>
+                      <Link
+                        to={`/realty/bookings/${selectedUnit.bookingId}`}
+                        className="font-mono font-bold text-primary-600 hover:underline"
+                      >
+                        {selectedUnit.bookingNo || `#${selectedUnit.bookingId}`}
+                      </Link>
+                    </div>
+                    {selectedUnit.customerName && (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-500">Allottee Name</span>
+                        <Link
+                          to={`/realty/bookings/${selectedUnit.bookingId}`}
+                          className="font-bold text-slate-900 dark:text-dark-100 hover:text-primary-600 hover:underline"
+                        >
+                          {selectedUnit.customerName}
+                        </Link>
+                      </div>
+                    )}
+                    <Link to={`/realty/bookings/${selectedUnit.bookingId}`} className="block pt-1">
+                      <Button color="primary" className="w-full justify-center text-xs py-2 font-bold">
+                        Open Booking #{selectedUnit.bookingNo || selectedUnit.bookingId} →
+                      </Button>
+                    </Link>
+                  </div>
+                )}
 
                 {/* Specs Grid */}
                 <div className="grid grid-cols-2 gap-3 text-xs">

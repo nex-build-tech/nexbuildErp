@@ -7,7 +7,7 @@
  * - Isolated iframe rendering to ensure zero stylesheet conflicts and 100% reliable printing
  */
 
-import { getProjectLogo } from "../../_shared/realtyPrintUtils";
+import { getProjectLogo, getProjectDetails } from "../../_shared/realtyPrintUtils";
 
 export interface PrintBookingData {
   booking: any;
@@ -94,10 +94,16 @@ export function buildLetterheadHtml(
   docSubTitle?: string
 ): string {
   const selectedComp = getSelectedCompanyDetails();
-  const effCompany = selectedComp?.id ? { ...data.company, ...selectedComp } : data.company;
+  const siteId = data.site?.id ?? data.booking?.siteId ?? data.booking?.unit?.siteId ?? null;
+  const projectDetails = getProjectDetails(siteId);
+  const effCompany = {
+    ...(data.company || {}),
+    ...(selectedComp?.id ? selectedComp : {}),
+    ...(projectDetails || {}),
+  };
   const logoUrl = resolveCompanyLogo(data);
-  const companyName = effCompany?.legalName || effCompany?.name || data.tenant?.name || 'Kings Builders & Developers';
-  const siteName = data.site?.name || data.booking?.unit?.site?.name || 'Kings Heights';
+  const companyName = effCompany?.legalName || effCompany?.name || data.site?.name || data.tenant?.name || 'Kings Builders & Developers';
+  const siteName = data.site?.name || data.booking?.unit?.site?.name || (projectDetails as any)?.siteName || 'Kings Heights';
   const cin = effCompany?.cin || 'U45200MH2012PTC234567';
   const gstin = effCompany?.gstin || '27AABCK1234F1Z5';
   const pan = effCompany?.pan || 'AABCK1234F';

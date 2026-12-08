@@ -176,10 +176,13 @@ export default function RealtyCostSheetsPage() {
       ]);
 
       const units = uRes.data?.data || uRes.data || [];
+      const availableUnits = (Array.isArray(units) ? units : []).filter(
+        (u: any) => (u.status || "").toLowerCase() === "available",
+      );
       const schemes = scRes.data?.data || scRes.data || [];
       const parkings = pkRes.data?.data || pkRes.data || [];
 
-      setUnitOptions(units);
+      setUnitOptions(availableUnits);
       setSchemeOptions(schemes);
       setParkingOptions(parkings);
 

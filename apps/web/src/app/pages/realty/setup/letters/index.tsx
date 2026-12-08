@@ -127,7 +127,7 @@ function resolveWithSamples(text: string, mergeFields: MergeFieldItem[]): string
 }
 
 export default function RealtySetupLettersPage() {
-  const { sites } = useCompanySite({ allowAllSites: true });
+  const { sites, selectedSiteId } = useCompanySite({ allowAllSites: true });
 
   const [templates, setTemplates] = useState<LetterTemplateItem[]>([]);
   const [mergeFields, setMergeFields] = useState<MergeFieldItem[]>(FALLBACK_MERGE_FIELDS);
@@ -489,11 +489,13 @@ export default function RealtySetupLettersPage() {
       ? resolveWithSamples(tpl.bodyHtml || "", mergeFields)
       : tpl.bodyHtml || "<p><em>No body content configured.</em></p>";
 
+    const effectiveSiteId = tpl.siteId ?? selectedSiteId;
     const letterhead = buildStandardLetterheadHtml({
       title: TEMPLATE_TYPE_META[tpl.type]?.label?.toUpperCase() || "OFFICIAL LETTER",
       subTitle: tpl.name,
       refNo: "LTR-SAMPLE-001",
       date: new Date().toLocaleDateString("en-IN"),
+      siteId: effectiveSiteId,
       siteName: tpl.siteName || undefined,
     });
 
@@ -512,7 +514,7 @@ export default function RealtySetupLettersPage() {
       </div>
       <div style="display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #cbd5e1; padding-top: 12px; font-size: 10px; color: #475569;">
         <div>
-          <div style="font-weight: 700; color: #0f172a;">${getActiveCompanyName()}</div>
+          <div style="font-weight: 700; color: #0f172a;">${getActiveCompanyName(undefined, effectiveSiteId)}</div>
           <div>Customer Relationship Management</div>
         </div>
         <div style="text-align: center; width: 160px;">
