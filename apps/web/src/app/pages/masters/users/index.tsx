@@ -17,6 +17,7 @@ import {
   PhoneIcon,
   UserCircleIcon,
   FunnelIcon,
+  ArrowDownTrayIcon,
 } from "@heroicons/react/24/outline";
 import {
   FormModal,
@@ -244,6 +245,56 @@ export default function UsersManagementPage() {
     }
   }, [isAdmin, fetchMetadata, fetchUsers, fetchQuota, selectedTenantId]);
 
+  const handleExportUsers = () => {
+    if (usersList.length === 0) {
+      showToast("error", "No users to export.");
+      return;
+    }
+    const headers = [
+      "ID",
+      "Full Name",
+      "Username",
+      "Email",
+      "Phone",
+      "Role",
+      "Role Code",
+      "Organization",
+      "Assigned Sites",
+      "Status",
+      "Last Login",
+      "Created At",
+    ];
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? "");
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const rows = usersList.map((u) => [
+      u.id,
+      u.fullName,
+      u.username,
+      u.email,
+      u.phone || "",
+      u.role?.name || "",
+      u.role?.code || "",
+      u.tenant?.name || "",
+      (u.assignedSites || []).map((s) => `${s.name ?? s.siteName ?? ""} (${s.code ?? s.siteCode ?? ""})`).join("; "),
+      u.status,
+      u.lastLoginAt ? new Date(u.lastLoginAt).toISOString() : "",
+      u.createdAt ? new Date(u.createdAt).toISOString() : "",
+    ]);
+    const csvContent = [headers.map(escapeCsv).join(","), ...rows.map((r) => r.map(escapeCsv).join(","))].join("\r\n");
+    const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `users-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast("success", `Exported ${usersList.length} user(s) to CSV.`);
+  };
+
   // Open Add Modal
   const handleOpenAdd = () => {
     if (quota?.isLimitReached) {
@@ -466,6 +517,14 @@ export default function UsersManagementPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Button
+              variant="outlined"
+              onClick={handleExportUsers}
+              className="flex items-center gap-2 shadow-xs font-semibold text-xs"
+            >
+              <ArrowDownTrayIcon className="size-4" />
+              <span>Export Users</span>
+            </Button>
             <Button
               variant="filled"
               color="primary"

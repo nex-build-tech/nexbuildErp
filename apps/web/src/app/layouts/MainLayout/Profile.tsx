@@ -9,7 +9,7 @@ import {
   ArrowLeftStartOnRectangleIcon,
   Cog6ToothIcon,
 } from "@heroicons/react/24/outline";
-import { TbUser, TbCoins } from "react-icons/tb";
+import { TbUser } from "react-icons/tb";
 import { Link } from "react-router";
 
 // Local Imports
@@ -43,14 +43,6 @@ const links: LinkItem[] = [
     to: "/settings/appearance",
     Icon: Cog6ToothIcon,
     color: "success",
-  },
-  {
-    id: "3",
-    title: "TDS & Billing Reports",
-    description: "Statutory 194C & GST",
-    to: "/dashboards/reports",
-    Icon: TbCoins,
-    color: "primary",
   },
 ];
 
