@@ -284,7 +284,7 @@ export function AttendanceCheckInModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <Card className="w-full max-w-2xl p-6 border border-gray-200 dark:border-gray-800 shadow-2xl my-8">
+      <Card className="w-full max-w-2xl p-6 bg-white dark:bg-dark-800 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700 shadow-2xl my-8">
         <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-4 mb-5">
           <div>
             <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">

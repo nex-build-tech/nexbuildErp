@@ -87,6 +87,36 @@ export class RolesService implements OnModuleInit {
           .where(inArray(roles.id, deprecatedIds));
       }
 
+      // Consolidate all `sales_exec` roles to role ID 9 ("Sales Executive"),
+      // shifting users from other sales_exec roles to ID 9 and deleting the rest.
+      const remainingRolesAfterCleanup = await this.dbService.db.select().from(roles);
+      const primarySalesExec = remainingRolesAfterCleanup.find((r) => r.id === 9 && (r.code || '').toLowerCase().trim() === 'sales_exec');
+      if (primarySalesExec) {
+        if (primarySalesExec.name !== 'Sales Executive' || !primarySalesExec.isSystem) {
+          await this.dbService.db
+            .update(roles)
+            .set({ name: 'Sales Executive', isSystem: true, updatedAt: new Date() })
+            .where(eq(roles.id, 9));
+        }
+
+        const otherSalesExecIds = remainingRolesAfterCleanup
+          .filter((r) => r.id !== 9 && ['sales_exec', 'sales_executive'].includes((r.code || '').toLowerCase().trim()))
+          .map((r) => r.id);
+
+        if (otherSalesExecIds.length > 0) {
+          await this.dbService.db
+            .update(users)
+            .set({ roleId: 9, updatedAt: new Date() })
+            .where(inArray(users.roleId, otherSalesExecIds));
+          await this.dbService.db
+            .delete(rolePermissions)
+            .where(inArray(rolePermissions.roleId, otherSalesExecIds));
+          await this.dbService.db
+            .delete(roles)
+            .where(inArray(roles.id, otherSalesExecIds));
+        }
+      }
+
       // Ensure `projects_head` role exists for each tenant that has `admin`
       const activeRoles = await this.dbService.db.select().from(roles);
       const tenantIds = Array.from(
@@ -149,18 +179,21 @@ export class RolesService implements OnModuleInit {
     if (!kingsTenant) return;
 
     const tenantId = kingsTenant.id;
-    const tenantRoles = await this.dbService.db
-      .select()
-      .from(roles)
-      .where(eq(roles.tenantId, tenantId));
+    const allPlatformRoles = await this.dbService.db.select().from(roles);
+    const tenantRoles = allPlatformRoles.filter((r) => r.tenantId === tenantId);
 
     const getRoleByCodes = (codes: string[]) =>
-      tenantRoles.find((r) => codes.includes((r.code || '').toLowerCase().trim()));
+      tenantRoles.find((r) => codes.includes((r.code || '').toLowerCase().trim())) ||
+      allPlatformRoles.find((r) => r.isSystem && codes.includes((r.code || '').toLowerCase().trim()));
 
     const adminRole = getRoleByCodes(['admin']);
     const projectsHeadRole = getRoleByCodes(['projects_head', 'project_head']);
     const salesHeadRole = getRoleByCodes(['sales_head']);
-    const salesExecRole = getRoleByCodes(['sales_exec', 'sales_executive']);
+    const salesExecRole =
+      allPlatformRoles.find((r) => r.id === 9 && (r.code || '').toLowerCase().trim() === 'sales_exec') ||
+      getRoleByCodes(['sales_exec', 'sales_executive']);
+    const siteEngineerRole = getRoleByCodes(['site_engineer', 'sitemgr']);
+    const staffOnSiteRole = getRoleByCodes(['staff_on_site', 'site_staff', 'employee']);
 
     if (!projectsHeadRole || !adminRole || !salesHeadRole || !salesExecRole) return;
 
@@ -204,6 +237,7 @@ export class RolesService implements OnModuleInit {
 
     const headOfficeId = await ensureSite('Head Office', 'HO');
     const salesOfficeId = await ensureSite('Sales Office', 'SO');
+    const kingsMyHomeId = await ensureSite('Kings My Home', 'KMH');
     const omSaiId = await ensureSite('Om Sai', 'OS');
 
     const existingUsers = await this.dbService.db
@@ -235,9 +269,79 @@ export class RolesService implements OnModuleInit {
       { username: 'hemant.shinde', fullName: 'Hemant Shinde', phone: '9321160024', roleId: salesExecRole.id, siteId: omSaiId },
     ];
 
+    // 42 TruShift-only users (App-only: Site Engineer & Staff on Site)
+    const trushiftUsersSeed: Array<{
+      username: string;
+      fullName: string;
+      phone: string;
+      roleId: number;
+      siteId: number | null;
+    }> = [];
+
+    if (staffOnSiteRole && siteEngineerRole) {
+      trushiftUsersSeed.push(
+        // Head Office (14) - Staff on Site
+        { username: 'kashish.b', fullName: 'Kashish Brahmarakshe', phone: '8652438525', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'amit.gurav', fullName: 'Amit Gurav', phone: '9664446900', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'kalpesh.rahate', fullName: 'Kalpesh Rahate', phone: '9967057220', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'bipin.singh', fullName: 'Bipin Singh', phone: '8097628245', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'namrata.patil', fullName: 'Namrata Patil', phone: '8652461869', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'mrunali.more', fullName: 'Mrunali More', phone: '9082757026', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'vinayak.rahate', fullName: 'Vinayak Rahate', phone: '8454827293', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'vaidyanath.sir', fullName: 'Vaidyanath Sir', phone: '9821279202', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'purvesh.patil', fullName: 'Purvesh Patil', phone: '8329404170', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'priya.shetye', fullName: 'Priya Shetye', phone: '9324407812', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'pravin.panchal', fullName: 'Pravin Panchal', phone: '9326773597', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'viraj.agare', fullName: 'Viraj Agare', phone: '7517097291', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'sahil.driver', fullName: 'Sahil', phone: '7985809924', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+        { username: 'santosh.driver', fullName: 'Santosh', phone: '9967214146', roleId: staffOnSiteRole.id, siteId: headOfficeId },
+
+        // Kings My Home (7) - 4 Site Engineer + 3 Staff on Site
+        { username: 'atul.nikam', fullName: 'Atul Nikam', phone: '9833448448', roleId: siteEngineerRole.id, siteId: kingsMyHomeId },
+        { username: 'satish.rana', fullName: 'Satish Rana', phone: '9222122299', roleId: siteEngineerRole.id, siteId: kingsMyHomeId },
+        { username: 'dhiraj.bhingarde', fullName: 'Dhiraj Bhingarde', phone: '9821413556', roleId: siteEngineerRole.id, siteId: kingsMyHomeId },
+        { username: 'rohit.sharma', fullName: 'Rohit Sharma', phone: '7080078622', roleId: siteEngineerRole.id, siteId: kingsMyHomeId },
+        { username: 'suraj.prajapti', fullName: 'Suraj Prajapti', phone: '9696088481', roleId: staffOnSiteRole.id, siteId: kingsMyHomeId },
+        { username: 'saurabh.gupta', fullName: 'Saurabh Gupta', phone: '7045200775', roleId: staffOnSiteRole.id, siteId: kingsMyHomeId },
+        { username: 'bharat.singh', fullName: 'Bharat Singh', phone: '9120616725', roleId: staffOnSiteRole.id, siteId: kingsMyHomeId },
+
+        // Om Sai (21) - 9 Site Engineer + 12 Staff on Site
+        { username: 'shekhar.lad', fullName: 'Shekhar Lad', phone: '9323225266', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'siddhesh.dalvi', fullName: 'Siddhesh Dalvi', phone: '8850111617', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'vishal.tajane', fullName: 'Vishal Tajane', phone: '8692824345', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'manisha.jadhav', fullName: 'Manisha Jadhav', phone: '9545563911', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'vinod.jadhav', fullName: 'Vinod Jadhav', phone: '7506412042', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'ravi.kishan', fullName: 'Ravi Kishan Kumar', phone: '9082249429', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'shashikant', fullName: 'Shashikant', phone: '8928289541', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'vipul', fullName: 'Vipul', phone: '8433500164', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'naresh', fullName: 'Naresh', phone: '9819555143', roleId: siteEngineerRole.id, siteId: omSaiId },
+        { username: 'amit.wairkar', fullName: 'Amit Wairkar', phone: '9223304243', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'pramod.store', fullName: 'Pramod', phone: '8097139541', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'ashok.solkar', fullName: 'Ashok Solkar', phone: '9820838180', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'alkesh.gharat', fullName: 'Alkesh Gharat', phone: '9307925330', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'ashok.nirmal', fullName: 'Ashok Nirmal', phone: '9326419436', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'vaishali.yadav', fullName: 'Vaishali Yadav', phone: '7678034966', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'vijay.ghorpade', fullName: 'Vijay Ghorpade', phone: '7977445540', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'ashok.gaikwad', fullName: 'Ashok Gaikwad', phone: '7756948793', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'someshwar', fullName: 'Someshwar', phone: '9623251160', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'badal.saket', fullName: 'Badal Saket', phone: '9004210895', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'vastav', fullName: 'Vastav', phone: '9833166153', roleId: staffOnSiteRole.id, siteId: omSaiId },
+        { username: 'balu.rathod', fullName: 'Balu Rathod', phone: '9321042862', roleId: staffOnSiteRole.id, siteId: omSaiId },
+      );
+    }
+
+    const allSeedUsers: Array<{
+      username: string;
+      fullName: string;
+      phone: string;
+      roleId: number;
+      siteId: number | null;
+      ensureRole?: boolean;
+    }> = [...erpUsersSeed, ...trushiftUsersSeed];
+
     const defaultPasswordHash = await bcrypt.hash('Kings@123', 10);
 
-    for (const u of erpUsersSeed) {
+    for (const u of allSeedUsers) {
       const targetPhone = normalizePhone(u.phone);
       const match = existingUsers.find(
         (ex) =>

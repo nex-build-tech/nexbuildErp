@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
-import { eq, and, isNull, sql, count, inArray } from 'drizzle-orm';
+import { eq, and, or, isNull, sql, count, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { users, roles, tenants, auditLogs, sites, userSites } from '../database/schema';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -545,18 +545,27 @@ export class UsersService {
     const isSuper = this.isSuperAdmin(caller);
     const targetTenantId = isSuper && dto.tenantId ? Number(dto.tenantId) : caller.tenantId;
 
-    // 1. Verify target role exists and belongs to the target tenant
+    // 1. Verify target role exists and belongs to the target tenant (or is a shared system role)
     const [targetRole] = await this.databaseService.db
       .select()
       .from(roles)
-      .where(and(eq(roles.id, dto.roleId), eq(roles.tenantId, targetTenantId)))
+      .where(
+        and(
+          eq(roles.id, dto.roleId),
+          or(eq(roles.tenantId, targetTenantId), eq(roles.isSystem, true)),
+        ),
+      )
       .limit(1);
 
     if (!targetRole) {
       throw new NotFoundException(`Selected role ID ${dto.roleId} not found.`);
     }
 
-    if ((targetRole as any).tenantId !== undefined && Number((targetRole as any).tenantId) !== targetTenantId) {
+    if (
+      !(targetRole as any).isSystem &&
+      (targetRole as any).tenantId !== undefined &&
+      Number((targetRole as any).tenantId) !== targetTenantId
+    ) {
       throw new ForbiddenException('Selected role does not belong to target workspace.');
     }
 
@@ -730,7 +739,10 @@ export class UsersService {
         .from(roles)
         .where(
           targetUser.tenantId !== null
-            ? and(eq(roles.id, dto.roleId), eq(roles.tenantId, targetUser.tenantId))
+            ? and(
+                eq(roles.id, dto.roleId),
+                or(eq(roles.tenantId, targetUser.tenantId), eq(roles.isSystem, true)),
+              )
             : eq(roles.id, dto.roleId),
         )
         .limit(1);
@@ -739,7 +751,11 @@ export class UsersService {
         throw new NotFoundException(`Role with ID ${dto.roleId} not found.`);
       }
 
-      if ((newRole as any).tenantId !== undefined && Number((newRole as any).tenantId) !== targetUser.tenantId) {
+      if (
+        !(newRole as any).isSystem &&
+        (newRole as any).tenantId !== undefined &&
+        Number((newRole as any).tenantId) !== targetUser.tenantId
+      ) {
         throw new ForbiddenException('Target role does not belong to user workspace.');
       }
 
