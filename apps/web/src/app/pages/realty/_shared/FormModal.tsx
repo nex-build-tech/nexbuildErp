@@ -176,7 +176,7 @@ export const FormSelect = React.forwardRef<
   const selectEl = (
     <div className="relative">
       <Select
-        ref={ref}
+        ref={ref as any}
         className={`w-full appearance-none rounded-xl border border-gray-300 dark:border-dark-500 bg-white dark:bg-dark-800 px-3.5 py-2 pr-9 text-sm text-gray-900 dark:text-dark-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500 transition-all cursor-pointer disabled:bg-gray-100 dark:disabled:bg-dark-700 disabled:opacity-60 ${
           error ? "border-red-400 focus:border-red-500 focus:ring-red-500/20" : ""
         } ${className}`}
