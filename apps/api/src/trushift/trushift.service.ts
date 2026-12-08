@@ -37,7 +37,7 @@ import { getIstMinutesOfDay, parseHhMmMinutes } from './trushift-muster.util';
 const PHOTO_FILENAME_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
 
-const ADMIN_VIEW_ROLES = new Set(['super_admin', 'admin', 'boss']);
+const ADMIN_VIEW_ROLES = new Set(['super_admin', 'admin', 'boss', 'projects_head', 'project_head']);
 
 @Injectable()
 export class TrushiftService {

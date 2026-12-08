@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   Optional,
+  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../database/database.service';
@@ -39,13 +40,51 @@ import {
 const uuidv4 = () => randomUUID();
 
 @Injectable()
-export class SuperAdminService {
+export class SuperAdminService implements OnModuleInit {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly jwtService: JwtService,
     @Optional() private readonly configService?: ConfigService,
     @Optional() private readonly cloudinaryService?: CloudinaryService,
   ) {}
+
+  async onModuleInit() {
+    try {
+      const [kingsd] = await this.databaseService.db
+        .select()
+        .from(tenants)
+        .where(and(eq(tenants.slug, 'kingsd'), isNull(tenants.deletedAt)))
+        .limit(1);
+
+      const [kings] = await this.databaseService.db
+        .select()
+        .from(tenants)
+        .where(and(eq(tenants.slug, 'kings'), isNull(tenants.deletedAt)))
+        .limit(1);
+
+      if (!kingsd || !kings) return;
+
+      const hasCustomLogo = (val?: string | null) =>
+        Boolean(val && val.trim() && val.trim() !== '/assets/kings-logo.svg');
+
+      const updates: Partial<typeof tenants.$inferInsert> = {};
+      if (hasCustomLogo(kingsd.logoUrl) && !hasCustomLogo(kings.logoUrl)) {
+        updates.logoUrl = kingsd.logoUrl;
+      }
+      if (hasCustomLogo(kingsd.faviconUrl) && !hasCustomLogo(kings.faviconUrl)) {
+        updates.faviconUrl = kingsd.faviconUrl;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await this.databaseService.db
+          .update(tenants)
+          .set({ ...updates, updatedAt: new Date() })
+          .where(eq(tenants.id, kings.id));
+      }
+    } catch {
+      // Safe no-op in unit test mocks or when tenants table is empty
+    }
+  }
 
   private getRootDomain(): string {
     return (

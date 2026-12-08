@@ -28,7 +28,7 @@ export class SalesHeadGuard implements CanActivate {
       throw new ForbiddenException('Authentication required');
     }
 
-    const allowedRoles = ['sales_head', 'super_admin', 'boss', 'admin'];
+    const allowedRoles = ['sales_head', 'super_admin', 'boss', 'admin', 'projects_head', 'project_head'];
 
     if (!allowedRoles.includes(user.roleCode)) {
       throw new ForbiddenException(

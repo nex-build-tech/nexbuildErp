@@ -57,7 +57,7 @@ import {
 } from './trushift-muster.util';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
-const ADMIN_ROLES = new Set(['super_admin', 'admin', 'boss']);
+const ADMIN_ROLES = new Set(['super_admin', 'admin', 'boss', 'projects_head', 'project_head']);
 
 @Injectable()
 export class TrushiftAdminService {

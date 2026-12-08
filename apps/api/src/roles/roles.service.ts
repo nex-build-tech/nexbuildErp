@@ -6,15 +6,18 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import * as bcrypt from 'bcryptjs';
 import { DatabaseService } from '../database/database.service';
-import { roles, permissions, rolePermissions, users } from '../database/schema';
-import { eq, and, asc, sql, inArray } from 'drizzle-orm';
+import { roles, permissions, rolePermissions, users, tenants, sites, userSites } from '../database/schema';
+import { eq, and, asc, sql, inArray, isNull } from 'drizzle-orm';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 
 const RESERVED_PRIVILEGED_ROLES = new Set(['super_admin', 'admin', 'boss']);
 const KEPT_ROLE_CODES = new Set([
   'super_admin',
   'admin',
+  'projects_head',
+  'project_head',
   'sales_head',
   'sales_exec',
   'sales_executive',
@@ -83,8 +86,204 @@ export class RolesService implements OnModuleInit {
           .delete(roles)
           .where(inArray(roles.id, deprecatedIds));
       }
+
+      // Ensure `projects_head` role exists for each tenant that has `admin`
+      const activeRoles = await this.dbService.db.select().from(roles);
+      const tenantIds = Array.from(
+        new Set(activeRoles.map((r) => r.tenantId).filter((t): t is number => t != null)),
+      );
+      for (const tId of tenantIds) {
+        const hasProjectsHead = activeRoles.some(
+          (r) =>
+            r.tenantId === tId &&
+            ['projects_head', 'project_head'].includes((r.code || '').toLowerCase().trim()),
+        );
+        if (!hasProjectsHead) {
+          const adminRole = activeRoles.find(
+            (r) => r.tenantId === tId && (r.code || '').toLowerCase().trim() === 'admin',
+          );
+          const phUuid = uuidv4();
+          await this.dbService.db.insert(roles).values({
+            uuid: phUuid,
+            tenantId: tId,
+            code: 'projects_head',
+            name: 'Projects Head',
+            description: 'Projects Head with full TruShift Attendance & Sales ERP access',
+            isSystem: true,
+          });
+          const [createdPh] = await this.dbService.db
+            .select()
+            .from(roles)
+            .where(eq(roles.uuid, phUuid))
+            .limit(1);
+          if (createdPh && adminRole) {
+            const adminPerms = await this.dbService.db
+              .select({ permissionId: rolePermissions.permissionId })
+              .from(rolePermissions)
+              .where(eq(rolePermissions.roleId, adminRole.id));
+            if (adminPerms.length > 0) {
+              await this.dbService.db.insert(rolePermissions).values(
+                adminPerms.map((p) => ({
+                  roleId: createdPh.id,
+                  permissionId: p.permissionId,
+                })),
+              );
+            }
+          }
+        }
+      }
+
+      // Idempotently seed Projects Head (Sachin Swamy) + Sales ERP & Management Users for Kings tenant
+      await this.seedKingsErpUsersIfNeeded();
     } catch (err) {
       console.error('Failed to clean up deprecated roles on startup:', err);
+    }
+  }
+
+  private async seedKingsErpUsersIfNeeded() {
+    const [kingsTenant] = await this.dbService.db
+      .select()
+      .from(tenants)
+      .where(and(eq(tenants.slug, 'kings'), isNull(tenants.deletedAt)))
+      .limit(1);
+    if (!kingsTenant) return;
+
+    const tenantId = kingsTenant.id;
+    const tenantRoles = await this.dbService.db
+      .select()
+      .from(roles)
+      .where(eq(roles.tenantId, tenantId));
+
+    const getRoleByCodes = (codes: string[]) =>
+      tenantRoles.find((r) => codes.includes((r.code || '').toLowerCase().trim()));
+
+    const adminRole = getRoleByCodes(['admin']);
+    const projectsHeadRole = getRoleByCodes(['projects_head', 'project_head']);
+    const salesHeadRole = getRoleByCodes(['sales_head']);
+    const salesExecRole = getRoleByCodes(['sales_exec', 'sales_executive']);
+
+    if (!projectsHeadRole || !adminRole || !salesHeadRole || !salesExecRole) return;
+
+    // Resolve or create sites: Head Office, Sales Office, Om Sai
+    const existingSites = await this.dbService.db
+      .select()
+      .from(sites)
+      .where(and(eq(sites.tenantId, tenantId), isNull(sites.deletedAt)));
+
+    const ensureSite = async (name: string, code: string): Promise<number | null> => {
+      const found = existingSites.find(
+        (s) =>
+          (s.name || '').toLowerCase().trim() === name.toLowerCase() ||
+          (s.code || '').toLowerCase().trim() === code.toLowerCase(),
+      );
+      if (found) return found.id;
+      try {
+        const sUuid = uuidv4();
+        await this.dbService.db.insert(sites).values({
+          uuid: sUuid,
+          tenantId,
+          code,
+          name,
+          address: 'Mumbai, Maharashtra',
+          status: 'active',
+        });
+        const [created] = await this.dbService.db
+          .select()
+          .from(sites)
+          .where(eq(sites.uuid, sUuid))
+          .limit(1);
+        if (created) {
+          existingSites.push(created);
+          return created.id;
+        }
+      } catch {
+        // Ignore if site code already exists
+      }
+      return null;
+    };
+
+    const headOfficeId = await ensureSite('Head Office', 'HO');
+    const salesOfficeId = await ensureSite('Sales Office', 'SO');
+    const omSaiId = await ensureSite('Om Sai', 'OS');
+
+    const existingUsers = await this.dbService.db
+      .select()
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), isNull(users.deletedAt)));
+
+    const normalizePhone = (p?: string | null) => (p || '').replace(/\D/g, '').slice(-10);
+
+    const erpUsersSeed: Array<{
+      username: string;
+      fullName: string;
+      phone: string;
+      roleId: number;
+      siteId: number | null;
+      ensureRole?: boolean;
+    }> = [
+      { username: 'imran.shaikh', fullName: 'Imran Shaikh', phone: '8691969696', roleId: adminRole.id, siteId: headOfficeId },
+      { username: 'sachin.swamy', fullName: 'Sachin Swamy', phone: '8652208309', roleId: projectsHeadRole.id, siteId: headOfficeId, ensureRole: true },
+      { username: 'anand.das', fullName: 'ANAND Das', phone: '9004670691', roleId: salesHeadRole.id, siteId: salesOfficeId },
+      { username: 'swapnil.pawar', fullName: 'Swapnil Pawar', phone: '8779769232', roleId: salesHeadRole.id, siteId: salesOfficeId },
+      { username: 'vilas.kale', fullName: 'Vilas Kale', phone: '8169429365', roleId: salesHeadRole.id, siteId: headOfficeId },
+      { username: 'tanisha.chalke', fullName: 'Tanisha Chalke', phone: '7400422406', roleId: salesExecRole.id, siteId: salesOfficeId },
+      { username: 'sanket.tambe', fullName: 'Sanket Tambe', phone: '9168482595', roleId: salesExecRole.id, siteId: salesOfficeId },
+      { username: 'mayuri.kadam', fullName: 'Mayuri Kadam', phone: '9545270943', roleId: salesExecRole.id, siteId: headOfficeId },
+      { username: 'deepti', fullName: 'Deepti', phone: '8433923254', roleId: salesExecRole.id, siteId: omSaiId },
+      { username: 'diksha', fullName: 'Diksha', phone: '9167248554', roleId: salesExecRole.id, siteId: omSaiId },
+      { username: 'swamini.avhad', fullName: 'Swamini Avhad', phone: '9987034185', roleId: salesExecRole.id, siteId: omSaiId },
+      { username: 'hemant.shinde', fullName: 'Hemant Shinde', phone: '9321160024', roleId: salesExecRole.id, siteId: omSaiId },
+    ];
+
+    const defaultPasswordHash = await bcrypt.hash('Kings@123', 10);
+
+    for (const u of erpUsersSeed) {
+      const targetPhone = normalizePhone(u.phone);
+      const match = existingUsers.find(
+        (ex) =>
+          (targetPhone && normalizePhone(ex.phone) === targetPhone) ||
+          (ex.username || '').toLowerCase() === u.username.toLowerCase() ||
+          (ex.fullName || '').toLowerCase().trim() === u.fullName.toLowerCase().trim(),
+      );
+
+      if (match) {
+        if (u.ensureRole && match.roleId !== u.roleId) {
+          await this.dbService.db
+            .update(users)
+            .set({ roleId: u.roleId, updatedAt: new Date() })
+            .where(eq(users.id, match.id));
+        }
+        continue;
+      }
+
+      const uUuid = uuidv4();
+      await this.dbService.db.insert(users).values({
+        uuid: uUuid,
+        tenantId,
+        roleId: u.roleId,
+        username: u.username,
+        email: `${u.username}@kingsbuilders.in`,
+        passwordHash: defaultPasswordHash,
+        fullName: u.fullName,
+        phone: u.phone,
+        status: 'active',
+        profileCompleted: true,
+        profileCompletedAt: new Date(),
+      });
+
+      if (u.siteId) {
+        const [createdUser] = await this.dbService.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.uuid, uUuid))
+          .limit(1);
+        if (createdUser) {
+          await this.dbService.db.insert(userSites).values({
+            userId: createdUser.id,
+            siteId: u.siteId,
+          });
+        }
+      }
     }
   }
 

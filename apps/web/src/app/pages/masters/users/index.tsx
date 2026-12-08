@@ -191,6 +191,7 @@ export default function UsersManagementPage() {
       const allowedOrder: Array<{ aliases: string[]; label: string }> = [
         { aliases: ["super_admin"], label: "Super Admin" },
         { aliases: ["admin"], label: "Admin" },
+        { aliases: ["projects_head", "project_head"], label: "Projects Head" },
         { aliases: ["sales_head"], label: "Sales Head" },
         { aliases: ["sales_exec", "sales_executive"], label: "Sales Executive" },
         { aliases: ["site_engineer", "sitemgr"], label: "Site Engineer" },
