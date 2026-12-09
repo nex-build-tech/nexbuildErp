@@ -22,11 +22,12 @@ workflows:
       branch_patterns:
         - pattern: main
           include: true
-      when:
-        changeset:
-          includes:
-            - "apps/mobile/**"
-            - "codemagic.yaml"
+
+    when:
+      changeset:
+        includes:
+          - "apps/mobile/"
+          - "codemagic.yaml"
 
     scripts:
       - name: Fetch Flutter packages & localization
