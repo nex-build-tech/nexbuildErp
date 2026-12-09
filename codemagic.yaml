@@ -52,8 +52,10 @@ workflows:
             --dart-define=API_BASE_URL=https://nexbuilderp.com/api/v1 \
             --dart-define=SHOW_DEMO_LOGINS=true \
             --export-options-plist=/Users/builder/export_options.plist
+          ls -lh build/ios/ipa/
 
     artifacts:
+      - build/ios/ipa/*.ipa
       - apps/mobile/build/ios/ipa/*.ipa
 
     publishing:
