@@ -327,7 +327,9 @@ export class UsersService {
    * - Tenant Admin: only Sales Head and Sales Executive
    */
   async getAssignableRoles(caller: CurrentUserPayload, tenantId?: number | undefined) {
-    if (!this.isAdmin(caller)) {
+    const callerCode = (caller.roleCode || '').toLowerCase().trim();
+    const isProjectsHead = callerCode === 'projects_head' || callerCode === 'project_head';
+    if (!this.isAdmin(caller) && !isProjectsHead) {
       throw new ForbiddenException('Access Denied.');
     }
 
