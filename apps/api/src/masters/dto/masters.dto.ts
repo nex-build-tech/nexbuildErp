@@ -99,6 +99,10 @@ export class UpsertSiteDto {
   allowOfflinePunch?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  allowForSale?: boolean;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -187,6 +191,10 @@ export class UpdateSiteDto {
   @IsOptional()
   @IsBoolean()
   allowOfflinePunch?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowForSale?: boolean;
 
   @IsOptional()
   @Type(() => Number)

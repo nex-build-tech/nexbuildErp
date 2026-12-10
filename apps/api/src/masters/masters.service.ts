@@ -95,6 +95,7 @@ export class MastersService {
         geofenceRadius: sites.geofenceRadius,
         maxAccuracyMeters: sites.maxAccuracyMeters,
         allowOfflinePunch: sites.allowOfflinePunch,
+        allowForSale: sites.allowForSale,
         shiftId: sites.shiftId,
         status: sites.status,
         startDate: sites.startDate,
@@ -142,6 +143,7 @@ export class MastersService {
         geofenceRadius: sites.geofenceRadius,
         maxAccuracyMeters: sites.maxAccuracyMeters,
         allowOfflinePunch: sites.allowOfflinePunch,
+        allowForSale: sites.allowForSale,
         shiftId: sites.shiftId,
         status: sites.status,
         startDate: sites.startDate,
@@ -181,6 +183,7 @@ export class MastersService {
       geofenceRadius: data.geofenceRadius ? Number(data.geofenceRadius) : 200,
       maxAccuracyMeters: data.maxAccuracyMeters ? Number(data.maxAccuracyMeters) : 30,
       allowOfflinePunch: Boolean(data.allowOfflinePunch),
+      allowForSale: data.allowForSale !== undefined ? Boolean(data.allowForSale) : true,
       shiftId: data.shiftId ? Number(data.shiftId) : null,
     });
     const [created] = await this.databaseService.db
@@ -218,6 +221,9 @@ export class MastersService {
     }
     if (data.allowOfflinePunch !== undefined) {
       updatePayload.allowOfflinePunch = Boolean(data.allowOfflinePunch);
+    }
+    if (data.allowForSale !== undefined) {
+      updatePayload.allowForSale = Boolean(data.allowForSale);
     }
     if (data.shiftId !== undefined) {
       updatePayload.shiftId = data.shiftId ? Number(data.shiftId) : null;
