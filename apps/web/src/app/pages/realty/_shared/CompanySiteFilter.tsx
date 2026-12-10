@@ -159,7 +159,7 @@ export function useCompanySite(options: UseCompanySiteOptions = {}) {
         setLoading(true);
         const [cList, siteRes] = await Promise.all([
           fetchCompaniesOnce(sessionKey).catch(() => [] as CompanyItem[]),
-          axios.get("/masters/sites").catch(() => ({ data: [] })),
+          axios.get("/masters/sites?allowForSale=true").catch(() => ({ data: [] })),
         ]);
 
         if (!isMounted) return;

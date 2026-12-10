@@ -360,6 +360,7 @@ export const sites = mysqlTable(
     maxAccuracyMeters: int('max_accuracy_meters').default(30).notNull(),
     shiftId: bigint('shift_id', { mode: 'number' }),
     allowOfflinePunch: boolean('allow_offline_punch').default(false).notNull(),
+    allowForSale: boolean('allow_for_sale').default(true).notNull(),
     status: mysqlEnum('status', ['planning', 'active', 'inactive', 'on_hold', 'completed']).default('active').notNull(),
     startDate: timestamp('start_date'),
     targetDate: timestamp('target_date'),

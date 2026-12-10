@@ -182,7 +182,7 @@ export default function RealtyNewBookingPage() {
     const fetchProjects = async () => {
       try {
         setLoadingProjects(true);
-        const res = await axios.get("/masters/sites");
+        const res = await axios.get("/masters/sites?allowForSale=true");
         if (!isMounted) return;
 
         const list: SiteOption[] = res.data?.data || res.data || [];

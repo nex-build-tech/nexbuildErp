@@ -46,6 +46,7 @@ interface SiteItem {
   geofenceRadius?: number;
   maxAccuracyMeters?: number;
   allowOfflinePunch?: boolean;
+  allowForSale?: boolean;
   shiftId?: number | null;
   status: "active" | "inactive" | "planning" | "on_hold" | "completed";
   startDate?: string;
@@ -90,6 +91,7 @@ export default function SitesMaster() {
     geofenceRadius: 200,
     maxAccuracyMeters: 30,
     allowOfflinePunch: false,
+    allowForSale: true,
     status: "active" as SiteItem["status"],
   });
 
@@ -134,6 +136,7 @@ export default function SitesMaster() {
       geofenceRadius: 200,
       maxAccuracyMeters: 30,
       allowOfflinePunch: false,
+    allowForSale: true,
       status: "active",
     });
     setModalOpen(true);
@@ -155,6 +158,7 @@ export default function SitesMaster() {
       geofenceRadius: site.geofenceRadius || 200,
       maxAccuracyMeters: site.maxAccuracyMeters ?? 30,
       allowOfflinePunch: Boolean(site.allowOfflinePunch),
+      allowForSale: site.allowForSale !== false,
       status: site.status,
     });
     setModalOpen(true);
@@ -228,6 +232,7 @@ export default function SitesMaster() {
         geofenceRadius: Number(formData.geofenceRadius) || 200,
         maxAccuracyMeters: Number(formData.maxAccuracyMeters) || 30,
         allowOfflinePunch: Boolean(formData.allowOfflinePunch),
+        allowForSale: formData.allowForSale !== false,
         status: formData.status,
       };
 
@@ -708,6 +713,24 @@ export default function SitesMaster() {
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-dark-400 mt-0.5">
                         Leave unchecked to enforce live online punches (recommended)
+                      </div>
+                    </div>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-dark-600 bg-slate-50/70 dark:bg-dark-800/60 cursor-pointer self-end">
+                    <input
+                      type="checkbox"
+                      checked={formData.allowForSale !== false}
+                      onChange={(e) =>
+                        setFormData({ ...formData, allowForSale: e.target.checked })
+                      }
+                      className="mt-0.5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                    />
+                    <div className="text-xs leading-tight">
+                      <div className="font-semibold text-slate-800 dark:text-dark-100">
+                        Allow for Sale (Show in Sales Portal)
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-dark-400 mt-0.5">
+                        Uncheck for attendance-only sites like Head Office
                       </div>
                     </div>
                   </label>

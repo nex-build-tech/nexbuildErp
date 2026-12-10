@@ -130,7 +130,7 @@ export default function RealtyBookingsPage() {
     const fetchSites = async () => {
       try {
         setLoadingSites(true);
-        const res = await axios.get("/masters/sites");
+        const res = await axios.get("/masters/sites?allowForSale=true");
         if (!isMounted) return;
         const list: SiteOption[] = res.data?.data || res.data || [];
         const validList = Array.isArray(list) ? list.filter((s: any) => s.status !== "inactive" && !s.deletedAt) : [];

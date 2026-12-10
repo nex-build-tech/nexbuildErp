@@ -46,6 +46,7 @@ export class MastersController {
     @Query('status') status?: string,
     @Query('companyId') companyId?: string,
     @Query('includeInactive') includeInactive?: string,
+    @Query('allowForSale') allowForSale?: string,
   ) {
     return this.mastersService.getSites(
       tenant,
@@ -53,6 +54,7 @@ export class MastersController {
       status,
       companyId ? Number(companyId) : undefined,
       includeInactive === 'true',
+      allowForSale === 'true' ? true : allowForSale === 'false' ? false : undefined,
     );
   }
 

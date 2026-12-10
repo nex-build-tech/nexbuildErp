@@ -31,11 +31,16 @@ export class MastersService {
     status?: string,
     companyId?: number,
     includeInactive: boolean = false,
+    allowForSale?: boolean,
   ) {
     const conditions = [eq(sites.tenantId, tenant.id), isNull(sites.deletedAt)];
 
     if (companyId) {
       conditions.push(eq(sites.companyId, companyId));
+    }
+
+    if (allowForSale !== undefined) {
+      conditions.push(eq(sites.allowForSale, allowForSale));
     }
 
     if (status && status !== 'all') {
