@@ -186,3 +186,18 @@ export class PasswordResetConfirmDto {
   @MaxLength(128)
   newPassword!: string;
 }
+
+export class ChangePasswordDto {
+  @ApiProperty({ description: 'Current password' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  currentPassword!: string;
+
+  @ApiProperty({ description: 'New password (min 6 chars)' })
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
+  @MaxLength(128)
+  newPassword!: string;
+}

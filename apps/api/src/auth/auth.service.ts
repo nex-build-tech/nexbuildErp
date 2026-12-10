@@ -1097,6 +1097,31 @@ export class AuthService {
     };
   }
 
+  async changePassword(userId: number, currentPassword: string, newPassword: string) {
+    const [user] = await this.databaseService.db
+      .select({ id: users.id, passwordHash: users.passwordHash })
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!user) {
+      throw new UnauthorizedException('User account not found.');
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!isMatch) {
+      throw new BadRequestException('Current password is incorrect.');
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await this.databaseService.db
+      .update(users)
+      .set({ passwordHash: newHash, updatedAt: new Date() })
+      .where(eq(users.id, userId));
+
+    return { message: 'Password updated successfully.' };
+  }
+
   /**
    * Confirms a tenant-scoped password reset token (or secret code) and revokes active refresh sessions.
    */

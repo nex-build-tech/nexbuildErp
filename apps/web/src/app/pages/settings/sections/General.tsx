@@ -27,6 +27,11 @@ export default function General() {
   const [email, setEmail] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+
   const roleName =
     typeof user?.role === "object"
       ? user?.role?.name || user?.role?.code || ""
@@ -148,6 +153,7 @@ export default function General() {
   };
 
   return (
+    <>
     <form onSubmit={handleSubmit} className="w-full max-w-3xl">
       <h5 className="dark:text-dark-50 text-lg font-medium text-gray-800">
         Profile
@@ -306,5 +312,93 @@ export default function General() {
         </Button>
       </div>
     </form>
+
+    <div className="my-8 h-px bg-gray-200 dark:bg-dark-500" />
+
+    <form
+      onSubmit={async (e: FormEvent) => {
+        e.preventDefault();
+        if (!currentPassword) {
+          toast.error("Please enter your current password.");
+          return;
+        }
+        if (newPassword.length < 6) {
+          toast.error("New password must be at least 6 characters.");
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          toast.error("New password and confirm password do not match.");
+          return;
+        }
+        setSavingPassword(true);
+        try {
+          await axios.post("/auth/password/change", {
+            currentPassword,
+            newPassword,
+          });
+          toast.success("Password updated successfully. You are still logged in.");
+          setCurrentPassword("");
+          setNewPassword("");
+          setConfirmPassword("");
+        } catch (err: any) {
+          toast.error(
+            err?.response?.data?.error?.message ||
+              err?.response?.data?.message ||
+              err?.message ||
+              "Failed to update password.",
+          );
+        } finally {
+          setSavingPassword(false);
+        }
+      }}
+      className="w-full max-w-3xl 2xl:max-w-5xl"
+    >
+      <h5 className="text-lg font-medium text-gray-800 dark:text-dark-50">
+        Update Password
+      </h5>
+      <p className="mt-0.5 text-sm text-gray-500 dark:text-dark-200">
+        Change your account password while staying logged in.
+      </p>
+      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Input
+          type="password"
+          label="Current Password"
+          placeholder="Enter current password"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          className="rounded-xl"
+          required
+        />
+        <Input
+          type="password"
+          label="New Password"
+          placeholder="Min 6 characters"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          className="rounded-xl"
+          required
+        />
+        <Input
+          type="password"
+          label="Confirm Password"
+          placeholder="Re-enter new password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          className="rounded-xl"
+          required
+        />
+      </div>
+      <div className="mt-6 flex justify-end">
+        <Button
+          type="submit"
+          className="min-w-[9rem]"
+          color="primary"
+          disabled={savingPassword}
+        >
+          {savingPassword ? "Updating..." : "Update Password"}
+        </Button>
+      </div>
+    </form>
+    </>
   );
 }

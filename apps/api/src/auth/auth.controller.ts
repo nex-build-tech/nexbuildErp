@@ -28,6 +28,7 @@ import {
   ExchangeHandoffDto,
   PasswordResetRequestDto,
   PasswordResetConfirmDto,
+  ChangePasswordDto,
 } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser, CurrentTenant } from './decorators/auth.decorators';
@@ -182,6 +183,18 @@ export class AuthController {
       userAgent,
       dto.identifier,
     );
+  }
+
+  @Post('password/change')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Change password for currently logged-in user and keep session active' })
+  async changePassword(
+    @CurrentUser('id') userId: number,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(userId, dto.currentPassword, dto.newPassword);
   }
 
   @Post('2fa/generate')

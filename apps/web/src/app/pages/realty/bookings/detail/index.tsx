@@ -652,7 +652,7 @@ export default function RealtyBookingDetailPage() {
                   className="text-xs py-2 px-3.5 flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
                 >
                   <CheckCircleIcon className="size-4" />
-                  Approve Booking
+                  Approve
                 </Button>
                 <Button
                   variant="outlined"
@@ -664,7 +664,7 @@ export default function RealtyBookingDetailPage() {
                   className="text-xs py-2 px-3.5 flex items-center gap-1.5 border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                 >
                   <XMarkIcon className="size-4" />
-                  Reject Booking
+                  Reject
                 </Button>
               </div>
             )}
@@ -676,7 +676,7 @@ export default function RealtyBookingDetailPage() {
               className="text-xs py-2 px-3 flex items-center gap-1.5 font-medium"
             >
               <PencilSquareIcon className="size-4 text-slate-600 dark:text-dark-300" />
-              Modify Booking
+              Modify
             </Button>
 
             {/* Cancel / Delete Booking Button */}
@@ -687,7 +687,7 @@ export default function RealtyBookingDetailPage() {
                 className="text-xs py-2 px-3 flex items-center gap-1.5 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium"
               >
                 <TrashIcon className="size-4" />
-                Cancel Booking
+                Cancel
               </Button>
             )}
 
@@ -1798,7 +1798,7 @@ export default function RealtyBookingDetailPage() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
-                      Reject Booking #{booking.bookingNo}
+                      Reject #{booking.bookingNo}
                     </h3>
                     <p className="text-xs font-medium text-slate-500 dark:text-dark-300 mt-0.5">
                       Unit: <span className="font-semibold text-slate-800 dark:text-dark-100">{booking.unit?.unitNo}</span> • Customer: <span className="font-semibold text-slate-800 dark:text-dark-100">{primaryApp.firstName} {primaryApp.lastName}</span>
@@ -1900,7 +1900,7 @@ export default function RealtyBookingDetailPage() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
-                      Modify Booking Particulars
+                      Modify Particulars
                     </h3>
                     <p className="text-xs text-slate-500">
                       Booking #{booking.bookingNo} • Unit {booking.unit?.unitNo}
@@ -2119,7 +2119,7 @@ export default function RealtyBookingDetailPage() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-dark-100">
-                      Cancel Booking #{booking.bookingNo}?
+                      Cancel #{booking.bookingNo}?
                     </h3>
                     <p className="text-xs text-slate-500">Unit: {booking.unit?.unitNo}</p>
                   </div>
