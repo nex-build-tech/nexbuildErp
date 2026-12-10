@@ -378,44 +378,24 @@ export class UsersService {
       }
     }
 
-    // Keep only the 6 active canonical roles (no duplicates):
-    // Super Admin, Admin, Sales Head, Sales Executive, Site Engineer, Staff on Site
-    const canonicalGroups: Array<{ aliases: string[]; displayName: string }> = [
-      { aliases: ['super_admin'], displayName: 'Super Admin' },
-      { aliases: ['boss', 'owner'], displayName: 'Boss / Owner' },
-      { aliases: ['admin'], displayName: 'Admin' },
-      { aliases: ['projects_head', 'project_head'], displayName: 'Projects Head' },
-      { aliases: ['sales_head'], displayName: 'Sales Head' },
-      { aliases: ['sales_exec', 'sales_executive'], displayName: 'Sales Executive' },
-      { aliases: ['site_engineer', 'sitemgr'], displayName: 'Site Engineer' },
-      { aliases: ['staff_on_site', 'site_staff', 'employee'], displayName: 'Staff on Site' },
-    ];
-
-    const uniqueRoles: typeof allRoles = [];
-    for (const group of canonicalGroups) {
-      let matched: typeof allRoles[number] | undefined;
-      for (const alias of group.aliases) {
-        matched = roleByCode.get(alias);
-        if (matched) break;
-      }
-      if (!matched) {
-        matched = Array.from(roleByCode.values()).find(
-          (r) => (r.name || '').toLowerCase().trim() === group.displayName.toLowerCase(),
-        );
-      }
-      if (matched) {
-        uniqueRoles.push({
-          ...matched,
-          name: group.displayName,
-        });
-      }
-    }
+    const uniqueRoles = Array.from(roleByCode.values()).sort((a, b) =>
+      (a.name || '').localeCompare(b.name || ''),
+    );
 
     if (isSuper) {
       return uniqueRoles;
     }
 
-    return uniqueRoles.filter((r) => isAdminAssignableRole(r.code));
+    const excludedForNonSuper = new Set([
+      'super_admin',
+      'boss',
+      'owner',
+      'admin',
+      'administrator',
+    ]);
+    return uniqueRoles.filter(
+      (r) => !excludedForNonSuper.has((r.code || '').toLowerCase().trim()),
+    );
   }
 
   /**
