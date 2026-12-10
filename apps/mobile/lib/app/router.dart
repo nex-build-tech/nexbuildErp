@@ -84,7 +84,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/splash',
     refreshListenable: refreshNotifier,
     redirect: (context, state) => _redirectRoute(ref, context, state),
-    routes: appRouter.configuration.routes,
+    routes: _appRoutes,
   );
 });
 
@@ -92,7 +92,10 @@ final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/splash',
   redirect: (context, state) => _redirectRoute(null, context, state),
-  routes: <RouteBase>[
+  routes: _appRoutes,
+);
+
+final List<RouteBase> _appRoutes = <RouteBase>[
     GoRoute(
       path: '/splash',
       builder: (context, state) => const SplashScreen(),
@@ -177,8 +180,7 @@ final GoRouter appRouter = GoRouter(
         ),
       ],
     ),
-  ],
-);
+  ];
 
 class _ScaffoldWithNavBar extends StatelessWidget {
   const _ScaffoldWithNavBar({
