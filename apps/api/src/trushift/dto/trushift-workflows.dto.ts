@@ -295,6 +295,32 @@ export class AssignStaffPolicyDto {
   @Min(1, { each: true })
   @Max(7, { each: true })
   weeklyOffDays?: number[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  roleId?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  status?: string;
 }
 
 export class BulkAssignWeeklyOffDto {

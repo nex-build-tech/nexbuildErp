@@ -1201,6 +1201,39 @@ export class TrushiftAdminService {
       throw new NotFoundException('Staff member not found in this workspace.');
     }
 
+    if (
+      dto.fullName !== undefined ||
+      dto.email !== undefined ||
+      dto.phone !== undefined ||
+      dto.roleId !== undefined ||
+      dto.status !== undefined
+    ) {
+      if (dto.roleId !== undefined) {
+        const [validRole] = await this.databaseService.db
+          .select({ id: roles.id })
+          .from(roles)
+          .where(and(eq(roles.id, dto.roleId), or(eq(roles.tenantId, tenant.id), isNull(roles.tenantId))))
+          .limit(1);
+        if (!validRole) {
+          throw new BadRequestException('Selected role does not belong to this workspace.');
+        }
+      }
+
+      await this.databaseService.db
+        .update(users)
+        .set({
+          ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+          ...(dto.email !== undefined ? { email: dto.email.trim() } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone.trim() || null } : {}),
+          ...(dto.roleId !== undefined ? { roleId: dto.roleId } : {}),
+          ...(dto.status !== undefined
+            ? { status: dto.status.trim() as 'active' | 'inactive' | 'locked' }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, userId));
+    }
+
     if (dto.siteIds !== undefined) {
       const uniqueIds = Array.from(new Set(dto.siteIds.filter((id) => id > 0)));
       if (uniqueIds.length > 0) {

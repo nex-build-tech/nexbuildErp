@@ -227,35 +227,6 @@ export function getNavigationForRole(
     return [];
   }
 
-  // 7. CRM / Collections Specialist
-  if (code.includes("crm") || code.includes("collection")) {
-    return [realtyPostSales, ...selfAttendance];
-  }
-
-  // 8. Site Operations & Construction
-  if (code === "site_engineer" || code === "site" || code === "sitemgr") {
-    return [siteOperations, inventory, contractors, ...selfAttendance];
-  }
-
-  // 9. Procurement & Stores
-  if (code === "procurement_mgr" || code === "purchase" || code === "store") {
-    return [procurement, inventory, masters, ...selfAttendance];
-  }
-
-  // 10. Contractors & Billing
-  if (code === "contractor_lead" || code === "contractor") {
-    return [contractors, siteOperations, ...selfAttendance];
-  }
-
-  // 11. General Employee / Field Staff (Attendance & Self-Service only)
-  if (code === "employee" || code === "staff") {
-    return [...selfAttendance];
-  }
-
-  // Default: Fallback to Pre-Sales and Post-Sales + Self Attendance
-  return [
-    realtySales,
-    realtyPostSales,
-    ...selfAttendance,
-  ];
+  // 7. All other operational/field/office roles: TruShift Attendance & Self-Service only (no Sales Portal access)
+  return [...selfAttendance];
 }

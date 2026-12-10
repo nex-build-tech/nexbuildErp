@@ -18,27 +18,30 @@ function SmartRedirect() {
     }
     return <Navigate to="/realty/dashboard" replace />;
   }
-  if (roleCode.includes("crm") || roleCode.includes("collection")) {
-    return <Navigate to="/realty/post-sales" replace />;
-  }
   if (
-    roleCode === "employee" ||
-    roleCode === "staff" ||
-    roleCode === "projects_head" ||
-    roleCode === "project_head"
+    roleCode === "boss" ||
+    roleCode === "owner" ||
+    roleCode === "director" ||
+    roleCode === "admin" ||
+    roleCode === "administrator" ||
+    roleCode === "sales_head" ||
+    roleCode === "sales_exec" ||
+    roleCode === "sales_executive" ||
+    roleCode === "presales" ||
+    roleCode === "sales"
   ) {
-    return (
-      <Navigate
-        to={
-          roleCode === "projects_head" || roleCode === "project_head" || isAttendanceEnabled(tenant?.modules)
-            ? "/trushift/dashboard"
-            : "/dashboards/home"
-        }
-        replace
-      />
-    );
+    return <Navigate to="/realty/dashboard" replace />;
   }
-  return <Navigate to="/realty/dashboard" replace />;
+  return (
+    <Navigate
+      to={
+        roleCode === "projects_head" || roleCode === "project_head" || isAttendanceEnabled(tenant?.modules)
+          ? "/trushift/dashboard"
+          : "/dashboards/home"
+      }
+      replace
+    />
+  );
 }
 
 function CpPortalGuard() {

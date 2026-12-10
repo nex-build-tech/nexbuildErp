@@ -9,6 +9,7 @@ import {
   CheckCircleIcon,
   PencilSquareIcon,
   ArrowPathIcon,
+  ArrowDownTrayIcon,
   ExclamationTriangleIcon,
   ShieldExclamationIcon,
   Cog6ToothIcon,
@@ -110,6 +111,11 @@ export default function TrushiftStaffPage() {
   const [editingStaff, setEditingStaff] = useState<StaffRecord | null>(null);
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [policyForm, setPolicyForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    roleId: "",
+    status: "active",
     siteIds: [] as number[],
     shiftId: "",
     geofenceEnforced: true,
@@ -176,7 +182,15 @@ export default function TrushiftStaffPage() {
 
   const handleOpenPolicyModal = (staff: StaffRecord) => {
     setEditingStaff(staff);
+    const matchedRole = roles.find(
+      (r) => r.code.toLowerCase() === (staff.roleCode || "").toLowerCase(),
+    );
     setPolicyForm({
+      fullName: staff.fullName || "",
+      email: staff.email || "",
+      phone: staff.phone || "",
+      roleId: matchedRole?.id ? String(matchedRole.id) : "",
+      status: staff.status || "active",
       siteIds: staff.assignedSites.map((s) => s.siteId),
       shiftId: staff.shiftId ? String(staff.shiftId) : "",
       geofenceEnforced: Boolean(staff.geofenceEnforced),
@@ -192,6 +206,11 @@ export default function TrushiftStaffPage() {
     setSavingPolicy(true);
     try {
       await axios.put(`/trushift/staff/${editingStaff.id}/policy`, {
+        fullName: policyForm.fullName.trim() || undefined,
+        email: policyForm.email.trim() || undefined,
+        phone: policyForm.phone.trim(),
+        ...(policyForm.roleId ? { roleId: Number(policyForm.roleId) } : {}),
+        status: policyForm.status,
         siteIds: policyForm.siteIds,
         ...(policyForm.shiftId ? { shiftId: Number(policyForm.shiftId) } : {}),
         geofenceEnforced: Boolean(policyForm.geofenceEnforced),
@@ -206,6 +225,51 @@ export default function TrushiftStaffPage() {
     } finally {
       setSavingPolicy(false);
     }
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      "Sr No",
+      "Full Name",
+      "Username",
+      "Email",
+      "Phone",
+      "Role",
+      "Assigned Sites",
+      "Shift",
+      "Weekly Off",
+      "Geofence",
+      "Daily Wage",
+      "OT Rate",
+      "Status",
+    ];
+    const escapeCell = (val: unknown) => {
+      const s = String(val ?? "");
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const rows = staffList.map((s, idx) => [
+      idx + 1,
+      s.fullName,
+      s.username,
+      s.email,
+      s.phone || "",
+      s.roleName,
+      s.assignedSites.map((site) => `${site.siteName} (${site.siteCode})`).join("; "),
+      s.shiftLabel,
+      formatWeeklyOffSummary(s.weeklyOffDays),
+      s.geofenceEnforced ? "Enforced" : "Bypassed",
+      s.dailyWageRate,
+      s.overtimeHourlyRate,
+      s.status,
+    ]);
+    const csv = [headers, ...rows].map((r) => r.map(escapeCell).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `trushift-staff-directory-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleOpenOnboard = () => {
@@ -291,6 +355,15 @@ export default function TrushiftStaffPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              variant="outlined"
+              onClick={handleExportCsv}
+              disabled={staffList.length === 0}
+              className="flex items-center gap-1.5 text-xs"
+            >
+              <ArrowDownTrayIcon className="w-4 h-4" />
+              Export CSV
+            </Button>
             <Button
               variant="outlined"
               onClick={() => void fetchData()}
@@ -489,6 +562,49 @@ export default function TrushiftStaffPage() {
             maxWidth="lg"
           >
             <form onSubmit={handleSavePolicy} className="space-y-4">
+              <FormSection label="Staff Profile & Role">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormInput
+                    label="Full Name"
+                    value={policyForm.fullName}
+                    onChange={(e) => setPolicyForm((prev) => ({ ...prev, fullName: e.target.value }))}
+                    required
+                  />
+                  <FormInput
+                    label="Phone"
+                    value={policyForm.phone}
+                    onChange={(e) => setPolicyForm((prev) => ({ ...prev, phone: e.target.value }))}
+                  />
+                  <FormInput
+                    label="Email"
+                    type="email"
+                    value={policyForm.email}
+                    onChange={(e) => setPolicyForm((prev) => ({ ...prev, email: e.target.value }))}
+                    required
+                  />
+                  <FormSelect
+                    label="Operational Role"
+                    value={policyForm.roleId}
+                    onChange={(e) => setPolicyForm((prev) => ({ ...prev, roleId: e.target.value }))}
+                  >
+                    <option value="">Select Role</option>
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </FormSelect>
+                  <FormSelect
+                    label="Status"
+                    value={policyForm.status}
+                    onChange={(e) => setPolicyForm((prev) => ({ ...prev, status: e.target.value }))}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </FormSelect>
+                </div>
+              </FormSection>
+
               <FormSection label="Assigned Project Sites">
                 <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {sites.map((site) => {

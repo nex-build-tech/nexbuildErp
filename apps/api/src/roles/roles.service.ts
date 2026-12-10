@@ -13,6 +13,40 @@ import { eq, and, asc, sql, inArray, isNull } from 'drizzle-orm';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 
 const RESERVED_PRIVILEGED_ROLES = new Set(['super_admin', 'admin', 'boss']);
+const TRUSHIFT_DIRECTORY_ROLES: Array<{ code: string; name: string }> = [
+  { code: 'manager', name: 'Manager' },
+  { code: 'sr_accountant', name: 'Sr. Accountant' },
+  { code: 'receptionist', name: 'Receptionist' },
+  { code: 'accounts_head', name: 'Accounts Head' },
+  { code: 'jr_account_executive', name: 'Jr. Account Executive' },
+  { code: 'office_assistant', name: 'Office Assistant' },
+  { code: 'crm_head', name: 'CRM Head' },
+  { code: 'crm_executive', name: 'CRM Executive' },
+  { code: 'sr_account_executive', name: 'Sr. Account Executive' },
+  { code: 'legal_consultant', name: 'Legal Consultant' },
+  { code: 'projects_head', name: 'Projects Head' },
+  { code: 'it_executive', name: 'IT Executive' },
+  { code: 'driver', name: 'Driver' },
+  { code: 'avp_sales_marketing', name: 'A.V.P. Sales & Marketing' },
+  { code: 'sales_manager', name: 'Sales Manager' },
+  { code: 'sales_exec', name: 'Sales Executive' },
+  { code: 'jr_digital_marketing_exec', name: 'Junior Digital Marketing Executive' },
+  { code: 'supervisor', name: 'Supervisor' },
+  { code: 'electrician', name: 'Electrician' },
+  { code: 'plumber', name: 'Plumber' },
+  { code: 'procurement', name: 'Procurement' },
+  { code: 'crm_account_executive', name: 'CRM & Account Executive' },
+  { code: 'store_keeper', name: 'Store Keeper' },
+  { code: 'safety', name: 'Safety' },
+  { code: 'billing_engineer', name: 'Billing Engineer' },
+  { code: 'site_head', name: 'Site head' },
+  { code: 'site_engineer', name: 'Site Engineer' },
+  { code: 'back_office', name: 'Back Office' },
+  { code: 'crane_operator', name: 'Crane Operator' },
+  { code: 'senior_engineer', name: 'Senior Engineer' },
+  { code: 'signal_man', name: 'Signal Man' },
+];
+
 const KEPT_ROLE_CODES = new Set([
   'super_admin',
   'boss',
@@ -27,6 +61,7 @@ const KEPT_ROLE_CODES = new Set([
   'staff_on_site',
   'site_staff',
   'employee',
+  ...TRUSHIFT_DIRECTORY_ROLES.map((r) => r.code),
 ]);
 
 @Injectable()
@@ -160,6 +195,22 @@ export class RolesService implements OnModuleInit {
                 })),
               );
             }
+          }
+        }
+
+        for (const dirRole of TRUSHIFT_DIRECTORY_ROLES) {
+          const exists = activeRoles.some(
+            (r) => r.tenantId === tId && (r.code || '').toLowerCase().trim() === dirRole.code,
+          );
+          if (!exists) {
+            await this.dbService.db.insert(roles).values({
+              uuid: uuidv4(),
+              tenantId: tId,
+              code: dirRole.code,
+              name: dirRole.name,
+              description: `${dirRole.name} (TruShift Staff Directory)`,
+              isSystem: false,
+            });
           }
         }
       }
