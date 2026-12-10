@@ -1,75 +1,65 @@
--- Update user roles to match Client Excel designations
+-- Update user roles to match Client Excel designations (MySQL)
 -- Run against the database after the API has seeded TRUSHIFT_DIRECTORY_ROLES
 
-WITH role_map (username, role_code) AS (
-  VALUES
-    -- Head Office
-    ('ImranShaikh', 'manager'),
-    ('bipin.singh', 'sr_accountant'),
-    ('kashish.b', 'receptionist'),
-    ('amit.gurav', 'accounts_head'),
-    ('vinayak.rahate', 'jr_account_executive'),
-    ('kalpesh.rahate', 'accounts_head'),
-    ('priya.shetye', 'office_assistant'),
-    ('vilas.kale', 'crm_head'),
-    ('MayuriKadam', 'crm_executive'),
-    ('namrata.patil', 'sr_account_executive'),
-    ('pravin.panchal', 'office_assistant'),
-    ('mrunali.more', 'sr_account_executive'),
-    ('vaidyanath.sir', 'legal_consultant'),
-    ('sachin.swamy', 'projects_head'),
-    ('viraj.agare', 'office_assistant'),
-    ('purvesh.patil', 'it_executive'),
-    ('sahil.driver', 'driver'),
-    ('santosh.driver', 'driver'),
-
-    -- Sales Office
-    ('AnandDas', 'avp_sales_marketing'),
-    ('swapnil.pawar', 'sales_manager'),
-    ('tanisha.chalke', 'sales_exec'),
-    ('sanket.tambe', 'jr_digital_marketing_exec'),
-
-    -- Kings My Home
-    ('atul.nikam', 'supervisor'),
-    ('satish.rana', 'supervisor'),
-    ('suraj.prajapti', 'electrician'),
-    ('bharat.singh', 'plumber'),
-    ('dhiraj.bhingarde', 'supervisor'),
-    ('saurabh.gupta', 'electrician'),
-    ('rohit.sharma', 'supervisor'),
-
-    -- Om Sai
-    ('alkesh.gharat', 'office_assistant'),
-    ('amit.wairkar', 'procurement'),
-    ('hemant.shinde', 'crm_account_executive'),
-    ('pramod.store', 'store_keeper'),
-    ('vinod.jadhav', 'safety'),
-    ('ashok.nirmal', 'office_assistant'),
-    ('badal.saket', 'driver'),
-    ('deepti', 'crm_executive'),
-    ('diksha', 'crm_executive'),
-    ('manisha.jadhav', 'billing_engineer'),
-    ('vaishali.yadav', 'office_assistant'),
-    ('ravi.kishan', 'supervisor'),
-    ('shashikant', 'supervisor'),
-    ('shekhar.lad', 'site_head'),
-    ('vastav', 'driver'),
-    ('vipul', 'supervisor'),
-    ('vishal.tajane', 'site_engineer'),
-    ('vijay.ghorpade', 'office_assistant'),
-    ('naresh', 'supervisor'),
-    ('ashok.solkar', 'back_office'),
-    ('ashok.gaikwad', 'crane_operator'),
-    ('siddhesh.dalvi', 'senior_engineer'),
-    ('someshwar', 'signal_man'),
-    ('balu.rathod', 'driver'),
-    ('swamini.avhad', 'crm_executive')
-)
 UPDATE users u
-SET
-  role_id = r.id,
-  updated_at = NOW()
-FROM role_map rm
+JOIN (
+  SELECT 'ImranShaikh' AS username, 'manager' AS role_code
+  UNION ALL SELECT 'bipin.singh', 'sr_accountant'
+  UNION ALL SELECT 'kashish.b', 'receptionist'
+  UNION ALL SELECT 'amit.gurav', 'accounts_head'
+  UNION ALL SELECT 'vinayak.rahate', 'jr_account_executive'
+  UNION ALL SELECT 'kalpesh.rahate', 'accounts_head'
+  UNION ALL SELECT 'priya.shetye', 'office_assistant'
+  UNION ALL SELECT 'vilas.kale', 'crm_head'
+  UNION ALL SELECT 'MayuriKadam', 'crm_executive'
+  UNION ALL SELECT 'namrata.patil', 'sr_account_executive'
+  UNION ALL SELECT 'pravin.panchal', 'office_assistant'
+  UNION ALL SELECT 'mrunali.more', 'sr_account_executive'
+  UNION ALL SELECT 'vaidyanath.sir', 'legal_consultant'
+  UNION ALL SELECT 'sachin.swamy', 'projects_head'
+  UNION ALL SELECT 'viraj.agare', 'office_assistant'
+  UNION ALL SELECT 'purvesh.patil', 'it_executive'
+  UNION ALL SELECT 'sahil.driver', 'driver'
+  UNION ALL SELECT 'santosh.driver', 'driver'
+  UNION ALL SELECT 'AnandDas', 'avp_sales_marketing'
+  UNION ALL SELECT 'swapnil.pawar', 'sales_manager'
+  UNION ALL SELECT 'tanisha.chalke', 'sales_exec'
+  UNION ALL SELECT 'sanket.tambe', 'jr_digital_marketing_exec'
+  UNION ALL SELECT 'atul.nikam', 'supervisor'
+  UNION ALL SELECT 'satish.rana', 'supervisor'
+  UNION ALL SELECT 'suraj.prajapti', 'electrician'
+  UNION ALL SELECT 'bharat.singh', 'plumber'
+  UNION ALL SELECT 'dhiraj.bhingarde', 'supervisor'
+  UNION ALL SELECT 'saurabh.gupta', 'electrician'
+  UNION ALL SELECT 'rohit.sharma', 'supervisor'
+  UNION ALL SELECT 'alkesh.gharat', 'office_assistant'
+  UNION ALL SELECT 'amit.wairkar', 'procurement'
+  UNION ALL SELECT 'hemant.shinde', 'crm_account_executive'
+  UNION ALL SELECT 'pramod.store', 'store_keeper'
+  UNION ALL SELECT 'vinod.jadhav', 'safety'
+  UNION ALL SELECT 'ashok.nirmal', 'office_assistant'
+  UNION ALL SELECT 'badal.saket', 'driver'
+  UNION ALL SELECT 'deepti', 'crm_executive'
+  UNION ALL SELECT 'diksha', 'crm_executive'
+  UNION ALL SELECT 'manisha.jadhav', 'billing_engineer'
+  UNION ALL SELECT 'vaishali.yadav', 'office_assistant'
+  UNION ALL SELECT 'ravi.kishan', 'supervisor'
+  UNION ALL SELECT 'shashikant', 'supervisor'
+  UNION ALL SELECT 'shekhar.lad', 'site_head'
+  UNION ALL SELECT 'vastav', 'driver'
+  UNION ALL SELECT 'vipul', 'supervisor'
+  UNION ALL SELECT 'vishal.tajane', 'site_engineer'
+  UNION ALL SELECT 'vijay.ghorpade', 'office_assistant'
+  UNION ALL SELECT 'naresh', 'supervisor'
+  UNION ALL SELECT 'ashok.solkar', 'back_office'
+  UNION ALL SELECT 'ashok.gaikwad', 'crane_operator'
+  UNION ALL SELECT 'siddhesh.dalvi', 'senior_engineer'
+  UNION ALL SELECT 'someshwar', 'signal_man'
+  UNION ALL SELECT 'balu.rathod', 'driver'
+  UNION ALL SELECT 'swamini.avhad', 'crm_executive'
+) rm ON u.username = rm.username
 JOIN roles r ON LOWER(r.code) = LOWER(rm.role_code)
-WHERE u.username = rm.username
-  AND (r.tenant_id = u.tenant_id OR r.tenant_id IS NULL);
+  AND (r.tenant_id = u.tenant_id OR r.tenant_id IS NULL)
+SET
+  u.role_id = r.id,
+  u.updated_at = NOW();
