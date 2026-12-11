@@ -106,7 +106,9 @@ class GeofenceCard extends StatelessWidget {
                         ),
                       const SizedBox(height: 2.0),
                       Text(
-                        '${isSite ? "Assigned site" : "Assigned office"} · $distanceMeters m from centre',
+                        !selectedLocation.geofenceEnforced
+                            ? '${isSite ? "Assigned site" : "Assigned office"} · Flexible GPS (remote check-in enabled)'
+                            : '${isSite ? "Assigned site" : "Assigned office"} · $distanceMeters m from centre',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontSize: 12.0,
                           color: AppColors.textMuted,
@@ -119,9 +121,11 @@ class GeofenceCard extends StatelessWidget {
 
                 // Status Chip (Paired color + icon/label)
                 StatusChip(
-                  label: isInside
-                      ? (isSite ? 'Inside site' : 'Inside office')
-                      : (isSite ? 'Outside site' : 'Outside office'),
+                  label: !selectedLocation.geofenceEnforced
+                      ? 'Flexible GPS'
+                      : isInside
+                          ? (isSite ? 'Inside site' : 'Inside office')
+                          : (isSite ? 'Outside site' : 'Outside office'),
                   variant: isInside
                       ? StatusChipVariant.success
                       : StatusChipVariant.error,

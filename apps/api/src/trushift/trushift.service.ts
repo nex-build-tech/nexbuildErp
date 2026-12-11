@@ -82,6 +82,7 @@ export class TrushiftService {
       );
 
     let shift: any = null;
+    let geofenceEnforced = true;
     try {
       const [assignment] = await this.databaseService.db
         .select({
@@ -91,21 +92,42 @@ export class TrushiftService {
           startTime: attendanceShifts.startTime,
           endTime: attendanceShifts.endTime,
           gracePeriodMins: attendanceShifts.gracePeriodMins,
+          geofenceEnforced: userShiftAssignments.geofenceEnforced,
         })
         .from(userShiftAssignments)
-        .innerJoin(attendanceShifts, eq(userShiftAssignments.shiftId, attendanceShifts.id))
-        .where(eq(userShiftAssignments.userId, userId))
+        .leftJoin(attendanceShifts, eq(userShiftAssignments.shiftId, attendanceShifts.id))
+        .where(
+          and(
+            eq(userShiftAssignments.userId, userId),
+            eq(userShiftAssignments.tenantId, tenant.id),
+          ),
+        )
         .limit(1);
-      shift = assignment || null;
+      if (assignment) {
+        geofenceEnforced = assignment.geofenceEnforced !== false;
+        if (assignment.shiftId) {
+          shift = {
+            shiftId: assignment.shiftId,
+            code: assignment.code,
+            name: assignment.name,
+            startTime: assignment.startTime,
+            endTime: assignment.endTime,
+            gracePeriodMins: assignment.gracePeriodMins,
+          };
+        }
+      }
     } catch {
       shift = null;
+      geofenceEnforced = true;
     }
 
     return {
       profileCompleted: profileStatus.profileCompleted,
+      geofenceEnforced,
       shift,
       sites: rows.map((row) => ({
         ...row,
+        geofenceEnforced,
         maxAccuracyMeters:
           Number(row.maxAccuracyMeters) ||
           this.configService?.get<number>('trushift.maxAccuracyMeters') ||
@@ -271,9 +293,17 @@ export class TrushiftService {
         geofenceRadius: sites.geofenceRadius,
         maxAccuracyMeters: sites.maxAccuracyMeters,
         allowOfflinePunch: sites.allowOfflinePunch,
+        geofenceEnforced: userShiftAssignments.geofenceEnforced,
       })
       .from(userSites)
       .innerJoin(sites, eq(userSites.siteId, sites.id))
+      .leftJoin(
+        userShiftAssignments,
+        and(
+          eq(userShiftAssignments.userId, user.id),
+          eq(userShiftAssignments.tenantId, tenant.id),
+        ),
+      )
       .where(
         and(
           eq(userSites.userId, user.id),
@@ -303,10 +333,14 @@ export class TrushiftService {
       );
     }
 
-    const maxAccuracyMeters =
+    const isGeofenceEnforced = assignedSite.geofenceEnforced !== false;
+    const baseMaxAccuracyMeters =
       Number(assignedSite.maxAccuracyMeters) ||
       this.configService?.get<number>('trushift.maxAccuracyMeters') ||
       30;
+    const maxAccuracyMeters = isGeofenceEnforced
+      ? baseMaxAccuracyMeters
+      : Math.max(baseMaxAccuracyMeters, 150);
 
     if (
       dto.gpsAccuracyMeters !== undefined &&
@@ -365,10 +399,10 @@ export class TrushiftService {
     );
 
     const punchType = dto.punchType || 'check_in';
-    let geofenceVerified = distanceMeters <= allowedRadiusMeters;
+    const geofenceVerified = distanceMeters <= allowedRadiusMeters;
     let usedOverrideId: number | null = null;
 
-    if (!geofenceVerified) {
+    if (!geofenceVerified && isGeofenceEnforced) {
       const approvedOverride = await this.findApprovedOverride(
         tenant.id,
         user.id,

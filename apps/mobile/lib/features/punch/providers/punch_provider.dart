@@ -350,7 +350,9 @@ class PunchNotifier extends Notifier<PunchState> {
       final overrideUuid =
           hasOverride ? repo.activeOverrideUuid : null;
 
-      if (!hasOverride && dist > location.radiusMeters) {
+      if (location.geofenceEnforced &&
+          !hasOverride &&
+          dist > location.radiusMeters) {
         state = state.copyWith(
           isCapturing: false,
           failureReason:

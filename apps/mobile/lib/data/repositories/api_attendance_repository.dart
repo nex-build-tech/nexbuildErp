@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../core/config/attendance_config.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/location_service.dart';
@@ -52,6 +54,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
       _parseShiftIntoConfig(shiftRaw);
     }
 
+    final topGeofenceEnforced = data['geofenceEnforced'] != false;
     final rawSites = data['sites'];
     if (rawSites is! List) return const [];
 
@@ -68,6 +71,8 @@ class ApiAttendanceRepository implements AttendanceRepository {
       final maxAcc =
           double.tryParse(item['maxAccuracyMeters']?.toString() ?? '') ?? 30.0;
       final allowOffline = item['allowOfflinePunch'] == true;
+      final siteGeofenceEnforced =
+          topGeofenceEnforced && item['geofenceEnforced'] != false;
 
       parsed.add(
         WorkLocation(
@@ -80,8 +85,10 @@ class ApiAttendanceRepository implements AttendanceRepository {
           radiusMeters: radius,
           isPrimary: false,
           hasCoordinates: hasCoords,
-          maxAccuracyMeters: maxAcc,
+          maxAccuracyMeters:
+              siteGeofenceEnforced ? maxAcc : math.max(maxAcc, 150.0),
           allowOfflinePunch: allowOffline,
+          geofenceEnforced: siteGeofenceEnforced,
         ),
       );
     }

@@ -106,6 +106,7 @@ class HomeDashboardState {
       isAccuracyTooLow;
 
   bool get isNearBoundary =>
+      selectedLocation.geofenceEnforced &&
       !siteMissingCoordinates &&
       hasAssignedSites &&
       (currentDistanceMeters - selectedLocation.radiusMeters).abs() <= 25;
@@ -469,7 +470,9 @@ class HomeDashboardNotifier extends Notifier<HomeDashboardState> {
           repo.activeOverrideSiteId == location.id;
 
       return (
-        isInside: hasApprovedOverride || exactDist <= location.radiusMeters,
+        isInside: !location.geofenceEnforced ||
+            hasApprovedOverride ||
+            exactDist <= location.radiusMeters,
         distanceMeters: dist,
         missingCoords: false,
         error: null,
