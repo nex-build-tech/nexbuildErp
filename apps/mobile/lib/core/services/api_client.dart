@@ -76,10 +76,13 @@ class ErpApiClient {
     }
   }
 
-  Map<String, String> _headers({bool includeAuth = true}) {
+  Map<String, String> _headers({
+    bool includeAuth = true,
+    bool includeTenant = true,
+  }) {
     return {
       'Content-Type': 'application/json',
-      'X-Tenant': _tenantSlug,
+      if (includeTenant && _tenantSlug.isNotEmpty) 'X-Tenant': _tenantSlug,
       if (includeAuth && _accessToken != null && _accessToken!.isNotEmpty)
         'Authorization': 'Bearer $_accessToken',
     };
@@ -90,10 +93,14 @@ class ErpApiClient {
     String path, {
     Map<String, dynamic>? body,
     bool includeAuth = true,
+    bool includeTenant = true,
     bool allowRefreshRetry = true,
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
-    final headers = _headers(includeAuth: includeAuth);
+    final headers = _headers(
+      includeAuth: includeAuth,
+      includeTenant: includeTenant,
+    );
 
     late final http.Response response;
     try {
@@ -182,12 +189,14 @@ class ErpApiClient {
     String path, {
     Map<String, dynamic>? body,
     bool includeAuth = true,
+    bool includeTenant = true,
   }) async {
     final result = await _requestRaw(
       method,
       path,
       body: body,
       includeAuth: includeAuth,
+      includeTenant: includeTenant,
     );
     if (result is Map<String, dynamic>) {
       return result;
@@ -269,17 +278,22 @@ class ErpApiClient {
     String? tenantSlug,
     String? otpCode,
   }) async {
-    if (tenantSlug != null && tenantSlug.trim().isNotEmpty) {
-      _tenantSlug = tenantSlug.trim();
+    final explicitTenant = tenantSlug?.trim();
+    final hasExplicitTenant =
+        explicitTenant != null && explicitTenant.isNotEmpty;
+    if (hasExplicitTenant) {
+      _tenantSlug = explicitTenant;
     }
     final data = await _request(
       'POST',
       '/auth/login',
       includeAuth: false,
+      includeTenant: hasExplicitTenant,
       body: {
         'username': username.trim(),
         'password': password,
-        'tenantSlug': _tenantSlug,
+        'clientType': 'mobile',
+        if (hasExplicitTenant) 'tenantSlug': explicitTenant,
         if (otpCode != null && otpCode.trim().isNotEmpty)
           'otpCode': otpCode.trim(),
       },
@@ -352,6 +366,16 @@ class ErpApiClient {
     }
     if (refresh != null && refresh.isNotEmpty) {
       _refreshToken = refresh;
+    }
+    final directSlug = data['tenantSlug']?.toString().trim();
+    final tenantObj = data['tenant'];
+    final nestedSlug = tenantObj is Map<String, dynamic>
+        ? tenantObj['slug']?.toString().trim()
+        : null;
+    final resolvedSlug =
+        (nestedSlug != null && nestedSlug.isNotEmpty) ? nestedSlug : directSlug;
+    if (resolvedSlug != null && resolvedSlug.isNotEmpty) {
+      _tenantSlug = resolvedSlug;
     }
   }
 

@@ -139,4 +139,19 @@ describe('TenantMiddleware (Dynamic Hostname & Spoofing Protection)', () => {
     expect(mobileReq.tenant?.slug).toBe('abc');
     expect(mobileReq.tenantResolutionSource).toBe('header');
   });
+
+  it('skips default kings fallback on /api/v1/auth/login without X-Tenant so login can auto-resolve any tenant', async () => {
+    const middleware = makeMiddleware([]);
+    const loginReq: any = {
+      originalUrl: '/api/v1/auth/login',
+      headers: { host: 'nexbuilderp.com' },
+    };
+    const next = jest.fn();
+
+    await middleware.use(loginReq, {} as any, next);
+    expect(next).toHaveBeenCalledWith();
+    expect(loginReq.isPlatformHost).toBe(true);
+    expect(loginReq.tenant).toBeUndefined();
+    expect(loginReq.tenantResolutionSource).toBe('platform');
+  });
 });

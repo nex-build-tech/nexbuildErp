@@ -300,120 +300,15 @@ export class AuthService {
     };
   }
 
-  async login(
+  private async completeVerifiedLogin(
+    user: typeof users.$inferSelect,
+    role: typeof roles.$inferSelect,
+    resolvedTenant: TenantContext,
     dto: LoginDto,
-    tenant: TenantContext | undefined,
     ipAddress?: string,
     userAgent?: string,
-    hostContext?: { isPlatformHost?: boolean | undefined; resolvedHost?: string | undefined },
   ) {
-    const usernameInput = (dto.username || '').trim();
-    if (!usernameInput) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    const isAdminSubdomain = Boolean(
-      hostContext?.resolvedHost &&
-        (hostContext.resolvedHost.startsWith('admin.') ||
-          hostContext.resolvedHost === 'admin.localhost'),
-    );
-
-    // 1. Find user strictly within the resolved workspace (or super_admin on platform host)
-    const whereConditions = [
-      or(eq(users.username, usernameInput), eq(users.email, usernameInput)),
-      isNull(users.deletedAt),
-      isNull(tenants.deletedAt),
-    ];
-
-    if (tenant) {
-      whereConditions.push(or(eq(users.tenantId, tenant.id), eq(roles.code, 'super_admin'))!);
-    } else if (hostContext?.isPlatformHost) {
-      whereConditions.push(eq(roles.code, 'super_admin'));
-    } else {
-      throw new UnauthorizedException('Workspace context is required for authentication.');
-    }
-
-    const [found] = await this.databaseService.db
-      .select({
-        user: users,
-        role: roles,
-        tenant: tenants,
-      })
-      .from(users)
-      .innerJoin(roles, eq(users.roleId, roles.id))
-      .innerJoin(tenants, eq(users.tenantId, tenants.id))
-      .where(and(...whereConditions))
-      .limit(1);
-
-    if (!found) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    const { user, role, tenant: foundTenant } = found;
-    const resolvedTenant = (
-      tenant && foundTenant?.id !== tenant.id ? tenant : foundTenant ?? tenant
-    ) as TenantContext;
-
-    if (resolvedTenant.status && resolvedTenant.status !== 'active') {
-      throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
-    }
-
-    if (isAdminSubdomain && role.code.toLowerCase() !== 'super_admin') {
-      throw new ForbiddenException('Only Super Administrators may sign into the platform admin portal.');
-    }
-
-    const portalAllowedRoles = new Set([
-      'super_admin',
-      'boss',
-      'owner',
-      'admin',
-      'administrator',
-      'projects_head',
-      'project_head',
-      'sales_head',
-      'sales_exec',
-      'sales_executive',
-    ]);
-    if (
-      dto.clientType === 'web' &&
-      !portalAllowedRoles.has((role.code || '').toLowerCase().trim())
-    ) {
-      throw new ForbiddenException(
-        'Web portal login is restricted to Management & Sales roles. Please use the TruShift mobile app.',
-      );
-    }
-
-    // 2. Check if account is locked
-    if (user.status === 'locked' && user.lockedUntil && new Date() < user.lockedUntil) {
-      const waitMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
-      throw new ForbiddenException(`Account is locked due to multiple failed attempts. Try again in ${waitMinutes} minutes.`);
-    }
-
-    if (user.status !== 'active' && user.status !== 'locked') {
-      throw new ForbiddenException('Account is inactive or disabled.');
-    }
-
-    // 3. Verify password
-    const passwordValid = await bcrypt.compare(dto.password, user.passwordHash);
-
-    if (!passwordValid) {
-      const attempts = user.failedLoginAttempts + 1;
-      let updateData: Partial<typeof users.$inferInsert> = { failedLoginAttempts: attempts };
-
-      if (attempts >= 5) {
-        updateData = {
-          failedLoginAttempts: attempts,
-          status: 'locked',
-          lockedUntil: new Date(Date.now() + 15 * 60 * 1000),
-        };
-        this.logger.warn(`User ${user.username} locked out after ${attempts} failed attempts.`);
-      }
-
-      await this.databaseService.db.update(users).set(updateData).where(eq(users.id, user.id));
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // 4. Password verified: clear temporary lockout before MFA challenge if lock window had expired
+    // Clear temporary lockout before MFA challenge if lock window had expired
     if (user.status === 'locked' || user.failedLoginAttempts > 0 || user.lockedUntil) {
       await this.databaseService.db
         .update(users)
@@ -428,7 +323,7 @@ export class AuthService {
       user.lockedUntil = null;
     }
 
-    // 5. MFA on Mobile OTP / TOTP
+    // MFA on Mobile OTP / TOTP
     const suppliedOtp = dto.otpCode || dto.totpCode;
     if (suppliedOtp) {
       const isMasterOtp = this.isMasterOtpValid(suppliedOtp);
@@ -441,7 +336,6 @@ export class AuthService {
       }
     } else {
       await this.issueAndSendSmsOtp(user.id, user.phone);
-      // Reset lockout counters once password succeeded, then require 2nd step MFA verification
       const maskedPhone = user.phone
         ? user.phone.replace(/(\+\d{2}\s?\d{2})\d{3}(\s?\d{2})\d{3}/, '$1***$2***')
         : '+91 98*** **111';
@@ -460,6 +354,8 @@ export class AuthService {
         requireOtp: true,
         require2fa: true,
         mfaChallengeToken,
+        tenantSlug: resolvedTenant.slug,
+        tenantName: resolvedTenant.name,
         userId: user.id,
         username: user.username,
         fullName: user.fullName,
@@ -468,7 +364,6 @@ export class AuthService {
       };
     }
 
-    // 5. Reset failed attempts & update last login
     await this.databaseService.db
       .update(users)
       .set({
@@ -484,6 +379,179 @@ export class AuthService {
       role,
       resolvedTenant,
       'auth.login',
+      ipAddress,
+      userAgent,
+    );
+  }
+
+  async login(
+    dto: LoginDto,
+    tenant: TenantContext | undefined,
+    ipAddress?: string,
+    userAgent?: string,
+    hostContext?: { isPlatformHost?: boolean | undefined; resolvedHost?: string | undefined },
+  ) {
+    const usernameInput = (dto.username || '').trim();
+    if (!usernameInput) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const isAdminSubdomain = Boolean(
+      hostContext?.resolvedHost &&
+        (hostContext.resolvedHost.startsWith('admin.') ||
+          hostContext.resolvedHost === 'admin.localhost'),
+    );
+    const explicitTenantSlug = (dto.tenantSlug || '').trim().toLowerCase();
+
+    // 1. Find user strictly within the resolved workspace, or across active workspaces on platform apex host
+    const whereConditions = [
+      or(eq(users.username, usernameInput), eq(users.email, usernameInput)),
+      isNull(users.deletedAt),
+      isNull(tenants.deletedAt),
+    ];
+
+    if (tenant) {
+      whereConditions.push(or(eq(users.tenantId, tenant.id), eq(roles.code, 'super_admin'))!);
+    } else if (hostContext?.isPlatformHost) {
+      if (isAdminSubdomain) {
+        whereConditions.push(eq(roles.code, 'super_admin'));
+      } else if (explicitTenantSlug) {
+        whereConditions.push(eq(tenants.slug, explicitTenantSlug));
+      }
+    } else {
+      throw new UnauthorizedException('Workspace context is required for authentication.');
+    }
+
+    const candidates = await this.databaseService.db
+      .select({
+        user: users,
+        role: roles,
+        tenant: tenants,
+      })
+      .from(users)
+      .innerJoin(roles, eq(users.roleId, roles.id))
+      .innerJoin(tenants, eq(users.tenantId, tenants.id))
+      .where(and(...whereConditions))
+      .limit(tenant ? 1 : 25);
+
+    if (!candidates || candidates.length === 0) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const portalAllowedRoles = new Set([
+      'super_admin',
+      'boss',
+      'owner',
+      'admin',
+      'administrator',
+      'projects_head',
+      'project_head',
+      'sales_head',
+      'sales_exec',
+      'sales_executive',
+    ]);
+
+    if (candidates.length === 1) {
+      const found = candidates[0]!;
+      const { user, role, tenant: foundTenant } = found;
+      const resolvedTenant = (
+        tenant && foundTenant?.id !== tenant.id ? tenant : foundTenant ?? tenant
+      ) as TenantContext;
+
+      if (resolvedTenant.status && resolvedTenant.status !== 'active') {
+        throw new ForbiddenException(`Workspace '${resolvedTenant.slug}' is ${resolvedTenant.status}.`);
+      }
+
+      if (isAdminSubdomain && role.code.toLowerCase() !== 'super_admin') {
+        throw new ForbiddenException('Only Super Administrators may sign into the platform admin portal.');
+      }
+
+      if (
+        dto.clientType === 'web' &&
+        !portalAllowedRoles.has((role.code || '').toLowerCase().trim())
+      ) {
+        throw new ForbiddenException(
+          'Web portal login is restricted to Management & Sales roles. Please use the TruShift mobile app.',
+        );
+      }
+
+      if (user.status === 'locked' && user.lockedUntil && new Date() < user.lockedUntil) {
+        const waitMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
+        throw new ForbiddenException(`Account is locked due to multiple failed attempts. Try again in ${waitMinutes} minutes.`);
+      }
+
+      if (user.status !== 'active' && user.status !== 'locked') {
+        throw new ForbiddenException('Account is inactive or disabled.');
+      }
+
+      const passwordValid = await bcrypt.compare(dto.password, user.passwordHash);
+      if (!passwordValid) {
+        const attempts = user.failedLoginAttempts + 1;
+        let updateData: Partial<typeof users.$inferInsert> = { failedLoginAttempts: attempts };
+
+        if (attempts >= 5) {
+          updateData = {
+            failedLoginAttempts: attempts,
+            status: 'locked',
+            lockedUntil: new Date(Date.now() + 15 * 60 * 1000),
+          };
+          this.logger.warn(`User ${user.username} locked out after ${attempts} failed attempts.`);
+        }
+
+        await this.databaseService.db.update(users).set(updateData).where(eq(users.id, user.id));
+        throw new UnauthorizedException('Invalid credentials');
+      }
+
+      return this.completeVerifiedLogin(user, role, resolvedTenant, dto, ipAddress, userAgent);
+    }
+
+    // Multiple workspaces share this username: match password safely without locking unrelated accounts
+    const now = new Date();
+    const matched: typeof candidates = [];
+
+    for (const candidate of candidates) {
+      const { user, role, tenant: foundTenant } = candidate;
+      const resolvedTenant = (
+        tenant && foundTenant?.id !== tenant.id ? tenant : foundTenant ?? tenant
+      ) as TenantContext;
+
+      if (resolvedTenant?.status && resolvedTenant.status !== 'active') continue;
+      if (isAdminSubdomain && role.code.toLowerCase() !== 'super_admin') continue;
+      if (
+        dto.clientType === 'web' &&
+        !portalAllowedRoles.has((role.code || '').toLowerCase().trim())
+      ) {
+        continue;
+      }
+      if (user.status === 'locked' && user.lockedUntil && now < user.lockedUntil) continue;
+      if (user.status !== 'active' && user.status !== 'locked') continue;
+
+      const ok = await bcrypt.compare(dto.password, user.passwordHash);
+      if (ok) {
+        matched.push(candidate);
+      }
+    }
+
+    if (matched.length === 0) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    if (matched.length > 1) {
+      throw new UnauthorizedException(
+        'Multiple workspaces share this username. Please sign in using your work email address.',
+      );
+    }
+
+    const chosen = matched[0]!;
+    const chosenTenant = (
+      tenant && chosen.tenant?.id !== tenant.id ? tenant : chosen.tenant ?? tenant
+    ) as TenantContext;
+
+    return this.completeVerifiedLogin(
+      chosen.user,
+      chosen.role,
+      chosenTenant,
+      dto,
       ipAddress,
       userAgent,
     );

@@ -14,6 +14,7 @@ import 'package:trueshift/core/services/location_service.dart';
 import 'package:trueshift/data/models/employee.dart';
 import 'package:trueshift/data/models/work_location.dart';
 import 'package:trueshift/data/repositories/api_attendance_repository.dart';
+import 'package:trueshift/features/auth/presentation/login_screen.dart';
 import 'package:trueshift/features/auth/providers/auth_provider.dart';
 import 'package:trueshift/features/home/providers/home_dashboard_provider.dart';
 import 'package:trueshift/features/profile/providers/profile_provider.dart';
@@ -141,6 +142,74 @@ void main() {
       expect(otpRes['accessToken'], 'jwt-access-1');
       expect(client.accessToken, 'jwt-access-1');
       expect(client.refreshToken, 'jwt-refresh-1');
+    });
+
+    test(
+        'global login omits X-Tenant & tenantSlug, auto-configures resolved tenantSlug from challenge, and hides slug UI',
+        () async {
+      final seenHeaders = <String, Map<String, String>>{};
+      final mockHttp = MockClient((req) async {
+        seenHeaders[req.url.path] = Map<String, String>.from(req.headers);
+        if (req.url.path.endsWith('/auth/login')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body.containsKey('tenantSlug'), isFalse);
+          expect(body['clientType'], 'mobile');
+          expect(req.headers.containsKey('X-Tenant'), isFalse);
+          return http.Response(
+            jsonEncode({
+              'requireOtp': true,
+              'tenantSlug': 'abc',
+              'userId': 99,
+              'username': 'rajesh_abc',
+              'phone': '+91 98*** **999',
+              'message': 'OTP sent',
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/auth/otp/verify')) {
+          expect(req.headers['X-Tenant'], 'abc');
+          return http.Response(
+            jsonEncode({
+              'accessToken': 'jwt-abc-1',
+              'refreshToken': 'refresh-abc-1',
+              'tenant': {'id': 2, 'slug': 'abc', 'name': 'ABC Infra'},
+              'user': {'id': 99, 'username': 'rajesh_abc', 'profileCompleted': true},
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final client = ErpApiClient(
+        httpClient: mockHttp,
+        baseUrl: 'https://nexbuilderp.com/api/v1',
+      );
+      final loginRes = await client.login(username: 'rajesh_abc', password: 'pw');
+      expect(loginRes['tenantSlug'], 'abc');
+      expect(client.tenantSlug, 'abc');
+
+      await client.verifyOtp(userId: 99, otp: '999999');
+      expect(seenHeaders['/api/v1/auth/otp/verify']?['X-Tenant'], 'abc');
+    });
+
+    testWidgets('LoginScreen hides Tenant Slug and Server Settings controls',
+        (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: LoginScreen()),
+        ),
+      );
+      await tester.tap(find.text('ERP Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TextField, 'Username'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+      expect(find.text('Server Settings'), findsNothing);
+      expect(find.text('Hide Server'), findsNothing);
+      expect(find.text('Tenant Slug'), findsNothing);
+      expect(find.text('API Base URL'), findsNothing);
     });
 
     test('retries 401 once after refreshing accessToken', () async {

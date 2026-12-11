@@ -249,6 +249,14 @@ export class TenantMiddleware implements NestMiddleware {
       // 3. Platform / Apex / Localhost handling
       const isPublicBootstrap = rawPath === '/api/v1/public/tenant-config';
       const isSuperAdminRoute = rawPath.startsWith('/api/v1/super-admin');
+      const isGlobalAuthLogin =
+        (rawPath === '/api/v1/auth/login' || rawPath === '/api/v1/auth/login/') &&
+        !headerSlug;
+
+      if (isGlobalAuthLogin) {
+        req.tenantResolutionSource = 'platform';
+        return next();
+      }
 
       // Public tenant-config on platform host returns platform metadata unless explicit header/query targets a tenant
       if (isPublicBootstrap || isSuperAdminRoute) {
