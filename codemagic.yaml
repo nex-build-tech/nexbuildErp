@@ -50,7 +50,7 @@ workflows:
             --build-name=1.0.0 \
             --build-number=$BUILD_NUM \
             --dart-define=API_BASE_URL=https://nexbuilderp.com/api/v1 \
-            --dart-define=SHOW_DEMO_LOGINS=true \
+            --dart-define=SHOW_DEMO_LOGINS=false \
             --export-options-plist=/Users/builder/export_options.plist
           ls -lh build/ios/ipa/
 
