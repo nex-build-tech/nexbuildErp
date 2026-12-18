@@ -7,7 +7,7 @@
  * - Isolated iframe rendering to ensure zero stylesheet conflicts and 100% reliable printing
  */
 
-import { getProjectLogo, getProjectDetails } from "../../_shared/realtyPrintUtils";
+import { getProjectLogo, getProjectDetails, formatDateDDMMYYYY } from "../../_shared/realtyPrintUtils";
 
 export interface PrintBookingData {
   booking: any;
@@ -111,7 +111,7 @@ export function buildLetterheadHtml(
   const phone = effCompany?.phone || '+91 22 6123 4567';
   const email = effCompany?.email || 'sales@kingsbuilders.com';
   const bookingNo = data.booking?.bookingNo || `BK-${data.booking?.id || '0001'}`;
-  const currentDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const currentDate = formatDateDDMMYYYY();
 
   const logoHtml = logoUrl
     ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
@@ -139,17 +139,17 @@ export function buildLetterheadHtml(
         </div>
 
         <div style="text-align: right; flex-shrink: 0;">
-          <div style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 4px 10px; border-radius: 4px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; font-family: monospace;">
+          <div style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 5px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; font-family: monospace;">
             ${docTitle}
           </div>
-          ${docSubTitle ? `<div style="font-size: 10px; color: #64748b; margin-top: 3px; font-weight: 500;">${docSubTitle}</div>` : ''}
-          <div style="font-size: 10px; color: #334155; margin-top: 4px; font-family: monospace;">
+          ${docSubTitle ? `<div style="font-size: 11.5px; color: #64748b; margin-top: 4px; font-weight: 500;">${docSubTitle}</div>` : ''}
+          <div style="font-size: 12px; color: #334155; margin-top: 5px; font-family: monospace;">
             <strong>Ref No:</strong> ${bookingNo}
           </div>
-          <div style="font-size: 10px; color: #334155; font-family: monospace;">
+          <div style="font-size: 12px; color: #334155; font-family: monospace; margin-top: 2px;">
             <strong>Date:</strong> ${currentDate}
           </div>
-          <div style="font-size: 9.5px; color: #b45309; font-weight: 600; margin-top: 2px;">
+          <div style="font-size: 11.5px; color: #b45309; font-weight: 700; margin-top: 3px;">
             Project: ${siteName}
           </div>
         </div>
@@ -554,126 +554,149 @@ export function generateBookingDossierHtml(data: PrintBookingData): string {
   const site = data.site || unit.site || {};
   const kpis = data.kpis || {};
 
+  const primaryName = getApplicantName(primaryApp, 'N/A');
+  const primaryPan = primaryApp.pan || primaryApp.panNo || 'N/A';
+  const primaryAadhaar = primaryApp.aadhaarMasked || (primaryApp.aadhaarLast4 ? `XXXX-XXXX-${primaryApp.aadhaarLast4}` : 'XXXX-XXXX-****');
+  const primaryPhone = primaryApp.mobile || primaryApp.phone || 'N/A';
+  const primaryEmail = primaryApp.email || 'N/A';
+  const primaryAddress = primaryApp.correspondenceAddress || primaryApp.permanentAddress || primaryApp.address || 'N/A';
+  const floorLabel = unit.floor?.name || (unit.floor?.levelNo !== undefined && unit.floor?.levelNo !== null ? `Floor ${unit.floor.levelNo}` : (unit.floor?.floorNo ? `Floor ${unit.floor.floorNo}` : 'Floor Std'));
+  const carpetArea = unit.carpetArea || unit.carpetAreaSqft || '0';
+
   return `
     ${headerHtml}
 
     <!-- 1. Booking & Property Meta -->
-    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10.5px;">
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px;">
       <thead>
         <tr style="background-color: #f1f5f9;">
-          <th colspan="4" style="padding: 6px 10px; border: 1px solid #cbd5e1; font-size: 10.5px; text-transform: uppercase; color: #1e293b; font-weight: 800; text-align: left;">
-            SECTION 1: PROPERTY & BOOKING PROFILE
+          <th colspan="4" style="padding: 7px 10px; border: 1px solid #cbd5e1; font-size: 12px; text-transform: uppercase; color: #1e293b; font-weight: 800; text-align: left;">
+            SECTION 1: PROPERTY &amp; BOOKING PROFILE
           </th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">Booking No:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 28%; font-weight: 800; font-family: monospace;">${booking.bookingNo || `BK-${booking.id}`}</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">Booking Date:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 28%; font-family: monospace;">${booking.bookingDate ? new Date(booking.bookingDate).toLocaleDateString('en-IN') : 'N/A'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">Booking No:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 28%; font-weight: 800; font-family: monospace;">${booking.bookingNo || `BK-${booking.id}`}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">Booking Date:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 28%; font-family: monospace;">${booking.bookingDate ? formatDateDDMMYYYY(booking.bookingDate) : 'N/A'}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Project / Site:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${site.name || 'Kings Heights'}</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Unit / Flat No:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 800; color: #0f172a;">${unit.unitNo || 'N/A'} (Floor ${unit.floor?.floorNo || 'Std'})</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Project / Site:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${site.name || 'Kings Heights'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Unit / Flat No:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 800; color: #0f172a;">${unit.unitNo || 'N/A'} (${floorLabel})</td>
         </tr>
         <tr>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Carpet Area:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">${unit.carpetAreaSqft || '0'} Sq. Ft.</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Unit Typology:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">${unit.unitType?.name || unit.type || 'Standard Apartment'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Carpet Area:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1;">${carpetArea} Sq. Ft.</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Unit Typology:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1;">${unit.unitType?.name || unit.type || 'Standard Apartment'}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Booking Status:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 700; text-transform: uppercase; color: #15803d;">${booking.status || 'Active'}</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Payment Scheme:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">${booking.scheme?.name || 'Standard CLP Scheme'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Booking Status:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; text-transform: uppercase; color: #15803d;">${booking.status || 'Active'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Payment Scheme:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1;">${booking.scheme?.name || 'Standard CLP Scheme'}</td>
         </tr>
       </tbody>
     </table>
 
     <!-- 2. Applicant & Co-Applicant Particulars -->
-    <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10.5px;">
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px;">
       <thead>
         <tr style="background-color: #f1f5f9;">
-          <th colspan="4" style="padding: 6px 10px; border: 1px solid #cbd5e1; font-size: 10.5px; text-transform: uppercase; color: #1e293b; font-weight: 800; text-align: left;">
+          <th colspan="4" style="padding: 7px 10px; border: 1px solid #cbd5e1; font-size: 12px; text-transform: uppercase; color: #1e293b; font-weight: 800; text-align: left;">
             SECTION 2: PURCHASER(S) KYC &amp; CONTACT INFORMATION
           </th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">Primary Purchaser:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 28%; font-weight: 800; color: #0f172a;">${primaryApp.fullName || 'N/A'}</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">PAN &amp; Aadhaar:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; width: 28%; font-family: monospace;">${primaryApp.panNo || 'N/A'} / ${primaryApp.aadhaarMasked || 'XXXX-XXXX-****'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">Primary Purchaser:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 28%; font-weight: 800; color: #0f172a;">${primaryName}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 22%; font-weight: 600; background-color: #f8fafc;">PAN &amp; Aadhaar:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 28%; font-family: monospace;">${primaryPan} / ${primaryAadhaar}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Contact Details:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">${primaryApp.phone || 'N/A'} | ${primaryApp.email || 'N/A'}</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Residential Address:</td>
-          <td style="padding: 5px 10px; border: 1px solid #cbd5e1;">${primaryApp.address || 'N/A'}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Contact Details:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1;">${primaryPhone} | ${primaryEmail}</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Residential Address:</td>
+          <td style="padding: 6px 10px; border: 1px solid #cbd5e1;">${primaryAddress}</td>
         </tr>
         ${coApplicants.map((ca: any, i: number) => `
           <tr>
-            <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Co-Applicant #${i + 1}:</td>
-            <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${ca.fullName} (${ca.relationship || 'Co-Owner'})</td>
-            <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">KYC / Phone:</td>
-            <td style="padding: 5px 10px; border: 1px solid #cbd5e1; font-family: monospace;">${ca.panNo || 'N/A'} | ${ca.phone || 'N/A'}</td>
+            <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">Co-Applicant #${i + 1}:</td>
+            <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700;">${getApplicantName(ca)} (${ca.relationship || 'Co-Owner'})</td>
+            <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 600; background-color: #f8fafc;">KYC / Phone:</td>
+            <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-family: monospace;">${ca.pan || ca.panNo || 'N/A'} | ${ca.mobile || ca.phone || 'N/A'}</td>
           </tr>
         `).join('')}
       </tbody>
     </table>
 
     <!-- 3. Financial Ledger Summary -->
-    <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 10.5px;">
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px;">
       <thead>
         <tr style="background-color: #f1f5f9;">
-          <th colspan="4" style="padding: 6px 10px; border: 1px solid #cbd5e1; font-size: 10.5px; text-transform: uppercase; color: #1e293b; font-weight: 800; text-align: left;">
+          <th colspan="4" style="padding: 7px 10px; border: 1px solid #cbd5e1; font-size: 12px; text-transform: uppercase; color: #1e293b; font-weight: 800; text-align: left;">
             SECTION 3: FINANCIAL RECONCILIATION &amp; ACCOUNT STATUS
           </th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; background-color: #f8fafc; font-weight: 600;">Agreed Consideration:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 800; font-family: monospace;">${formatINR(booking.agreementValue)}</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; background-color: #f8fafc; font-weight: 600;">Grand Total (Incl. GST):</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 800; font-family: monospace; color: #0f172a;">${formatINR(booking.grandTotalInclGst)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; width: 25%; background-color: #f8fafc; font-weight: 600;">Agreed Consideration:</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 800; font-family: monospace;">${formatINR(booking.agreementValue)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; width: 25%; background-color: #f8fafc; font-weight: 600;">Grand Total (Incl. GST):</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; width: 25%; font-weight: 800; font-family: monospace; color: #0f172a;">${formatINR(booking.grandTotalInclGst)}</td>
         </tr>
         <tr>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Total Demanded:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; font-family: monospace; color: #b45309;">${formatINR(kpis.totalDemanded)}</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Total Collections:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 800; font-family: monospace; color: #15803d;">${formatINR(kpis.totalReceived)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Total Demanded:</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; font-weight: 700; font-family: monospace; color: #b45309;">${formatINR(kpis.totalDemanded)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Total Collections:</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; font-weight: 800; font-family: monospace; color: #15803d;">${formatINR(kpis.totalReceived)}</td>
         </tr>
         <tr>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Overdue / Outstanding:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; font-family: monospace; color: ${kpis.totalOutstanding > 0 ? '#b91c1c' : '#15803d'};">
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Overdue / Outstanding:</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; font-weight: 700; font-family: monospace; color: ${kpis.totalOutstanding > 0 ? '#b91c1c' : '#15803d'};">
             ${formatINR(kpis.totalOutstanding)}
           </td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Balance Consideration:</td>
-          <td style="padding: 6px 10px; border: 1px solid #cbd5e1; font-weight: 700; font-family: monospace;">${formatINR(kpis.balanceAgreementValue)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; background-color: #f8fafc; font-weight: 600;">Balance Consideration:</td>
+          <td style="padding: 7px 10px; border: 1px solid #cbd5e1; font-weight: 700; font-family: monospace;">${formatINR(kpis.balanceAgreementValue)}</td>
         </tr>
       </tbody>
     </table>
 
+    <!-- Terms & Conditions -->
+    <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 22px; background-color: #f8fafc; font-size: 11px; line-height: 1.6; color: #1e293b;">
+      <div style="font-weight: 800; font-size: 11.5px; color: #0f172a; text-transform: uppercase; margin-bottom: 4px;">
+        * Terms &amp; Conditions *
+      </div>
+      <ol style="margin: 0; padding-left: 18px;">
+        <li>GST Amt Paid by Purchaser</li>
+        <li>Promoter will pay behalf of Customer</li>
+        <li>Stamp Duty Paid by Purchaser / Promoter</li>
+        <li>TDS Paid by Purchaser</li>
+        <li>GST 5% / 1% / or Nil</li>
+      </ol>
+    </div>
+
     <!-- Footer Signatures -->
-    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 24px;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 26px;">
       <div style="width: 40%; text-align: center;">
         <div style="border-top: 1px dashed #0f172a; margin-bottom: 4px; padding-top: 6px;"></div>
-        <div style="font-weight: 700; font-size: 10.5px; color: #0f172a;">Customer Signature</div>
-        <div style="font-size: 9.5px; color: #64748b;">Primary Applicant</div>
+        <div style="font-weight: 700; font-size: 11.5px; color: #0f172a;">Customer Signature</div>
+        <div style="font-size: 10.5px; color: #64748b;">Primary Applicant</div>
       </div>
 
       <div style="width: 40%; text-align: center;">
         <div style="border-top: 1px dashed #0f172a; margin-bottom: 4px; padding-top: 6px;"></div>
-        <div style="font-weight: 800; font-size: 10.5px; color: #0f172a; text-transform: uppercase;">
+        <div style="font-weight: 800; font-size: 11.5px; color: #0f172a; text-transform: uppercase;">
           For ${data.company?.legalName || data.company?.name || 'Kings Builders & Developers'}
         </div>
-        <div style="font-size: 9.5px; color: #64748b;">Authorized Sales Signatory</div>
+        <div style="font-size: 10.5px; color: #64748b;">Authorized Sales Signatory</div>
       </div>
     </div>
   `;
@@ -709,7 +732,7 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
         <style>
           @page {
             size: A4 portrait;
-            margin: 12mm 15mm 15mm 15mm;
+            margin: 0;
           }
           * {
             box-sizing: border-box;
@@ -721,8 +744,8 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
             color: #0f172a;
             background: #ffffff !important;
             margin: 0;
-            padding: 0;
-            font-size: 11px;
+            padding: 12mm 14mm;
+            font-size: 12px;
             line-height: 1.45;
           }
           table {
@@ -731,8 +754,8 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
           }
           th, td {
             border: 1px solid #cbd5e1;
-            padding: 5px 8px;
-            font-size: 10.5px;
+            padding: 6px 8px;
+            font-size: 11.5px;
           }
           th {
             background-color: #f8fafc;

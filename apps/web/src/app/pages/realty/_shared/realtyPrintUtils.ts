@@ -157,6 +157,18 @@ export function formatINR(val: number | string | null | undefined): string {
 }
 
 /**
+ * Formats a date value strictly as DD/MM/YYYY
+ */
+export function formatDateDDMMYYYY(val?: string | Date | null): string {
+  const d = val ? new Date(val) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
  * Resolves the project-specific logo URL ONLY (never falls back to company or default logos).
  */
 export function getProjectLogo(siteId?: number | null, explicitLogoUrl?: string | null): string | null {
@@ -234,7 +246,7 @@ export function buildStandardLetterheadHtml(options: {
   const companyName = company.legalName || company.name || 'Kings Builders & Developers';
   const siteName = options.siteName || (company as any).siteName || 'Kings Heights Tower A & B, Pune';
   const reraNo = company.reraNo || 'P52100012345';
-  const currentDate = options.date || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const currentDate = options.date || formatDateDDMMYYYY();
 
   const logoHtml = logoUrl
     ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 52px; max-width: 180px; object-fit: contain; margin-bottom: 4px;" />`
@@ -370,124 +382,214 @@ export function generateReceiptPrintHtml(options: {
   siteId?: number | null;
   projectLogoUrl?: string | null;
   numberToWords?: (num: number) => string;
+  applicants?: any[];
+  booking?: any;
+  allocations?: any[];
 }): string {
   const { receipt } = options;
-  const company = resolveEffectiveCompany(options.company);
-  const logoUrl = getProjectLogo(
-    options.siteId ?? receipt.siteId ?? receipt.booking?.siteId,
-    options.projectLogoUrl ?? receipt.projectLogoUrl ?? receipt.site?.logoUrl
-  );
-  const companyName = company.legalName || company.name || 'Kings Builders & Developers';
-  const siteName = options.siteName || receipt.siteName || 'Kings Heights Tower A & B, Pune';
+  const booking = options.booking || receipt.booking || {};
+  const unit = booking.unit || receipt.unit || {};
+  const effectiveSiteId = options.siteId ?? receipt.siteId ?? booking.siteId ?? unit.siteId ?? null;
+  const company = resolveEffectiveCompany(options.company || booking.company, effectiveSiteId);
+
+  // KBD IPL Logo & Name (use company logo / KBD IPL logo, fallback to DEFAULT_KINGS_BUILDERS_LOGO)
+  const kbdLogoUrl = getActiveCompanyLogo(company);
+  const companyName = company.legalName || company.name || 'Kings Builders And Developers I Pvt Ltd';
+  const companyAddress = company.address || '';
+  const siteName =
+    options.siteName ||
+    receipt.siteName ||
+    booking.site?.name ||
+    unit.site?.name ||
+    (company as any).siteName ||
+    'Kings Hill View';
+  const reraNo =
+    receipt.reraNo ||
+    booking.site?.reraNo ||
+    booking.projectSettings?.reraNo ||
+    booking.projectSettings?.reraRegistrationNo ||
+    company.reraNo ||
+    '';
+  const gstNo = company.gstin || '';
+
   const receiptNo = receipt.receiptNo || `RC-${receipt.id}`;
-  const receiptDate = receipt.receiptDate ? new Date(receipt.receiptDate).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN');
-  const amountNumber = formatINR(receipt.amount);
-  const amountWords = options.numberToWords
-    ? options.numberToWords(Number(receipt.amount))
-    : `${receipt.amount} Rupees Only`;
+  const receiptDate = formatDateDDMMYYYY(receipt.receiptDate);
+  const instrumentDate = receipt.instrumentDate
+    ? formatDateDDMMYYYY(receipt.instrumentDate)
+    : receiptDate;
 
-  const logoSmallHtml = logoUrl
-    ? `<img src="${logoUrl}" alt="${siteName}" style="max-height: 38px; max-width: 140px; object-fit: contain; margin-bottom: 2px;" />`
-    : '';
+  const numAmount = Number(receipt.amount || 0);
+  const amountWithDecimals = numAmount.toFixed(2);
+  let rawWords = options.numberToWords
+    ? options.numberToWords(numAmount)
+    : `${numAmount} Only`;
+  // Avoid double "Rupees Rupees"
+  rawWords = rawWords.replace(/^(?:Rupees|Rs\.?)\s+/i, '').trim();
+  const amountWordsDisplay = `Rs. ${rawWords}`;
 
-  const renderSingleCopy = (copyLabel: string, footerNote: string) => `
-    <div style="border: 1.5px solid #0f172a; border-radius: 6px; padding: 12px 16px; margin-bottom: 12px; background-color: #ffffff;">
-      <!-- Voucher Header -->
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 8px;">
-        <div style="flex: 1;">
-          ${logoSmallHtml}
-          <div style="font-weight: 800; font-size: 12.5px; color: #0f172a; text-transform: uppercase;">
+  // Resolve all customer/applicant names
+  const applicantsList: any[] = options.applicants || receipt.applicants || [];
+  let customerNames = '';
+  if (applicantsList.length > 0) {
+    customerNames = applicantsList
+      .map((a: any) => {
+        if (a.fullName) return a.fullName;
+        return [a.title, a.firstName, a.middleName, a.lastName].filter(Boolean).join(' ');
+      })
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (!customerNames) {
+    const parts = [
+      receipt.applicantTitle,
+      receipt.applicantFirstName,
+      receipt.applicantMiddleName,
+      receipt.applicantLastName,
+    ].filter(Boolean);
+    customerNames =
+      receipt.customerName ||
+      (parts.length > 0 ? parts.join(' ') : 'Valued Purchaser');
+  }
+
+  const modeStr = (receipt.mode || 'NEFT').toUpperCase();
+  const instrumentNo = receipt.instrumentNo || 'N/A';
+  const drawnOnBank = receipt.drawnOnBank || 'N/A';
+
+  // Concern payment / milestone / narration
+  const allocStages = (options.allocations || receipt.allocations || [])
+    .map((a: any) => a.stageName)
+    .filter(Boolean);
+  const concernPayment =
+    receipt.narration ||
+    (allocStages.length > 0 ? allocStages.join(', ') : '') ||
+    receipt.against ||
+    'Booking / Milestone Installment';
+
+  // Wing, Flat/Unit/Shop No, Floor
+  const wingName =
+    receipt.wingName ||
+    unit.wing?.name ||
+    siteName;
+  const unitNo = receipt.unitNo || unit.unitNo || 'N/A';
+  const floorRaw =
+    receipt.floorName ||
+    unit.floor?.name ||
+    (receipt.floorLevelNo !== undefined && receipt.floorLevelNo !== null
+      ? `FLOOR ${receipt.floorLevelNo}`
+      : unit.floor?.levelNo !== undefined && unit.floor?.levelNo !== null
+        ? `FLOOR ${unit.floor.levelNo}`
+        : '');
+  const floorDisplay = floorRaw ? String(floorRaw).toUpperCase() : 'N/A';
+
+  const unitTypeLabel =
+    receipt.unitCategory === 'COM' || unit.unitType?.category === 'COM'
+      ? 'SHOP / UNIT'
+      : 'FLAT / UNIT / SHOP';
+
+  const logoHtml = kbdLogoUrl
+    ? `<img src="${kbdLogoUrl}" alt="${companyName}" style="max-height: 52px; max-width: 110px; object-fit: contain; display: block;" />`
+    : KINGS_EMBLEM_SVG;
+
+  const renderSingleCopy = () => `
+    <div style="border: 1.25px solid #1e293b; padding: 10px 14px 8px 14px; background-color: #ffffff; color: #0f172a; page-break-inside: avoid;">
+      <!-- Top Header -->
+      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; padding-bottom: 6px; margin-bottom: 5px; gap: 10px;">
+        <div style="width: 115px; flex-shrink: 0; display: flex; align-items: center;">
+          ${logoHtml}
+        </div>
+        <div style="flex: 1; text-align: center;">
+          <div style="font-weight: 800; font-size: 14.5px; color: #0f172a; line-height: 1.25;">
             ${companyName}
           </div>
-          <div style="font-size: 9.5px; color: #475569;">
-            Site: ${siteName} &nbsp;|&nbsp; MahaRERA Reg: <strong>${company.reraNo || 'P52100012345'}</strong>
-          </div>
+          ${companyAddress ? `<div style="font-size: 10.5px; color: #334155; margin-top: 2px;">${companyAddress}</div>` : ''}
         </div>
-
-        <div style="text-align: right; flex-shrink: 0;">
-          <div style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 2px 8px; border-radius: 3px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; font-family: monospace;">
-            ${copyLabel}
-          </div>
-          <div style="font-size: 10px; color: #0f172a; margin-top: 3px; font-family: monospace;">
-            <strong>Receipt No:</strong> <span style="font-weight: 700;">${receiptNo}</span>
-          </div>
-          <div style="font-size: 10px; color: #475569; font-family: monospace;">
-            <strong>Date:</strong> ${receiptDate}
+        <div style="width: 135px; flex-shrink: 0; border-left: 1px dashed #64748b; padding-left: 10px; text-align: center;">
+          <div style="font-weight: 800; font-size: 13px; color: #0f172a; line-height: 1.25;">
+            ${siteName}
           </div>
         </div>
       </div>
 
-      <!-- Payment Particulars -->
-      <table style="width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 8px;">
+      <!-- Receipt No & Date -->
+      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 2px;">
+        <div><strong>Receipt No :</strong> ${receiptNo}</div>
+        <div><strong>Date :</strong> ${receiptDate}</div>
+      </div>
+
+      <!-- Title -->
+      <div style="text-align: center; font-weight: 800; font-size: 14px; text-decoration: underline; letter-spacing: 0.5px; margin: 2px 0 6px 0;">
+        RECEIPT
+      </div>
+
+      <!-- Body Particulars -->
+      <div style="font-size: 11.5px; line-height: 1.65; color: #0f172a;">
+        <div>
+          RECEIVED WITH THANKS FROM MR. / MRS. / MS <strong>${customerNames}</strong>
+        </div>
+        <div>
+          THE SUM OF RUPEES <strong>${amountWithDecimals}</strong> /- ( <strong>${amountWordsDisplay}</strong> )
+        </div>
+        <div>
+          BY <strong>${modeStr}</strong> (CASH / CHEQUE / DRAFT / NEFT / RTGS / SWIFT) NO <strong>${instrumentNo}</strong> &nbsp;DATED <strong>${instrumentDate}</strong> &nbsp;DRAWN ON <strong>${drawnOnBank}</strong>
+        </div>
+        <div>
+          BEING AND RECEIVABLE TOWARDS <strong>${concernPayment}</strong>
+        </div>
+        <div>
+          IN PART / FULL PAYMENT / ADVANCE / BOOKING INSTALLMENT AGAINST ${unitTypeLabel}
+        </div>
+        <div>
+          IN WING <strong>${wingName}</strong> &nbsp;FLAT / UNIT NO <strong>${unitNo}</strong> &nbsp;ON <strong>${floorDisplay}</strong>
+        </div>
+        <div>
+          IN PROJECT KNOWN AS <strong>${siteName}</strong>
+        </div>
+      </div>
+
+      <!-- Statutory Numbers -->
+      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-top: 6px; margin-bottom: 6px;">
+        <div><strong>RERA No :</strong> ${reraNo}</div>
+        <div style="padding-right: 120px;"><strong>GST No :</strong> ${gstNo}</div>
+      </div>
+
+      <!-- 4-Column Footer Table -->
+      <table style="width: 100%; border-collapse: collapse; border: 1px solid #1e293b; table-layout: fixed;">
         <tbody>
           <tr>
-            <td style="padding: 3px 6px; width: 22%; font-weight: 600; color: #475569;">Received From:</td>
-            <td style="padding: 3px 6px; width: 78%; font-weight: 800; color: #0f172a;">
-              ${receipt.customerName || 'Valued Purchaser'} (Unit No: ${receipt.unitNo || 'N/A'}, Booking Ref: ${receipt.bookingNo || 'N/A'})
+            <td style="width: 24%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: middle;">
+              <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">RS. ${amountWithDecimals}</div>
+              <div style="font-size: 10px; color: #334155; margin-top: 6px;">Cheque Subject to Realisation</div>
+            </td>
+            <td style="width: 20%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: bottom; height: 54px;">
+              <div style="font-size: 10.5px; color: #0f172a;">Account Dept.</div>
+            </td>
+            <td style="width: 30%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: top;">
+              <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 44px;">
+                <div style="font-size: 10.5px; color: #0f172a; line-height: 1.2;">${companyName}</div>
+                <div style="font-size: 10.5px; color: #0f172a; margin-top: 14px;">Authorised Signatory</div>
+              </div>
+            </td>
+            <td style="width: 26%; border: 1px solid #1e293b; padding: 5px 8px; vertical-align: top;">
+              <div style="font-size: 10.5px; text-align: center; margin-bottom: 6px;">Received By (Customer Sign)</div>
+              <div style="font-size: 10px; margin-bottom: 6px;">Name _________________</div>
+              <div style="font-size: 10px;">Signatory _____________</div>
             </td>
           </tr>
-          <tr>
-            <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Amount in Figures:</td>
-            <td style="padding: 3px 6px; font-family: monospace; font-weight: 800; font-size: 12px; color: #166534;">
-              ${amountNumber}
-            </td>
-          </tr>
-          <tr>
-            <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Amount in Words:</td>
-            <td style="padding: 3px 6px; font-style: italic; font-weight: 600; color: #1e293b;">
-              Rupees ${amountWords}
-            </td>
-          </tr>
-          <tr>
-            <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Payment Instrument:</td>
-            <td style="padding: 3px 6px; color: #334155;">
-              Mode: <strong>${(receipt.mode || 'ONLINE').toUpperCase()}</strong> &nbsp;|&nbsp; Ref / Chq No: <strong>${receipt.instrumentNo || 'N/A'}</strong> &nbsp;|&nbsp; Drawn Bank: <strong>${receipt.drawnOnBank || 'N/A'}</strong>
-            </td>
-          </tr>
-          ${receipt.tdsApplicable ? `
-            <tr>
-              <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Section 194-IA TDS:</td>
-              <td style="padding: 3px 6px; color: #15803d; font-weight: 700;">
-                ₹${Number(receipt.tdsAmount || 0).toLocaleString('en-IN')} TDS deducted by purchaser.
-              </td>
-            </tr>
-          ` : ''}
-          ${receipt.narration ? `
-            <tr>
-              <td style="padding: 3px 6px; font-weight: 600; color: #475569;">Payment For:</td>
-              <td style="padding: 3px 6px; color: #64748b;">
-                ${receipt.narration}
-              </td>
-            </tr>
-          ` : ''}
         </tbody>
       </table>
-
-      <!-- Voucher Footer & Signatures -->
-      <div style="display: flex; justify-content: space-between; align-items: flex-end; pt-2; border-top: 1px dashed #cbd5e1; font-size: 9.5px; color: #64748b;">
-        <div>${footerNote}</div>
-        <div style="text-align: center; width: 160px;">
-          <div style="border-bottom: 1px solid #94a3b8; margin-bottom: 3px; height: 18px;"></div>
-          <div style="font-weight: 700; color: #0f172a;">Authorized Signatory</div>
-        </div>
-      </div>
     </div>
   `;
 
   return `
-    <div style="padding: 4px;">
-      <!-- COPY 1: CUSTOMER COPY -->
-      ${renderSingleCopy('CUSTOMER RECEIPT VOUCHER', 'Subject to realization of payment instrument.')}
+    <div>
+      <!-- COPY 1 -->
+      ${renderSingleCopy()}
 
-      <!-- Perforation Line -->
-      <div style="display: flex; align-items: center; justify-content: center; margin: 10px 0; color: #64748b; font-size: 9.5px; font-family: monospace;">
-        <span style="border-top: 1px dashed #94a3b8; flex: 1;"></span>
-        <span style="padding: 0 10px; text-transform: uppercase;">✂ Cut Here — Perforation Line ✂</span>
-        <span style="border-top: 1px dashed #94a3b8; flex: 1;"></span>
-      </div>
+      <!-- Gap / Cut Line -->
+      <div style="height: 14px;"></div>
 
-      <!-- COPY 2: OFFICE / ACCOUNTS COPY -->
-      ${renderSingleCopy('OFFICE / ACCOUNTS COPY', 'Entered into General Ledger &amp; Builder ERP Voucher.')}
+      <!-- COPY 2 -->
+      ${renderSingleCopy()}
     </div>
   `;
 }
@@ -1028,7 +1130,7 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
         <style>
           @page {
             size: A4 portrait;
-            margin: 10mm 14mm 10mm 14mm;
+            margin: 0;
           }
           * {
             box-sizing: border-box;
@@ -1039,9 +1141,9 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
             background: #ffffff !important;
             color: #0f172a !important;
             margin: 0 !important;
-            padding: 0 !important;
+            padding: 10mm 14mm !important;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            font-size: 11px;
+            font-size: 11.5px;
             line-height: 1.45;
           }
           table {

@@ -767,7 +767,13 @@ export class PostSalesService implements OnModuleInit {
       where: eq(schema.reUnits.id, booking.unitId),
     });
     let floorRecord: any = null;
+    let wingRecord: any = null;
     let unitTypeRecord: any = null;
+    if (unit?.wingId) {
+      wingRecord = await this.db.db.query.reWings.findFirst({
+        where: eq(schema.reWings.id, unit.wingId),
+      });
+    }
     if (unit?.floorId) {
       floorRecord = await this.db.db.query.reFloors.findFirst({
         where: eq(schema.reFloors.id, unit.floorId),
@@ -825,11 +831,11 @@ export class PostSalesService implements OnModuleInit {
         })
       : null;
 
-    const enrichedSite = site ? { ...site, logoUrl: projectSettings?.logoUrl || null } : null;
+    const enrichedSite = site ? { ...site, logoUrl: projectSettings?.logoUrl || null, reraNo: projectSettings?.reraNo || null } : null;
 
     const enrichedBooking = {
       ...booking,
-      unit: unit ? { ...unit, floor: floorRecord, unitType: unitTypeRecord } : null,
+      unit: unit ? { ...unit, wing: wingRecord, floor: floorRecord, unitType: unitTypeRecord } : null,
       site: enrichedSite,
       company,
       tenant: tenant ? { id: tenant.id, name: tenant.name, logoUrl: tenant.logoUrl } : null,
@@ -1717,6 +1723,9 @@ export class PostSalesService implements OnModuleInit {
         drawnOnBank: schema.reReceipts.drawnOnBank,
         amount: schema.reReceipts.amount,
         tdsAmount: schema.reReceipts.tdsAmount,
+        tdsApplicable: schema.reReceipts.tdsApplicable,
+        narration: schema.reReceipts.narration,
+        against: schema.reReceipts.against,
         status: schema.reReceipts.status,
         realisedOn: schema.reReceipts.realisedOn,
         tallySynced: schema.reReceipts.tallySynced,
@@ -1724,13 +1733,26 @@ export class PostSalesService implements OnModuleInit {
         bookingNo: schema.reBookings.bookingNo,
         unitId: schema.reBookings.unitId,
         unitNo: schema.reUnits.unitNo,
+        siteId: schema.reUnits.siteId,
+        siteName: schema.sites.name,
+        wingName: schema.reWings.name,
+        floorName: schema.reFloors.name,
+        floorLevelNo: schema.reFloors.levelNo,
+        unitTypeName: schema.reUnitTypes.name,
+        unitCategory: schema.reUnitTypes.category,
+        applicantTitle: schema.reBookingApplicants.title,
         applicantFirstName: schema.reBookingApplicants.firstName,
+        applicantMiddleName: schema.reBookingApplicants.middleName,
         applicantLastName: schema.reBookingApplicants.lastName,
         applicantMobile: schema.reBookingApplicants.mobile,
       })
       .from(schema.reReceipts)
       .innerJoin(schema.reBookings, eq(schema.reReceipts.bookingId, schema.reBookings.id))
       .innerJoin(schema.reUnits, eq(schema.reBookings.unitId, schema.reUnits.id))
+      .leftJoin(schema.sites, eq(schema.reUnits.siteId, schema.sites.id))
+      .leftJoin(schema.reWings, eq(schema.reUnits.wingId, schema.reWings.id))
+      .leftJoin(schema.reFloors, eq(schema.reUnits.floorId, schema.reFloors.id))
+      .leftJoin(schema.reUnitTypes, eq(schema.reUnits.unitTypeId, schema.reUnitTypes.id))
       .leftJoin(
         schema.reBookingApplicants,
         and(
@@ -1741,20 +1763,31 @@ export class PostSalesService implements OnModuleInit {
       .where(and(...conditions))
       .orderBy(desc(schema.reReceipts.createdAt));
 
+    const enrichedRows = rows.map((r) => {
+      const nameParts = [r.applicantTitle, r.applicantFirstName, r.applicantMiddleName, r.applicantLastName]
+        .map((p) => (p || '').trim())
+        .filter(Boolean);
+      return {
+        ...r,
+        customerName: nameParts.length > 0 ? nameParts.join(' ') : undefined,
+      };
+    });
+
     if (query?.search && query.search.trim()) {
       const q = query.search.toLowerCase().trim();
-      return rows.filter(
+      return enrichedRows.filter(
         (r) =>
           r.receiptNo.toLowerCase().includes(q) ||
           r.bookingNo.toLowerCase().includes(q) ||
           r.unitNo.toLowerCase().includes(q) ||
           (r.instrumentNo || '').toLowerCase().includes(q) ||
           (r.applicantFirstName || '').toLowerCase().includes(q) ||
-          (r.applicantLastName || '').toLowerCase().includes(q)
+          (r.applicantLastName || '').toLowerCase().includes(q) ||
+          (r.customerName || '').toLowerCase().includes(q)
       );
     }
 
-    return rows;
+    return enrichedRows;
   }
 
   async getReceiptDetail(tenantId: number, receiptId: number) {
@@ -1789,6 +1822,10 @@ export class PostSalesService implements OnModuleInit {
       receipt,
       booking: booking.booking,
       primaryApplicant: booking.applicants[0],
+      applicants: booking.applicants,
+      company: booking.company,
+      site: booking.site,
+      projectLogoUrl: booking.projectLogoUrl,
       allocations,
       amountInWords,
     };

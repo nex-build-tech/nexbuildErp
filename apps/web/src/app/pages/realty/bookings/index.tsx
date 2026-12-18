@@ -1095,7 +1095,7 @@ export default function RealtyBookingsPage() {
                       <p className="font-bold text-slate-900 text-sm">BOOKING APPLICATION FORM</p>
                       <p className="font-mono text-xs text-primary-700">Form No: {viewingBookingForm.bookingNo}</p>
                       <p className="text-[11px] text-slate-500">
-                        Date: {viewingBookingForm.bookingDate ? new Date(viewingBookingForm.bookingDate).toLocaleDateString("en-IN") : "-"}
+                        Date: {viewingBookingForm.bookingDate ? dayjs(viewingBookingForm.bookingDate).format("DD/MM/YYYY") : "-"}
                       </p>
                       <p className="text-[10px] text-slate-400 font-mono">
                         MahaRERA: {bookingFormDetail?.projectSettings?.reraRegistrationNo || "P52100012345"}

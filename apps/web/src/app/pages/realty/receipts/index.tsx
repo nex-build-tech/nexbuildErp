@@ -27,8 +27,6 @@ import { TablePagination, usePagination } from "../_shared/TablePagination";
 import {
   printHtmlDocument,
   generateReceiptPrintHtml,
-  getProjectLogo,
-  getActiveCompanyName,
 } from "../_shared/realtyPrintUtils";
 
 interface ReceiptItem {
@@ -119,6 +117,21 @@ export default function RealtyReceiptsPage() {
 
   // Print Two-Copy Receipt Modal
   const [viewingReceipt, setViewingReceipt] = useState<ReceiptItem | null>(null);
+  const [viewingReceiptDetail, setViewingReceiptDetail] = useState<any>(null);
+
+  const handleOpenReceiptView = async (r: ReceiptItem) => {
+    setViewingReceipt(r);
+    setViewingReceiptDetail(null);
+    try {
+      const res = await axios.get(`/realty/post-sales/receipts/${r.id}`);
+      const detail = res.data?.data !== undefined ? res.data.data : res.data;
+      if (detail) {
+        setViewingReceiptDetail(detail);
+      }
+    } catch (err) {
+      console.error("Failed to load receipt detail for print:", err);
+    }
+  };
 
   // Toast
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -669,7 +682,7 @@ export default function RealtyReceiptsPage() {
                             )}
                             <button
                               title="Print Two-Copy Receipt (Office + Customer)"
-                              onClick={() => setViewingReceipt(r)}
+                              onClick={() => handleOpenReceiptView(r)}
                               className="p-1.5 text-slate-600 hover:text-slate-900 dark:hover:text-white rounded hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
                               <PrinterIcon className="size-4" />
@@ -1008,133 +1021,64 @@ export default function RealtyReceiptsPage() {
         )}
 
         {/* MODAL 3: Two-Copy Printable Receipt (Office + Customer Copy) */}
-        {viewingReceipt && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full p-8 text-slate-900 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-center pb-4 mb-4 border-b">
-                <div>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                    OFFICIAL RECEIPT VOUCHER
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outlined"
-                    onClick={() =>
-                      printHtmlDocument(
-                        `Receipt-${viewingReceipt.receiptNo}`,
-                        generateReceiptPrintHtml({
-                          receipt: viewingReceipt,
-                          numberToWords: numberToWordsINR,
-                        })
-                      )
-                    }
-                    className="text-xs py-1.5 px-3 flex items-center gap-1 bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold"
-                  >
-                    <PrinterIcon className="size-4" />
-                    Print Both Copies (Clean A4)
-                  </Button>
-                  <button onClick={() => setViewingReceipt(null)} className="text-slate-400 hover:text-slate-600">
-                    <XMarkIcon className="size-5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Render COPY 1: CUSTOMER COPY */}
-              <div className="border border-slate-300 rounded-lg p-5 mb-6 relative bg-white">
-                <div className="flex justify-between items-start mb-3 border-b pb-2">
-                  <div className="flex items-center gap-2.5">
-                    {getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl) && (
-                      <img
-                        src={getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl)!}
-                        alt={getActiveCompanyName()}
-                        className="max-h-9 max-w-[130px] object-contain shrink-0"
-                      />
-                    )}
-                    <div>
-                      <h3 className="font-extrabold text-sm text-slate-900 uppercase">{getActiveCompanyName()}</h3>
-                      <p className="text-[10px] text-slate-500">Kings Heights Tower A &amp; B, Pune | MahaRERA: P52100012345</p>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs">
-                    <span className="inline-block bg-slate-900 text-white font-mono text-[9px] font-bold px-2 py-0.5 rounded uppercase mb-1">
-                      CUSTOMER COPY
+        {viewingReceipt && (() => {
+          const receiptPrintHtml = generateReceiptPrintHtml({
+            receipt: {
+              ...viewingReceipt,
+              ...(viewingReceiptDetail?.receipt || {}),
+            },
+            company: viewingReceiptDetail?.company || viewingReceiptDetail?.booking?.company,
+            siteName: viewingReceiptDetail?.site?.name || (viewingReceipt as any).siteName,
+            siteId: viewingReceiptDetail?.site?.id ?? (viewingReceipt as any).siteId,
+            projectLogoUrl: viewingReceiptDetail?.projectLogoUrl || viewingReceiptDetail?.site?.logoUrl,
+            applicants: viewingReceiptDetail?.applicants,
+            booking: viewingReceiptDetail?.booking,
+            allocations: viewingReceiptDetail?.allocations,
+            numberToWords: numberToWordsINR,
+          });
+          return (
+            <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full p-6 text-slate-900 max-h-[92vh] overflow-y-auto">
+                <div className="flex justify-between items-center pb-4 mb-4 border-b">
+                  <div>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                      OFFICIAL RECEIPT VOUCHER
                     </span>
-                    <p className="font-mono"><b>Receipt No:</b> {viewingReceipt.receiptNo}</p>
-                    <p className="font-mono"><b>Date:</b> {new Date(viewingReceipt.receiptDate).toLocaleDateString("en-IN")}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outlined"
+                      onClick={() =>
+                        printHtmlDocument(
+                          `Receipt-${viewingReceipt.receiptNo}`,
+                          receiptPrintHtml
+                        )
+                      }
+                      className="text-xs py-1.5 px-3 flex items-center gap-1 bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold"
+                    >
+                      <PrinterIcon className="size-4" />
+                      Print Both Copies (Clean A4)
+                    </Button>
+                    <button
+                      onClick={() => {
+                        setViewingReceipt(null);
+                        setViewingReceiptDetail(null);
+                      }}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <XMarkIcon className="size-5" />
+                    </button>
                   </div>
                 </div>
 
-                <div className="text-xs space-y-1.5 py-2 border-y border-dashed border-slate-300 my-2">
-                  <p><b>Received from:</b> {viewingReceipt.customerName || "Customer"} (Unit {viewingReceipt.unitNo || "-"}, Ref: {viewingReceipt.bookingNo || "-"})</p>
-                  <p><b>Amount (in numbers):</b> <span className="font-mono font-bold text-slate-900">{formatCurrency(viewingReceipt.amount)}</span></p>
-                  <p><b>Amount (in words):</b> <span className="italic font-medium text-slate-800">{numberToWordsINR(Number(viewingReceipt.amount))}</span></p>
-                  <p><b>Payment Mode:</b> {viewingReceipt.mode.toUpperCase()} {viewingReceipt.instrumentNo ? `(Ref: ${viewingReceipt.instrumentNo})` : ""} {viewingReceipt.drawnOnBank ? `Bank: ${viewingReceipt.drawnOnBank}` : ""}</p>
-                  {viewingReceipt.tdsApplicable && (
-                    <p className="text-emerald-700"><b>Section 194-IA TDS:</b> ₹{Number(viewingReceipt.tdsAmount || 0).toLocaleString("en-IN")} deducted by allottee.</p>
-                  )}
-                </div>
-
-                <div className="flex justify-between items-end pt-3 text-[11px] text-slate-500">
-                  <span>Subject to realization of payment instrument.</span>
-                  <div className="text-center">
-                    <div className="w-32 border-b border-slate-400 mb-1" />
-                    <span>Authorized Signatory</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Perforation Divider */}
-              <div className="relative flex py-2 items-center mb-6">
-                <div className="flex-grow border-t border-dashed border-slate-400"></div>
-                <span className="flex-shrink mx-4 text-[10px] text-slate-400 uppercase font-mono">✂ Cut Here - Perforation Line ✂</span>
-                <div className="flex-grow border-t border-dashed border-slate-400"></div>
-              </div>
-
-              {/* Render COPY 2: OFFICE COPY */}
-              <div className="border border-slate-300 rounded-lg p-5 bg-slate-50 relative">
-                <div className="flex justify-between items-start mb-3 border-b pb-2">
-                  <div className="flex items-center gap-2.5">
-                    {getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl) && (
-                      <img
-                        src={getProjectLogo(viewingReceipt.siteId, viewingReceipt.projectLogoUrl || viewingReceipt.site?.logoUrl)!}
-                        alt={getActiveCompanyName()}
-                        className="max-h-9 max-w-[130px] object-contain shrink-0"
-                      />
-                    )}
-                    <div>
-                      <h3 className="font-extrabold text-sm text-slate-900 uppercase">{getActiveCompanyName()}</h3>
-                      <p className="text-[10px] text-slate-500">Accounts &amp; Collections Section</p>
-                    </div>
-                  </div>
-                  <div className="text-right text-xs">
-                    <span className="inline-block bg-slate-900 text-white font-mono text-[9px] font-bold px-2 py-0.5 rounded uppercase mb-1">
-                      OFFICE / ACCOUNTS COPY
-                    </span>
-                    <p className="font-mono"><b>Receipt No:</b> {viewingReceipt.receiptNo}</p>
-                    <p className="font-mono"><b>Date:</b> {new Date(viewingReceipt.receiptDate).toLocaleDateString("en-IN")}</p>
-                  </div>
-                </div>
-
-                <div className="text-xs space-y-1.5 py-2 border-y border-dashed border-slate-300 my-2">
-                  <p><b>Allottee:</b> {viewingReceipt.customerName || "Customer"} | Unit {viewingReceipt.unitNo || "-"} ({viewingReceipt.bookingNo || "-"})</p>
-                  <p><b>Gross Amount:</b> <span className="font-mono font-bold text-slate-900">{formatCurrency(viewingReceipt.amount)}</span></p>
-                  <p><b>Amount (in words):</b> <span className="italic font-medium text-slate-800">{numberToWordsINR(Number(viewingReceipt.amount))}</span></p>
-                  <p><b>Instrument / Bank:</b> {viewingReceipt.mode.toUpperCase()} #{viewingReceipt.instrumentNo || "N/A"} - {viewingReceipt.drawnOnBank || "Direct"}</p>
-                  <p><b>Narration:</b> {viewingReceipt.narration || "Towards milestone demand"}</p>
-                </div>
-
-                <div className="flex justify-between items-end pt-3 text-[11px] text-slate-500">
-                  <span>Entered into BuildERP Ledger &amp; Tally Voucher.</span>
-                  <div className="text-center">
-                    <div className="w-32 border-b border-slate-400 mb-1" />
-                    <span>Receiver's Signature</span>
-                  </div>
-                </div>
+                <div
+                  className="bg-white"
+                  dangerouslySetInnerHTML={{ __html: receiptPrintHtml }}
+                />
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ── Approve Receipt Modal ──────────────────────────────────────── */}
         {approvingReceipt && (
