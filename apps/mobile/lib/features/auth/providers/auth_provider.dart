@@ -284,11 +284,12 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// Authenticates against NexBuildERP backend (POST /api/v1/auth/login).
+  /// When tenantSlug is omitted, the backend resolves the user's organization automatically.
   /// Returns true when login is complete OR triggers 2-step OTP (`hasPendingErpOtp == true`).
   Future<bool> loginWithErp({
     required String username,
     required String password,
-    String tenantSlug = 'kings',
+    String? tenantSlug,
     String? serverUrl,
   }) async {
     if (username.trim().isEmpty || password.isEmpty) {
@@ -304,7 +305,9 @@ class AuthNotifier extends Notifier<AuthState> {
       if (serverUrl != null && serverUrl.trim().isNotEmpty) {
         _api.configure(baseUrl: serverUrl);
       }
-      final cleanTenant = tenantSlug.trim().isEmpty ? 'kings' : tenantSlug.trim();
+      final cleanTenant = (tenantSlug != null && tenantSlug.trim().isNotEmpty)
+          ? tenantSlug.trim()
+          : null;
       final result = await _api.login(
         username: username.trim(),
         password: password,
@@ -327,9 +330,13 @@ class AuthNotifier extends Notifier<AuthState> {
           );
           return false;
         }
+        final resolvedOtpTenant =
+            (result['tenantSlug']?.toString().trim().isNotEmpty == true)
+                ? result['tenantSlug'].toString().trim()
+                : (_api.tenantSlug.isNotEmpty ? _api.tenantSlug : 'kings');
         state = state.copyWith(
           isLoading: false,
-          tenantSlug: cleanTenant,
+          tenantSlug: resolvedOtpTenant,
           apiBaseUrl: _api.baseUrl,
           pendingOtpUserId: uid,
           pendingOtpUsername: result['username']?.toString() ?? username.trim(),

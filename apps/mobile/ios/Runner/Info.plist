@@ -32,6 +32,8 @@
 	<string>TrueShift needs camera access to capture a live attendance selfie with GPS verification.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>TrueShift needs your GPS location when marking attendance to verify you are within your assigned work site radius.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>TrueShift uses your location to verify your assigned work site geofence when marking attendance and handling shift notifications.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

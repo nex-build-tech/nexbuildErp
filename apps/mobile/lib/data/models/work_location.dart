@@ -16,6 +16,7 @@ class WorkLocation {
     this.hasCoordinates = true,
     this.maxAccuracyMeters = 30.0,
     this.allowOfflinePunch = false,
+    this.geofenceEnforced = true,
   });
 
   final String id;
@@ -29,6 +30,7 @@ class WorkLocation {
   final bool hasCoordinates;
   final double maxAccuracyMeters;
   final bool allowOfflinePunch;
+  final bool geofenceEnforced;
 
   String get typeLabel => locationType == LocationType.site
       ? 'Construction site'
@@ -46,6 +48,7 @@ class WorkLocation {
     bool? hasCoordinates,
     double? maxAccuracyMeters,
     bool? allowOfflinePunch,
+    bool? geofenceEnforced,
   }) {
     return WorkLocation(
       id: id ?? this.id,
@@ -59,6 +62,7 @@ class WorkLocation {
       hasCoordinates: hasCoordinates ?? this.hasCoordinates,
       maxAccuracyMeters: maxAccuracyMeters ?? this.maxAccuracyMeters,
       allowOfflinePunch: allowOfflinePunch ?? this.allowOfflinePunch,
+      geofenceEnforced: geofenceEnforced ?? this.geofenceEnforced,
     );
   }
 }

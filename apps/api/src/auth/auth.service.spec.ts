@@ -448,4 +448,103 @@ describe('AuthService - Mobile OTP MFA', () => {
       ),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('auto-resolves tenant across organizations when logging in on apex platform host without slug', async () => {
+    const abcTenant = { id: 2, name: 'ABC Infra', slug: 'abc', status: 'active', plan: 'enterprise', mfaEnabled: false };
+    const abcUser = {
+      ...sampleUser,
+      id: 22,
+      tenantId: 2,
+      username: 'rahul_abc',
+      email: 'rahul@abc.in',
+      passwordHash: bcrypt.hashSync('abcPass123', 8),
+    };
+
+    mockDbService.db.select = jest.fn().mockReturnValue({
+      from: jest.fn().mockReturnValue({
+        innerJoin: jest.fn().mockReturnValue({
+          innerJoin: jest.fn().mockReturnValue({
+            where: jest.fn().mockReturnValue({
+              limit: jest.fn().mockResolvedValue([
+                { user: abcUser, role: sampleRole, tenant: abcTenant },
+              ]),
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const step1: any = await service.login(
+      { username: 'rahul_abc', password: 'abcPass123', clientType: 'mobile' },
+      undefined,
+      '127.0.0.1',
+      'jest',
+      { isPlatformHost: true, resolvedHost: 'nexbuilderp.com' },
+    );
+
+    expect(step1.requireOtp).toBe(true);
+    expect(step1.tenantSlug).toBe('abc');
+    expect(step1.userId).toBe(22);
+  });
+
+  it('resolves exact workspace by password when multiple tenants share the same username, and rejects wrong passwords cleanly', async () => {
+    const kingsTenant = { id: 1, name: 'Kings Builders', slug: 'kings', status: 'active', plan: 'enterprise', mfaEnabled: false };
+    const abcTenant = { id: 2, name: 'ABC Infra', slug: 'abc', status: 'active', plan: 'enterprise', mfaEnabled: false };
+
+    const kingsSiteMgr = {
+      ...sampleUser,
+      id: 10,
+      tenantId: 1,
+      username: 'sitemgr',
+      passwordHash: bcrypt.hashSync('kingsPass!', 8),
+    };
+    const abcSiteMgr = {
+      ...sampleUser,
+      id: 25,
+      tenantId: 2,
+      username: 'sitemgr',
+      passwordHash: bcrypt.hashSync('abcPass!', 8),
+    };
+
+    mockDbService.db.select = jest.fn().mockReturnValue({
+      from: jest.fn().mockReturnValue({
+        innerJoin: jest.fn().mockReturnValue({
+          innerJoin: jest.fn().mockReturnValue({
+            where: jest.fn().mockReturnValue({
+              limit: jest.fn().mockResolvedValue([
+                { user: kingsSiteMgr, role: sampleRole, tenant: kingsTenant },
+                { user: abcSiteMgr, role: sampleRole, tenant: abcTenant },
+              ]),
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const res: any = await service.login(
+      { username: 'sitemgr', password: 'abcPass!', clientType: 'mobile' },
+      undefined,
+      '127.0.0.1',
+      'jest',
+      { isPlatformHost: true, resolvedHost: 'nexbuilderp.com' },
+    );
+
+    expect(res.requireOtp).toBe(true);
+    expect(res.userId).toBe(25);
+    expect(res.tenantSlug).toBe('abc');
+
+    // Wrong password should throw Invalid credentials without incrementing any lockout counter
+    const updateSpy = jest.fn();
+    mockDbService.db.update = updateSpy;
+    await expect(
+      service.login(
+        { username: 'sitemgr', password: 'wrongPassword', clientType: 'mobile' },
+        undefined,
+        '127.0.0.1',
+        'jest',
+        { isPlatformHost: true, resolvedHost: 'nexbuilderp.com' },
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
 });

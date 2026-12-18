@@ -47,19 +47,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  final TextEditingController _tenantController =
-      TextEditingController(text: 'kings');
-  final TextEditingController _serverUrlController = TextEditingController();
 
   bool _useErpAccount = kReleaseMode;
   bool _obscurePassword = true;
-  bool _showServerConfig = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _serverUrlController.text = ref.read(authProvider).apiBaseUrl;
-  }
 
   @override
   void dispose() {
@@ -67,8 +57,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _phoneFocusNode.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
-    _tenantController.dispose();
-    _serverUrlController.dispose();
     super.dispose();
   }
 
@@ -85,8 +73,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final success = await authNotifier.loginWithErp(
       username: _usernameController.text,
       password: _passwordController.text,
-      tenantSlug: _tenantController.text,
-      serverUrl: _serverUrlController.text,
     );
     if (!success || !mounted) return;
 
@@ -108,9 +94,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     ref.read(authProvider.notifier).resetError();
     _usernameController.text = account.username;
     _passwordController.text = account.password;
-    if (_tenantController.text.trim().isEmpty) {
-      _tenantController.text = 'kings';
-    }
     setState(() {});
     await _handleErpLogin();
   }
@@ -279,7 +262,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: 'Username',
-                    hintText: 'e.g. sitemgr',
+                    hintText: 'Username or work email',
                     prefixIcon: Icon(Icons.person_outline_rounded),
                     border: OutlineInputBorder(
                       borderRadius: AppSpacing.borderRadiusInput,
@@ -311,48 +294,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   onChanged: (_) => ref.read(authProvider.notifier).resetError(),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Tenant: ${_tenantController.text}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () =>
-                          setState(() => _showServerConfig = !_showServerConfig),
-                      child: Text(
-                        _showServerConfig ? 'Hide Server' : 'Server Settings',
-                      ),
-                    ),
-                  ],
-                ),
-                if (_showServerConfig) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  TextField(
-                    controller: _tenantController,
-                    decoration: const InputDecoration(
-                      labelText: 'Tenant Slug',
-                      border: OutlineInputBorder(
-                        borderRadius: AppSpacing.borderRadiusInput,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  TextField(
-                    controller: _serverUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'API Base URL',
-                      hintText: 'https://your-server.com/api/v1',
-                      border: OutlineInputBorder(
-                        borderRadius: AppSpacing.borderRadiusInput,
-                      ),
-                    ),
-                  ),
-                ],
               ],
 
               // Error banner if any

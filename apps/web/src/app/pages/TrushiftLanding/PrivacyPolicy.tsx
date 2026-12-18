@@ -1,7 +1,10 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { ArrowLeftIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
 
 export default function TrushiftPrivacyPolicyPage() {
+  const { pathname } = useLocation();
+  const backPath = pathname.includes("/ios") ? "/trushift-app/ios" : "/trushift-app";
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 py-10 px-4 sm:px-6">
       <div className="max-w-3xl mx-auto space-y-6">
@@ -14,7 +17,7 @@ export default function TrushiftPrivacyPolicyPage() {
             </div>
           </div>
           <Link
-            to="/trushift-app"
+            to={backPath}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
           >
             <ArrowLeftIcon className="size-4" />

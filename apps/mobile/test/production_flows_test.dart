@@ -14,6 +14,8 @@ import 'package:trueshift/core/services/location_service.dart';
 import 'package:trueshift/data/models/employee.dart';
 import 'package:trueshift/data/models/work_location.dart';
 import 'package:trueshift/data/repositories/api_attendance_repository.dart';
+import 'package:trueshift/features/auth/presentation/login_screen.dart';
+import 'package:trueshift/features/auth/providers/auth_provider.dart';
 import 'package:trueshift/features/home/providers/home_dashboard_provider.dart';
 import 'package:trueshift/features/profile/providers/profile_provider.dart';
 import 'package:trueshift/features/punch/providers/punch_provider.dart';
@@ -140,6 +142,74 @@ void main() {
       expect(otpRes['accessToken'], 'jwt-access-1');
       expect(client.accessToken, 'jwt-access-1');
       expect(client.refreshToken, 'jwt-refresh-1');
+    });
+
+    test(
+        'global login omits X-Tenant & tenantSlug, auto-configures resolved tenantSlug from challenge, and hides slug UI',
+        () async {
+      final seenHeaders = <String, Map<String, String>>{};
+      final mockHttp = MockClient((req) async {
+        seenHeaders[req.url.path] = Map<String, String>.from(req.headers);
+        if (req.url.path.endsWith('/auth/login')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body.containsKey('tenantSlug'), isFalse);
+          expect(body['clientType'], 'mobile');
+          expect(req.headers.containsKey('X-Tenant'), isFalse);
+          return http.Response(
+            jsonEncode({
+              'requireOtp': true,
+              'tenantSlug': 'abc',
+              'userId': 99,
+              'username': 'rajesh_abc',
+              'phone': '+91 98*** **999',
+              'message': 'OTP sent',
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/auth/otp/verify')) {
+          expect(req.headers['X-Tenant'], 'abc');
+          return http.Response(
+            jsonEncode({
+              'accessToken': 'jwt-abc-1',
+              'refreshToken': 'refresh-abc-1',
+              'tenant': {'id': 2, 'slug': 'abc', 'name': 'ABC Infra'},
+              'user': {'id': 99, 'username': 'rajesh_abc', 'profileCompleted': true},
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final client = ErpApiClient(
+        httpClient: mockHttp,
+        baseUrl: 'https://nexbuilderp.com/api/v1',
+      );
+      final loginRes = await client.login(username: 'rajesh_abc', password: 'pw');
+      expect(loginRes['tenantSlug'], 'abc');
+      expect(client.tenantSlug, 'abc');
+
+      await client.verifyOtp(userId: 99, otp: '999999');
+      expect(seenHeaders['/api/v1/auth/otp/verify']?['X-Tenant'], 'abc');
+    });
+
+    testWidgets('LoginScreen hides Tenant Slug and Server Settings controls',
+        (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: LoginScreen()),
+        ),
+      );
+      await tester.tap(find.text('ERP Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TextField, 'Username'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+      expect(find.text('Server Settings'), findsNothing);
+      expect(find.text('Hide Server'), findsNothing);
+      expect(find.text('Tenant Slug'), findsNothing);
+      expect(find.text('API Base URL'), findsNothing);
     });
 
     test('retries 401 once after refreshing accessToken', () async {
@@ -275,6 +345,209 @@ void main() {
       final state = container.read(punchProvider);
       expect(ok, isFalse);
       expect(state.failureReason, contains('older than 60s'));
+    });
+
+    test(
+        'ApiAttendanceRepository.getAssignedLocations parses geofenceEnforced=false as Flexible GPS with 150m accuracy limit',
+        () async {
+      final mockHttp = MockClient((req) async {
+        if (req.url.path.endsWith('/trushift/assigned-sites')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'geofenceEnforced': false,
+                'sites': [
+                  {
+                    'id': 1,
+                    'code': 'SITE-KH',
+                    'name': 'Kings Heights',
+                    'latitude': '19.0624000',
+                    'longitude': '72.8841000',
+                    'geofenceRadius': 200,
+                    'maxAccuracyMeters': 30,
+                    'hasCoordinates': true,
+                    'geofenceEnforced': false,
+                  },
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final repo = ApiAttendanceRepository(
+        apiClient: ErpApiClient(
+          httpClient: mockHttp,
+          baseUrl: 'https://nexbuilderp.com/api/v1',
+          tenantSlug: 'kings',
+        ),
+        locationService: _StubLocationService(
+          LocationResult(
+            latitude: 37.3346,
+            longitude: -122.0090,
+            accuracyMeters: 65.0,
+            capturedAt: DateTime.now().toUtc(),
+          ),
+        ),
+        employee: emp,
+      );
+
+      final locs = await repo.getAssignedLocations();
+      expect(locs, hasLength(1));
+      expect(locs.first.geofenceEnforced, isFalse);
+      expect(locs.first.maxAccuracyMeters, 150.0);
+    });
+
+    test(
+        'PunchNotifier rejects outside-radius when strict but allows remote capture when geofenceEnforced=false',
+        () async {
+      final png = await _solidPng(const Color(0xFF64748B));
+      final remoteRepo = ApiAttendanceRepository(
+        apiClient: ErpApiClient(),
+        locationService: _StubLocationService(
+          LocationResult(
+            latitude: 37.3346,
+            longitude: -122.0090,
+            accuracyMeters: 20.0,
+            capturedAt: DateTime.now().toUtc(),
+          ),
+        ),
+        employee: emp,
+      );
+
+      final strictContainer = ProviderContainer(
+        overrides: [
+          attendanceRepositoryProvider.overrideWithValue(remoteRepo),
+          cameraServiceProvider.overrideWithValue(_StubCameraService(png)),
+        ],
+      );
+      addTearDown(strictContainer.dispose);
+
+      final strictOk = await strictContainer
+          .read(punchProvider.notifier)
+          .captureAndWatermarkLive(
+            location: site,
+            staffName: emp.name,
+          );
+      expect(strictOk, isFalse);
+      expect(strictContainer.read(punchProvider).failureReason, contains('away from'));
+
+      final flexSite = site.copyWith(
+        geofenceEnforced: false,
+        maxAccuracyMeters: 150.0,
+      );
+      final flexContainer = ProviderContainer(
+        overrides: [
+          attendanceRepositoryProvider.overrideWithValue(remoteRepo),
+          cameraServiceProvider.overrideWithValue(_StubCameraService(png)),
+        ],
+      );
+      addTearDown(flexContainer.dispose);
+
+      final flexOk = await flexContainer
+          .read(punchProvider.notifier)
+          .captureAndWatermarkLive(
+            location: flexSite,
+            staffName: emp.name,
+          );
+      expect(flexOk, isTrue);
+      expect(flexContainer.read(punchProvider).failureReason, isNull);
+    });
+
+    test(
+        'HomeDashboardNotifier unlocks punch & clears boundary warning when geofenceEnforced=false',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final mockHttp = MockClient((req) async {
+        if (req.url.path.endsWith('/auth/login')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'accessToken': 'jwt-flex-1',
+                'user': {
+                  'id': 6,
+                  'username': 'applereview',
+                  'fullName': 'Apple Reviewer',
+                  'email': 'review@kings.com',
+                  'phone': '+91 98201 12345',
+                  'profileCompleted': true,
+                  'assignedSites': <Map<String, dynamic>>[{'id': 1}],
+                  'role': {'id': 6, 'code': 'sitemgr', 'name': 'Site Manager'},
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/trushift/assigned-sites')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'profileCompleted': true,
+                'geofenceEnforced': false,
+                'sites': [
+                  {
+                    'id': 1,
+                    'code': 'SITE-KH',
+                    'name': 'Kings Heights',
+                    'latitude': '19.0624000',
+                    'longitude': '72.8841000',
+                    'geofenceRadius': 200,
+                    'maxAccuracyMeters': 30,
+                    'hasCoordinates': true,
+                    'geofenceEnforced': false,
+                  },
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/trushift/logs')) {
+          return http.Response(
+            jsonEncode({'success': true, 'data': {'logs': <Map<String, dynamic>>[]}}),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true, 'data': <String, dynamic>{}}), 200);
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(ErpApiClient(httpClient: mockHttp)),
+          locationServiceProvider.overrideWithValue(
+            _StubLocationService(
+              LocationResult(
+                latitude: 37.3346,
+                longitude: -122.0090,
+                accuracyMeters: 65.0,
+                capturedAt: DateTime.now().toUtc(),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(authProvider.notifier).loginWithErp(
+            username: 'applereview',
+            password: 'password',
+          );
+
+      container.read(homeDashboardProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      final dash = container.read(homeDashboardProvider);
+      expect(dash.selectedLocation.geofenceEnforced, isFalse);
+      expect(dash.isInsideGeofence, isTrue);
+      expect(dash.isNearBoundary, isFalse);
+      expect(dash.isAccuracyTooLow, isFalse);
+      expect(dash.isAttendanceBlocked, isFalse);
     });
 
     test('SettingsNotifier persists language and punch-out reminder', () async {

@@ -477,4 +477,59 @@ describe('TrushiftService & Geofence Attendance', () => {
     expect(capturedWhere).toBeDefined();
     expect(res.logs).toHaveLength(1);
   });
+
+  it('allows remote check-in outside site radius when user policy has geofenceEnforced=false (Flexible GPS)', async () => {
+    let callIdx = 0;
+    const insertValues: any[] = [];
+    const mockDb = {
+      select: jest.fn(() => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          return createSelectChain([
+            { id: 6, fullName: 'Apple Review User', email: 'review@kings.com', phone: '9820000099', profileCompleted: true },
+          ]);
+        }
+        if (callIdx === 2) {
+          return createSelectChain([
+            {
+              siteId: 1,
+              siteCode: 'SITE-KH',
+              siteName: 'Kings Heights',
+              siteStatus: 'active',
+              latitude: '19.0624000',
+              longitude: '72.8841000',
+              geofenceRadius: 200,
+              maxAccuracyMeters: 30,
+              geofenceEnforced: false,
+            },
+          ]);
+        }
+        return createSelectChain([]);
+      }),
+      insert: jest.fn(() => ({
+        values: jest.fn(async (val: any) => {
+          insertValues.push(val);
+        }),
+      })),
+    };
+    const service = new TrushiftService({ db: mockDb } as any);
+
+    // Cupertino GPS (~13,500 km away) with indoor Wi-Fi accuracy (55m)
+    const res = await service.punchAttendance(TENANT, { id: 6 }, {
+      siteId: 1,
+      latitude: 37.3346,
+      longitude: -122.0090,
+      gpsAccuracyMeters: 55,
+      punchType: 'check_in',
+      photoDataUrl: SAMPLE_JPEG_BASE64,
+    });
+
+    expect(res.geofenceVerified).toBe(false);
+    expect(res.distanceMeters).toBeGreaterThan(10_000_000);
+    expect(insertValues.length).toBe(2);
+    const filename = res.photoUrl.split('/').pop()!;
+    createdFiles.push(
+      path.resolve(process.cwd(), 'uploads', 'attendance', String(TENANT.id), filename),
+    );
+  });
 });
