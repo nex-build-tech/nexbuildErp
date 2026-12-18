@@ -170,6 +170,10 @@ export class UpsertShiftDto {
   weeklyOffDay?: number;
 
   @IsOptional()
+  @IsIn(['shift_wise', 'free'])
+  attendanceMode?: 'shift_wise' | 'free';
+
+  @IsOptional()
   @IsBoolean()
   isDefault?: boolean;
 
@@ -264,6 +268,10 @@ export class AssignStaffPolicyDto {
   @IsInt()
   @Min(1)
   shiftId?: number;
+
+  @IsOptional()
+  @IsIn(['shift_wise', 'free', 'inherit'])
+  attendanceMode?: 'shift_wise' | 'free' | 'inherit' | null;
 
   @IsOptional()
   @IsBoolean()

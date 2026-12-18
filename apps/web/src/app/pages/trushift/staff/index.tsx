@@ -23,6 +23,7 @@ import {
   FormInput,
   FormSelect,
 } from "../../realty/_shared/FormModal";
+import { TablePagination, usePagination } from "../../realty/_shared/TablePagination";
 
 interface AssignedSiteItem {
   userId: number;
@@ -46,6 +47,8 @@ interface StaffRecord {
   assignedSites: AssignedSiteItem[];
   shiftId: number;
   shiftLabel: string;
+  attendanceMode?: "shift_wise" | "free" | null;
+  effectiveAttendanceMode?: "shift_wise" | "free";
   geofenceEnforced: boolean;
   weeklyOffDays?: number[];
   dailyWageRate: number;
@@ -125,6 +128,8 @@ export default function TrushiftStaffPage() {
 
   const [search, setSearch] = useState("");
   const [selectedSiteId, setSelectedSiteId] = useState("all");
+  const pagination = usePagination(staffList, 20);
+  const { setCurrentPage } = pagination;
 
   // Policy Modal State
   const [editingStaff, setEditingStaff] = useState<StaffRecord | null>(null);
@@ -137,6 +142,7 @@ export default function TrushiftStaffPage() {
     status: "active",
     siteIds: [] as number[],
     shiftId: "",
+    attendanceMode: "inherit" as "inherit" | "shift_wise" | "free",
     geofenceEnforced: true,
     weeklyOffDays: [] as number[],
     dailyWageRate: 0,
@@ -200,6 +206,10 @@ export default function TrushiftStaffPage() {
   }, [selectedSiteId, search]);
 
   useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedSiteId, setCurrentPage]);
+
+  useEffect(() => {
     void fetchData();
   }, [fetchData]);
 
@@ -216,6 +226,10 @@ export default function TrushiftStaffPage() {
       status: staff.status || "active",
       siteIds: staff.assignedSites.map((s) => s.siteId),
       shiftId: staff.shiftId ? String(staff.shiftId) : "",
+      attendanceMode:
+        staff.attendanceMode === "free" || staff.attendanceMode === "shift_wise"
+          ? staff.attendanceMode
+          : "inherit",
       geofenceEnforced: Boolean(staff.geofenceEnforced),
       weeklyOffDays: Array.isArray(staff.weeklyOffDays) ? staff.weeklyOffDays : [],
       dailyWageRate: Number(staff.dailyWageRate || 0),
@@ -236,6 +250,7 @@ export default function TrushiftStaffPage() {
         status: policyForm.status,
         siteIds: policyForm.siteIds,
         ...(policyForm.shiftId ? { shiftId: Number(policyForm.shiftId) } : {}),
+        attendanceMode: policyForm.attendanceMode,
         geofenceEnforced: Boolean(policyForm.geofenceEnforced),
         weeklyOffDays: policyForm.weeklyOffDays,
         dailyWageRate: Number(policyForm.dailyWageRate) || 0,
@@ -574,7 +589,7 @@ export default function TrushiftStaffPage() {
                     </td>
                   </tr>
                 ) : (
-                  staffList.map((staff) => (
+                  pagination.paginatedItems.map((staff) => (
                     <tr key={staff.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                       <td className="py-3 px-4">
                         <div className="font-semibold text-gray-900 dark:text-gray-100">
@@ -618,7 +633,7 @@ export default function TrushiftStaffPage() {
                         <div className="text-[11px] text-gray-500 font-mono">
                           Wage ₹{Number(staff.dailyWageRate || 0)}/day • OT ₹{Number(staff.overtimeHourlyRate || 0)}/hr
                         </div>
-                        <div className="mt-1">
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
                           <span
                             className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold ${staff.weeklyOffDays && staff.weeklyOffDays.length > 0
                                 ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
@@ -627,6 +642,11 @@ export default function TrushiftStaffPage() {
                           >
                             WO: {formatWeeklyOffSummary(staff.weeklyOffDays)}
                           </span>
+                          {staff.effectiveAttendanceMode === "free" && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300">
+                              Free (Hours-based)
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -668,6 +688,7 @@ export default function TrushiftStaffPage() {
               </tbody>
             </table>
           </div>
+          {!loading && staffList.length > 0 && <TablePagination pagination={pagination} />}
         </Card>
 
         {/* Edit Staff Site & Policy Modal */}
@@ -766,18 +787,34 @@ export default function TrushiftStaffPage() {
               </FormSection>
 
               <FormSection label="Shift, Geofence & Wage Rates">
-                <FormSelect
-                  label="Assigned Work Shift"
-                  value={policyForm.shiftId}
-                  onChange={(e) => setPolicyForm((prev) => ({ ...prev, shiftId: e.target.value }))}
-                >
-                  <option value="">Default Organization Shift</option>
-                  {shifts.map((sh) => (
-                    <option key={sh.id} value={sh.id}>
-                      {sh.name} ({sh.startTime} - {sh.endTime})
-                    </option>
-                  ))}
-                </FormSelect>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormSelect
+                    label="Assigned Work Shift"
+                    value={policyForm.shiftId}
+                    onChange={(e) => setPolicyForm((prev) => ({ ...prev, shiftId: e.target.value }))}
+                  >
+                    <option value="">Default Organization Shift</option>
+                    {shifts.map((sh) => (
+                      <option key={sh.id} value={sh.id}>
+                        {sh.name} ({sh.startTime} - {sh.endTime})
+                      </option>
+                    ))}
+                  </FormSelect>
+                  <FormSelect
+                    label="Attendance Evaluation Mode"
+                    value={policyForm.attendanceMode}
+                    onChange={(e) =>
+                      setPolicyForm((prev) => ({
+                        ...prev,
+                        attendanceMode: e.target.value as "inherit" | "shift_wise" | "free",
+                      }))
+                    }
+                  >
+                    <option value="inherit">Inherit from Shift</option>
+                    <option value="shift_wise">Shift-wise (Fixed Start Time &amp; Grace)</option>
+                    <option value="free">Free / Hours-based (Completed Hours = Present)</option>
+                  </FormSelect>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormInput

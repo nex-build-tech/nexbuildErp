@@ -279,6 +279,8 @@ async function main() {
 
     // ── PHASE 1 MULTI-TENANT SAAS FOUNDATION ─────────────────────────────────
     const tenantBrandingCols = [
+      ['attendance_shifts', 'attendance_mode', "enum('shift_wise','free') NOT NULL DEFAULT 'shift_wise' AFTER `weekly_off_day`"],
+      ['user_shift_assignments', 'attendance_mode', "enum('shift_wise','free') NULL AFTER `shift_id`"],
       ['tenants', 'secondary_color', 'varchar(20) NULL AFTER `primary_color`'],
       ['tenants', 'accent_color', 'varchar(20) NULL AFTER `secondary_color`'],
       ['tenants', 'login_background_url', 'text NULL AFTER `logo_url`'],

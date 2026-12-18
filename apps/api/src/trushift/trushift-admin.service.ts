@@ -96,6 +96,8 @@ export class TrushiftAdminService {
         minWorkHoursFullDay: attendanceShifts.minWorkHoursFullDay,
         minWorkHoursHalfDay: attendanceShifts.minWorkHoursHalfDay,
         weeklyOffDay: attendanceShifts.weeklyOffDay,
+        attendanceMode: attendanceShifts.attendanceMode,
+        userAttendanceMode: userShiftAssignments.attendanceMode,
       })
       .from(userShiftAssignments)
       .innerJoin(attendanceShifts, eq(userShiftAssignments.shiftId, attendanceShifts.id))
@@ -116,6 +118,7 @@ export class TrushiftAdminService {
             minWorkHoursFullDay: attendanceShifts.minWorkHoursFullDay,
             minWorkHoursHalfDay: attendanceShifts.minWorkHoursHalfDay,
             weeklyOffDay: attendanceShifts.weeklyOffDay,
+            attendanceMode: attendanceShifts.attendanceMode,
           })
           .from(attendanceShifts)
           .where(and(eq(attendanceShifts.tenantId, tenantId), eq(attendanceShifts.status, 'active')))
@@ -133,6 +136,7 @@ export class TrushiftAdminService {
       minWorkHoursFullDay: Number(fallback?.minWorkHoursFullDay ?? 8),
       minWorkHoursHalfDay: Number(fallback?.minWorkHoursHalfDay ?? 4),
       weeklyOffDay: Number(fallback?.weeklyOffDay ?? 7),
+      attendanceMode: assigned?.userAttendanceMode ?? fallback?.attendanceMode ?? 'shift_wise',
     };
   }
 
@@ -941,6 +945,7 @@ export class TrushiftAdminService {
             ? { minWorkHoursHalfDay: dto.minWorkHoursHalfDay.toFixed(1) }
             : {}),
           ...(dto.weeklyOffDay !== undefined ? { weeklyOffDay: dto.weeklyOffDay } : {}),
+          ...(dto.attendanceMode !== undefined ? { attendanceMode: dto.attendanceMode } : {}),
           ...(dto.isDefault !== undefined ? { isDefault: dto.isDefault } : {}),
           ...(dto.status ? { status: dto.status } : {}),
         })
@@ -960,6 +965,7 @@ export class TrushiftAdminService {
       minWorkHoursFullDay: (dto.minWorkHoursFullDay ?? 8).toFixed(1),
       minWorkHoursHalfDay: (dto.minWorkHoursHalfDay ?? 4).toFixed(1),
       weeklyOffDay: dto.weeklyOffDay ?? 7,
+      attendanceMode: dto.attendanceMode ?? 'shift_wise',
       isDefault: Boolean(dto.isDefault),
       status: dto.status ?? 'active',
     });
@@ -1127,6 +1133,8 @@ export class TrushiftAdminService {
             shiftName: attendanceShifts.name,
             startTime: attendanceShifts.startTime,
             endTime: attendanceShifts.endTime,
+            shiftAttendanceMode: attendanceShifts.attendanceMode,
+            userAttendanceMode: userShiftAssignments.attendanceMode,
             weeklyOffDays: userShiftAssignments.weeklyOffDays,
             geofenceEnforced: userShiftAssignments.geofenceEnforced,
             dailyWageRate: userShiftAssignments.dailyWageRate,
@@ -1170,6 +1178,12 @@ export class TrushiftAdminService {
               ? `${defaultShift.name} (${defaultShift.startTime} - ${defaultShift.endTime})`
               : 'General Shift (09:00 - 18:00)',
           geofenceEnforced: policy?.geofenceEnforced ?? true,
+          attendanceMode: policy?.userAttendanceMode ?? null,
+          effectiveAttendanceMode:
+            policy?.userAttendanceMode ??
+            policy?.shiftAttendanceMode ??
+            defaultShift?.attendanceMode ??
+            'shift_wise',
           weeklyOffDays: parseWeeklyOffDays(policy?.weeklyOffDays),
           dailyWageRate: Number(policy?.dailyWageRate ?? 0),
           overtimeHourlyRate: Number(policy?.overtimeHourlyRate ?? 0),
@@ -1266,6 +1280,7 @@ export class TrushiftAdminService {
 
     if (
       dto.shiftId !== undefined ||
+      dto.attendanceMode !== undefined ||
       dto.geofenceEnforced !== undefined ||
       dto.dailyWageRate !== undefined ||
       dto.overtimeHourlyRate !== undefined ||
@@ -1275,6 +1290,12 @@ export class TrushiftAdminService {
       const targetShiftId = dto.shiftId ?? currentShift.id;
       const weeklyOffStr =
         dto.weeklyOffDays !== undefined ? serializeWeeklyOffDays(dto.weeklyOffDays) : undefined;
+      const targetAttendanceMode =
+        dto.attendanceMode === undefined
+          ? undefined
+          : dto.attendanceMode === 'inherit'
+            ? null
+            : dto.attendanceMode;
 
       const [existingPolicy] = await this.databaseService.db
         .select()
@@ -1287,6 +1308,7 @@ export class TrushiftAdminService {
           .update(userShiftAssignments)
           .set({
             shiftId: targetShiftId,
+            ...(targetAttendanceMode !== undefined ? { attendanceMode: targetAttendanceMode } : {}),
             ...(weeklyOffStr !== undefined ? { weeklyOffDays: weeklyOffStr } : {}),
             ...(dto.geofenceEnforced !== undefined ? { geofenceEnforced: dto.geofenceEnforced } : {}),
             ...(dto.dailyWageRate !== undefined ? { dailyWageRate: dto.dailyWageRate.toFixed(2) } : {}),
@@ -1300,6 +1322,7 @@ export class TrushiftAdminService {
           userId,
           tenantId: tenant.id,
           shiftId: targetShiftId,
+          attendanceMode: targetAttendanceMode ?? null,
           weeklyOffDays: weeklyOffStr ?? null,
           geofenceEnforced: dto.geofenceEnforced ?? true,
           dailyWageRate: (dto.dailyWageRate ?? 0).toFixed(2),
@@ -1660,9 +1683,13 @@ export class TrushiftAdminService {
     const verifiedPunches = todayPunches.filter((p) => Boolean(p.geofenceVerified)).length;
     const totalStaff = staff.filter((s) => s.status === 'active').length;
 
+    const freeModeUserIds = new Set(
+      staff.filter((st) => st.effectiveAttendanceMode === 'free').map((st) => st.id),
+    );
     const lateUserIds = new Set<number>();
     for (const p of todayPunches) {
       if (p.punchType !== 'check_in') continue;
+      if (freeModeUserIds.has(p.userId)) continue;
       const istMins = new Date(new Date(p.punchedAt).getTime() + IST_OFFSET_MS);
       const mins = istMins.getUTCHours() * 60 + istMins.getUTCMinutes();
       if (mins > 9 * 60 + 15) {

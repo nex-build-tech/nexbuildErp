@@ -11,6 +11,7 @@ export interface ShiftRule {
   minWorkHoursFullDay: number;
   minWorkHoursHalfDay: number;
   weeklyOffDay: number; // 1=Mon .. 7=Sun
+  attendanceMode?: 'shift_wise' | 'free'; // shift_wise = fixed start + grace; free = completed configured hours -> Present
 }
 
 export interface MusterPunchInput {
@@ -239,10 +240,17 @@ export function computeMonthlyEmployeeSummaries(params: {
 
     const firstIn = dayPunches.find((p) => p.punchType === 'check_in') ?? null;
     const lastOut = [...dayPunches].reverse().find((p) => p.punchType === 'check_out') ?? null;
-    const isLate = firstIn ? getIstMinutesOfDay(firstIn.punchedAt) > graceDeadlineMins : false;
-    const lateByMins = firstIn
-      ? Math.max(0, getIstMinutesOfDay(firstIn.punchedAt) - shiftStartMins)
-      : 0;
+    const isFreeMode = params.shift.attendanceMode === 'free';
+    const isLate = isFreeMode
+      ? false
+      : firstIn
+        ? getIstMinutesOfDay(firstIn.punchedAt) > graceDeadlineMins
+        : false;
+    const lateByMins = isFreeMode
+      ? 0
+      : firstIn
+        ? Math.max(0, getIstMinutesOfDay(firstIn.punchedAt) - shiftStartMins)
+        : 0;
 
     const holiday = holidayMap.get(dateKey);
     const leave = params.approvedLeaves.find(

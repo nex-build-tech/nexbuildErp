@@ -30,6 +30,7 @@ interface ShiftRecord {
   minWorkHoursFullDay: number;
   minWorkHoursHalfDay: number;
   weeklyOffDay: number;
+  attendanceMode?: "shift_wise" | "free";
   isDefault: boolean;
   status: "active" | "inactive";
   activeStaffCount: number;
@@ -65,6 +66,7 @@ export default function TrushiftShiftsMasterPage() {
     minWorkHoursFullDay: 8,
     minWorkHoursHalfDay: 4,
     weeklyOffDay: 7,
+    attendanceMode: "shift_wise" as "shift_wise" | "free",
     isDefault: false,
     status: "active" as "active" | "inactive",
   });
@@ -101,6 +103,7 @@ export default function TrushiftShiftsMasterPage() {
       minWorkHoursFullDay: 8,
       minWorkHoursHalfDay: 4,
       weeklyOffDay: 7,
+      attendanceMode: "shift_wise",
       isDefault: shifts.length === 0,
       status: "active",
     });
@@ -120,6 +123,7 @@ export default function TrushiftShiftsMasterPage() {
       minWorkHoursFullDay: Number(shift.minWorkHoursFullDay),
       minWorkHoursHalfDay: Number(shift.minWorkHoursHalfDay),
       weeklyOffDay: shift.weeklyOffDay || 7,
+      attendanceMode: shift.attendanceMode === "free" ? "free" : "shift_wise",
       isDefault: Boolean(shift.isDefault),
       status: shift.status === "inactive" ? "inactive" : "active",
     });
@@ -146,6 +150,7 @@ export default function TrushiftShiftsMasterPage() {
         minWorkHoursFullDay: Number(formData.minWorkHoursFullDay) || 8,
         minWorkHoursHalfDay: Number(formData.minWorkHoursHalfDay) || 4,
         weeklyOffDay: Number(formData.weeklyOffDay) || 7,
+        attendanceMode: formData.attendanceMode,
         isDefault: Boolean(formData.isDefault),
         status: formData.status,
       };
@@ -248,6 +253,15 @@ export default function TrushiftShiftsMasterPage() {
                         {shift.code}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        <Badge
+                          className={
+                            shift.attendanceMode === "free"
+                              ? "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300"
+                              : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          }
+                        >
+                          {shift.attendanceMode === "free" ? "Free (Hours)" : "Shift-wise"}
+                        </Badge>
                         {shift.isDefault && (
                           <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
                             Default
@@ -291,9 +305,17 @@ export default function TrushiftShiftsMasterPage() {
 
                     <div className="mt-4 space-y-2 text-xs text-gray-600 dark:text-gray-400">
                       <div className="flex justify-between">
+                        <span>Attendance Evaluation:</span>
+                        <span className="font-semibold text-gray-800 dark:text-gray-200">
+                          {shift.attendanceMode === "free"
+                            ? `Free (${shift.minWorkHoursFullDay}h = Present)`
+                            : "Shift-wise (Start + Grace)"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
                         <span>Grace Period Allowed:</span>
                         <span className="font-semibold text-gray-800 dark:text-gray-200">
-                          {shift.gracePeriodMins} Minutes
+                          {shift.attendanceMode === "free" ? "Ignored (Free mode)" : `${shift.gracePeriodMins} Minutes`}
                         </span>
                       </div>
                       <div className="flex justify-between">
@@ -390,6 +412,26 @@ export default function TrushiftShiftsMasterPage() {
               </FormSection>
 
               <FormSection label="Compliance & Threshold Rules">
+                <div className="mb-3">
+                  <FormSelect
+                    label="Attendance Mode"
+                    value={formData.attendanceMode}
+                    onChange={(e) =>
+                      setFormData((p) => ({
+                        ...p,
+                        attendanceMode: e.target.value as "shift_wise" | "free",
+                      }))
+                    }
+                  >
+                    <option value="shift_wise">Shift-wise (Fixed Start Time &amp; Grace Period)</option>
+                    <option value="free">Free / Hours-based (Present if Full-Day Hours Completed)</option>
+                  </FormSelect>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    {formData.attendanceMode === "free"
+                      ? "Workers with flexible site timings are marked Present (never Late) as long as they complete the Full Day Target hours."
+                      : "Workers are marked Late if check-in exceeds Start Time + Grace Period."}
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormInput
                     label="Grace Period (Mins)"

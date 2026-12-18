@@ -191,6 +191,7 @@ export class TrushiftService {
         userId: staffAttendanceLogs.userId,
         staffName: users.fullName,
         username: users.username,
+        avatarUrl: users.avatarUrl,
         roleName: roles.name,
         siteId: staffAttendanceLogs.siteId,
         siteCode: sites.code,

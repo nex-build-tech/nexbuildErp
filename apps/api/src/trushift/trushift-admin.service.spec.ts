@@ -409,4 +409,80 @@ describe('TrushiftAdminService & Muster Calculations', () => {
       selfService.decideAccountDeletionRequest(TENANT, 6, 6, { status: 'approved' }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('marks attendance as Present (not Late or Half Day) in free hours-based mode when configured full-day hours are completed', () => {
+    const freeShift: ShiftRule = {
+      ...DEFAULT_SHIFT,
+      attendanceMode: 'free',
+    };
+
+    const days = computeMonthlyEmployeeSummaries({
+      monthKey: '2026-12',
+      shift: freeShift,
+      punches: [
+        // 2026-12-01: Checked in at 13:00 IST (4h after 09:00), worked 8.5h -> Present, not Late
+        {
+          uuid: 'f1',
+          userId: 10,
+          siteId: 1,
+          punchType: 'check_in',
+          punchedAt: new Date('2026-12-01T13:00:00+05:30'),
+          distanceMeters: 5,
+          geofenceVerified: true,
+          photoUrl: 'https://res.cloudinary.com/demo/image/upload/f1.jpg',
+          remarks: null,
+        },
+        {
+          uuid: 'f2',
+          userId: 10,
+          siteId: 1,
+          punchType: 'check_out',
+          punchedAt: new Date('2026-12-01T21:30:00+05:30'),
+          distanceMeters: 5,
+          geofenceVerified: true,
+          photoUrl: 'https://res.cloudinary.com/demo/image/upload/f2.jpg',
+          remarks: null,
+        },
+        // 2026-12-02: Checked in at 11:00 IST, worked 5h (< 8h full day, >= 4h half day) -> Half Day, not Late
+        {
+          uuid: 'f3',
+          userId: 10,
+          siteId: 1,
+          punchType: 'check_in',
+          punchedAt: new Date('2026-12-02T11:00:00+05:30'),
+          distanceMeters: 5,
+          geofenceVerified: true,
+          photoUrl: 'https://res.cloudinary.com/demo/image/upload/f3.jpg',
+          remarks: null,
+        },
+        {
+          uuid: 'f4',
+          userId: 10,
+          siteId: 1,
+          punchType: 'check_out',
+          punchedAt: new Date('2026-12-02T16:00:00+05:30'),
+          distanceMeters: 5,
+          geofenceVerified: true,
+          photoUrl: 'https://res.cloudinary.com/demo/image/upload/f4.jpg',
+          remarks: null,
+        },
+      ],
+      holidays: [],
+      approvedLeaves: [],
+      weeklyOffDays: [],
+      now: new Date('2026-12-10T10:00:00+05:30'),
+    });
+
+    const day1 = days.find((d) => d.date === '2026-12-01');
+    expect(day1?.code).toBe('P');
+    expect(day1?.status).toBe('present');
+    expect(day1?.isLate).toBe(false);
+    expect(day1?.workedMinutes).toBe(510);
+    expect(day1?.overtimeMinutes).toBe(30);
+
+    const day2 = days.find((d) => d.date === '2026-12-02');
+    expect(day2?.code).toBe('HD');
+    expect(day2?.status).toBe('half_day');
+    expect(day2?.isLate).toBe(false);
+  });
 });

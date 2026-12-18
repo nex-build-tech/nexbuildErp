@@ -17,6 +17,7 @@ import {
   ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
 import { FormModal } from "../../realty/_shared/FormModal";
+import { TablePagination, usePagination } from "../../realty/_shared/TablePagination";
 
 interface PunchLogRow {
   id: number;
@@ -24,6 +25,7 @@ interface PunchLogRow {
   userId: number;
   staffName: string;
   username: string;
+  avatarUrl?: string | null;
   roleName?: string | null;
   siteId: number;
   siteCode: string;
@@ -50,6 +52,120 @@ interface SiteOption {
   id: number;
   code: string;
   name: string;
+}
+
+function StaffAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string | null }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const initials = (name || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("");
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        onError={() => setImgFailed(true)}
+        className="w-8 h-8 rounded-full object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-gray-100 dark:bg-gray-800"
+      />
+    );
+  }
+
+  return (
+    <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-[11px] font-bold shrink-0">
+      {initials || "?"}
+    </div>
+  );
+}
+
+function SelfieThumbnail({
+  photoUrl,
+  staffName,
+  onClick,
+}: {
+  photoUrl: string;
+  staffName: string;
+  onClick: () => void;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setFailed(false);
+
+    if (!photoUrl || photoUrl === "/regularized") {
+      setSrc(null);
+      return;
+    }
+
+    if (/^https?:\/\//i.test(photoUrl) || photoUrl.startsWith("data:")) {
+      setSrc(photoUrl);
+      return;
+    }
+
+    axios
+      .get(photoUrl, { responseType: "blob" })
+      .then((res) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(res.data);
+        setSrc(objectUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [photoUrl]);
+
+  if (photoUrl === "/regularized") {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title="Regularized record (click for details)"
+        className="w-9 h-9 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center hover:bg-blue-100 transition"
+      >
+        <ClockIcon className="w-4 h-4" />
+      </button>
+    );
+  }
+
+  if (src && !failed) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title="View selfie & telemetry"
+        className="w-9 h-9 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 hover:ring-2 hover:ring-indigo-500 transition shrink-0 bg-gray-100 dark:bg-gray-800"
+      >
+        <img
+          src={src}
+          alt={`${staffName} selfie`}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="View selfie & telemetry"
+      className="w-9 h-9 rounded-lg border border-gray-200 dark:border-gray-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center hover:bg-indigo-100 transition"
+    >
+      <CameraIcon className="w-4 h-4" />
+    </button>
+  );
 }
 
 export default function TrushiftLogsPage() {
@@ -82,7 +198,7 @@ export default function TrushiftLogsPage() {
   const [loadingPhoto, setLoadingPhoto] = useState(false);
 
   const buildFilterParams = useCallback(() => {
-    const params: Record<string, string | number> = { limit: 200 };
+    const params: Record<string, string | number> = { limit: 500 };
     if (selectedSiteId !== "all") params.siteId = Number(selectedSiteId);
     if (punchType !== "all") params.punchType = punchType;
     if (search.trim()) params.search = search.trim();
@@ -182,6 +298,13 @@ export default function TrushiftLogsPage() {
     if (geofenceFilter === "breach") return !log.geofenceVerified;
     return true;
   });
+
+  const pagination = usePagination(displayedLogs, 20);
+  const { setCurrentPage } = pagination;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedSiteId, punchType, geofenceFilter, fromDate, toDate, setCurrentPage]);
 
   const breachCount = Math.max(0, summary.total - summary.verified);
 
@@ -382,18 +505,23 @@ export default function TrushiftLogsPage() {
                     </td>
                   </tr>
                 ) : (
-                  displayedLogs.map((log) => {
+                  pagination.paginatedItems.map((log) => {
                     const punchedDate = new Date(log.punchedAt);
                     const dist = Math.round(Number(log.distanceMeters || 0));
                     const radius = Number(log.geofenceRadiusMeters || 200);
                     return (
                       <tr key={log.uuid} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-gray-900 dark:text-gray-100">
-                            {log.staffName}
-                          </div>
-                          <div className="text-[11px] text-gray-500">
-                            @{log.username} • {log.roleName || "Staff"}
+                          <div className="flex items-center gap-2.5">
+                            <StaffAvatar name={log.staffName} avatarUrl={log.avatarUrl} />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-gray-900 dark:text-gray-100 truncate">
+                                {log.staffName}
+                              </div>
+                              <div className="text-[11px] text-gray-500 truncate">
+                                @{log.username} • {log.roleName || "Staff"}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-4">
@@ -438,37 +566,48 @@ export default function TrushiftLogsPage() {
                             : `Outside (${dist}m / ${radius}m)`}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
+                          <div className="flex items-center gap-2">
+                            <SelfieThumbnail
+                              photoUrl={log.photoUrl}
+                              staffName={log.staffName}
                               onClick={() => setPreviewLog(log)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100 transition"
-                            >
-                              <CameraIcon className="w-3.5 h-3.5" />
-                              {log.photoUrl === "/regularized" ? "Details" : "Selfie"}
-                            </button>
+                            />
                             {log.livenessVerified && (
                               <span
                                 title="ML Kit Liveness Verified"
-                                className="inline-flex items-center gap-0.5 text-[10px] text-emerald-600 font-semibold"
+                                aria-label="Liveness Verified"
+                                className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 shrink-0"
                               >
-                                <ShieldCheckIcon className="w-3.5 h-3.5" />
-                                Liveness
+                                <ShieldCheckIcon className="w-4 h-4" />
                               </span>
                             )}
                           </div>
                         </td>
                         <td className="py-3 px-4">
                           {log.syncSource === "regularization" ? (
-                            <Badge className="bg-blue-100 text-blue-800">Regularized</Badge>
+                            <span
+                              title="Regularized"
+                              aria-label="Regularized"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400"
+                            >
+                              <ClockIcon className="w-4 h-4" />
+                            </span>
                           ) : log.geofenceVerified ? (
-                            <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400">
-                              Verified
-                            </Badge>
+                            <span
+                              title="Verified (Inside Geofence)"
+                              aria-label="Verified"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400"
+                            >
+                              <CheckCircleIcon className="w-4 h-4" />
+                            </span>
                           ) : (
-                            <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                              Override / Breach
-                            </Badge>
+                            <span
+                              title="Override / Geofence Breach"
+                              aria-label="Override / Breach"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400"
+                            >
+                              <ExclamationTriangleIcon className="w-4 h-4" />
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -478,6 +617,7 @@ export default function TrushiftLogsPage() {
               </tbody>
             </table>
           </div>
+          {!loading && displayedLogs.length > 0 && <TablePagination pagination={pagination} />}
         </Card>
 
         {previewLog && (

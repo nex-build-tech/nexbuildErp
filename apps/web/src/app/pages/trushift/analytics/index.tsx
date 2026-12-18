@@ -12,6 +12,7 @@ import {
   BuildingOffice2Icon,
   LockClosedIcon,
 } from "@heroicons/react/24/outline";
+import { TablePagination, usePagination } from "../../realty/_shared/TablePagination";
 
 interface PayrollRow {
   userId: number;
@@ -63,6 +64,8 @@ export default function TrushiftAnalyticsPage() {
   const [rows, setRows] = useState<PayrollRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pagination = usePagination(rows, 20);
+  const { setCurrentPage } = pagination;
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true);
@@ -92,6 +95,10 @@ export default function TrushiftAnalyticsPage() {
       setLoading(false);
     }
   }, [selectedMonth, selectedSiteId]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedMonth, selectedSiteId, setCurrentPage]);
 
   useEffect(() => {
     void fetchAnalytics();
@@ -324,7 +331,7 @@ export default function TrushiftAnalyticsPage() {
                     </td>
                   </tr>
                 ) : (
-                  rows.map((p) => (
+                  pagination.paginatedItems.map((p) => (
                     <tr key={p.userId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                       <td className="py-3 px-4">
                         <div className="font-semibold text-gray-900 dark:text-gray-100">
@@ -371,6 +378,7 @@ export default function TrushiftAnalyticsPage() {
               </tbody>
             </table>
           </div>
+          {!loading && rows.length > 0 && <TablePagination pagination={pagination} />}
         </Card>
       </div>
     </Page>

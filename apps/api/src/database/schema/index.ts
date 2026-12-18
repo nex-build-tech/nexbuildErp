@@ -1197,6 +1197,7 @@ export const attendanceShifts = mysqlTable(
     minWorkHoursFullDay: decimal('min_work_hours_full_day', { precision: 4, scale: 1 }).default('8.0').notNull(),
     minWorkHoursHalfDay: decimal('min_work_hours_half_day', { precision: 4, scale: 1 }).default('4.0').notNull(),
     weeklyOffDay: int('weekly_off_day').default(7).notNull(), // 1=Mon .. 7=Sun
+    attendanceMode: mysqlEnum('attendance_mode', ['shift_wise', 'free']).default('shift_wise').notNull(),
     isDefault: boolean('is_default').default(false).notNull(),
     status: mysqlEnum('status', ['active', 'inactive']).default('active').notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -1215,6 +1216,7 @@ export const userShiftAssignments = mysqlTable(
     userId: bigint('user_id', { mode: 'number' }).primaryKey(),
     tenantId: bigint('tenant_id', { mode: 'number' }).notNull(),
     shiftId: bigint('shift_id', { mode: 'number' }).notNull(),
+    attendanceMode: mysqlEnum('attendance_mode', ['shift_wise', 'free']), // null = inherit from assigned shift
     weeklyOffDays: varchar('weekly_off_days', { length: 32 }), // Comma-separated ISO weekdays 1..7 set by Admin (null/empty = no recurring WO)
     geofenceEnforced: boolean('geofence_enforced').default(true).notNull(),
     dailyWageRate: decimal('daily_wage_rate', { precision: 10, scale: 2 }).default('0.00').notNull(),
