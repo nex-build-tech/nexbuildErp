@@ -479,7 +479,10 @@ export function generateReceiptPrintHtml(options: {
       : unit.floor?.levelNo !== undefined && unit.floor?.levelNo !== null
         ? `FLOOR ${unit.floor.levelNo}`
         : '');
-  const floorDisplay = floorRaw ? String(floorRaw).toUpperCase() : 'N/A';
+  const floorRawTrimmed = floorRaw ? String(floorRaw).trim().toUpperCase() : '';
+  const floorDisplay = floorRawTrimmed
+    ? (floorRawTrimmed.includes('FLOOR') ? floorRawTrimmed : `${floorRawTrimmed} FLOOR`)
+    : 'N/A';
 
   const unitTypeLabel =
     receipt.unitCategory === 'COM' || unit.unitType?.category === 'COM'
@@ -487,23 +490,23 @@ export function generateReceiptPrintHtml(options: {
       : 'FLAT / UNIT / SHOP';
 
   const logoHtml = kbdLogoUrl
-    ? `<img src="${kbdLogoUrl}" alt="${companyName}" style="max-height: 52px; max-width: 110px; object-fit: contain; display: block;" />`
+    ? `<img src="${kbdLogoUrl}" alt="${companyName}" style="max-height: 48px; max-width: 90px; object-fit: contain; display: block;" />`
     : KINGS_EMBLEM_SVG;
 
   const renderSingleCopy = () => `
     <div style="border: 1.25px solid #1e293b; padding: 10px 14px 8px 14px; background-color: #ffffff; color: #0f172a; page-break-inside: avoid;">
       <!-- Top Header -->
-      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; padding-bottom: 6px; margin-bottom: 5px; gap: 10px;">
-        <div style="width: 115px; flex-shrink: 0; display: flex; align-items: center;">
+      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; padding-bottom: 6px; margin-bottom: 6px; gap: 10px;">
+        <div style="width: 95px; flex-shrink: 0; display: flex; align-items: center;">
           ${logoHtml}
         </div>
-        <div style="flex: 1; text-align: center;">
-          <div style="font-weight: 800; font-size: 14.5px; color: #0f172a; line-height: 1.25;">
+        <div style="flex: 1; text-align: center; min-width: 0;">
+          <div style="font-weight: 800; font-size: 14px; color: #0f172a; line-height: 1.25;">
             ${companyName}
           </div>
-          ${companyAddress ? `<div style="font-size: 10.5px; color: #334155; margin-top: 2px;">${companyAddress}</div>` : ''}
+          ${companyAddress ? `<div style="font-size: 10px; color: #334155; margin-top: 2px; line-height: 1.3;">${companyAddress}</div>` : ''}
         </div>
-        <div style="width: 135px; flex-shrink: 0; border-left: 1px dashed #64748b; padding-left: 10px; text-align: center;">
+        <div style="width: 130px; flex-shrink: 0; border-left: 1px dashed #64748b; padding-left: 10px; text-align: center;">
           <div style="font-weight: 800; font-size: 13px; color: #0f172a; line-height: 1.25;">
             ${siteName}
           </div>
@@ -517,7 +520,7 @@ export function generateReceiptPrintHtml(options: {
       </div>
 
       <!-- Title -->
-      <div style="text-align: center; font-weight: 800; font-size: 14px; text-decoration: underline; letter-spacing: 0.5px; margin: 2px 0 6px 0;">
+      <div style="text-align: center; font-weight: 800; font-size: 13.5px; text-decoration: underline; letter-spacing: 0.5px; margin: 2px 0 6px 0;">
         RECEIPT
       </div>
 
@@ -530,7 +533,7 @@ export function generateReceiptPrintHtml(options: {
           THE SUM OF RUPEES <strong>${amountWithDecimals}</strong> /- ( <strong>${amountWordsDisplay}</strong> )
         </div>
         <div>
-          BY <strong>${modeStr}</strong> (CASH / CHEQUE / DRAFT / NEFT / RTGS / SWIFT) NO <strong>${instrumentNo}</strong> &nbsp;DATED <strong>${instrumentDate}</strong> &nbsp;DRAWN ON <strong>${drawnOnBank}</strong>
+          BY <strong>${modeStr}</strong> &nbsp;|&nbsp; NO: <strong>${instrumentNo}</strong> &nbsp;|&nbsp; DATED: <strong>${instrumentDate}</strong> &nbsp;|&nbsp; DRAWN ON: <strong>${drawnOnBank}</strong>
         </div>
         <div>
           BEING AND RECEIVABLE TOWARDS <strong>${concernPayment}</strong>
@@ -539,7 +542,7 @@ export function generateReceiptPrintHtml(options: {
           IN PART / FULL PAYMENT / ADVANCE / BOOKING INSTALLMENT AGAINST ${unitTypeLabel}
         </div>
         <div>
-          IN WING <strong>${wingName}</strong> &nbsp;FLAT / UNIT NO <strong>${unitNo}</strong> &nbsp;ON <strong>${floorDisplay}</strong>
+          IN WING <strong>${wingName}</strong> &nbsp;&nbsp;FLAT / UNIT NO <strong>${unitNo}</strong> &nbsp;&nbsp;ON <strong>${floorDisplay}</strong>
         </div>
         <div>
           IN PROJECT KNOWN AS <strong>${siteName}</strong>
@@ -549,30 +552,36 @@ export function generateReceiptPrintHtml(options: {
       <!-- Statutory Numbers -->
       <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-top: 6px; margin-bottom: 6px;">
         <div><strong>RERA No :</strong> ${reraNo}</div>
-        <div style="padding-right: 120px;"><strong>GST No :</strong> ${gstNo}</div>
+        <div style="padding-right: 40px;"><strong>GST No :</strong> ${gstNo}</div>
       </div>
 
       <!-- 4-Column Footer Table -->
       <table style="width: 100%; border-collapse: collapse; border: 1px solid #1e293b; table-layout: fixed;">
         <tbody>
           <tr>
-            <td style="width: 24%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: middle;">
+            <td style="width: 23%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: middle;">
               <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">RS. ${amountWithDecimals}</div>
-              <div style="font-size: 10px; color: #334155; margin-top: 6px;">Cheque Subject to Realisation</div>
+              <div style="font-size: 9.5px; color: #334155; margin-top: 5px; line-height: 1.25;">Cheque Subject to Realisation</div>
             </td>
-            <td style="width: 20%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: bottom; height: 54px;">
+            <td style="width: 17%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: bottom; height: 54px;">
               <div style="font-size: 10.5px; color: #0f172a;">Account Dept.</div>
             </td>
-            <td style="width: 30%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: top;">
+            <td style="width: 32%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: top;">
               <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 44px;">
-                <div style="font-size: 10.5px; color: #0f172a; line-height: 1.2;">${companyName}</div>
+                <div style="font-size: 10.5px; color: #0f172a; line-height: 1.25;">${companyName}</div>
                 <div style="font-size: 10.5px; color: #0f172a; margin-top: 14px;">Authorised Signatory</div>
               </div>
             </td>
-            <td style="width: 26%; border: 1px solid #1e293b; padding: 5px 8px; vertical-align: top;">
-              <div style="font-size: 10.5px; text-align: center; margin-bottom: 6px;">Received By (Customer Sign)</div>
-              <div style="font-size: 10px; margin-bottom: 6px;">Name _________________</div>
-              <div style="font-size: 10px;">Signatory _____________</div>
+            <td style="width: 28%; border: 1px solid #1e293b; padding: 5px 8px; vertical-align: top;">
+              <div style="font-size: 10px; font-weight: 600; text-align: center; margin-bottom: 6px; white-space: nowrap;">Received By (Customer Sign)</div>
+              <div style="font-size: 10px; margin-bottom: 6px; display: flex; align-items: flex-end; gap: 4px;">
+                <span>Name</span>
+                <span style="flex: 1; border-bottom: 1px solid #475569; height: 10px;"></span>
+              </div>
+              <div style="font-size: 10px; display: flex; align-items: flex-end; gap: 4px;">
+                <span>Sign</span>
+                <span style="flex: 1; border-bottom: 1px solid #475569; height: 10px;"></span>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -1137,11 +1146,16 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
-          html, body {
+          html {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+          }
+          body {
             background: #ffffff !important;
             color: #0f172a !important;
             margin: 0 !important;
-            padding: 10mm 14mm !important;
+            padding: 8mm 10mm !important;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             font-size: 11.5px;
             line-height: 1.45;

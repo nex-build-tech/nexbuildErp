@@ -739,12 +739,17 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
+          html {
+            margin: 0;
+            padding: 0;
+            background: #ffffff !important;
+          }
           body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             color: #0f172a;
             background: #ffffff !important;
             margin: 0;
-            padding: 12mm 14mm;
+            padding: 8mm 10mm;
             font-size: 12px;
             line-height: 1.45;
           }
