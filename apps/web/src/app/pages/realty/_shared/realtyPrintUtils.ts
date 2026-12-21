@@ -494,108 +494,112 @@ export function generateReceiptPrintHtml(options: {
     : KINGS_EMBLEM_SVG;
 
   const renderSingleCopy = () => `
-    <div style="border: 1.25px solid #1e293b; padding: 10px 14px 8px 14px; background-color: #ffffff; color: #0f172a; page-break-inside: avoid;">
-      <!-- Top Header -->
-      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; padding-bottom: 6px; margin-bottom: 6px; gap: 10px;">
-        <div style="width: 95px; flex-shrink: 0; display: flex; align-items: center;">
-          ${logoHtml}
-        </div>
-        <div style="flex: 1; text-align: center; min-width: 0;">
-          <div style="font-weight: 800; font-size: 14px; color: #0f172a; line-height: 1.25;">
-            ${companyName}
+    <div class="receipt-copy" style="border: 1.25px solid #1e293b; padding: 12px 16px 10px 16px; background-color: #ffffff; color: #0f172a; page-break-inside: avoid; display: flex; flex-direction: column; justify-content: space-between;">
+      <div>
+        <!-- Top Header -->
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 8px; gap: 10px;">
+          <div style="width: 95px; flex-shrink: 0; display: flex; align-items: center;">
+            ${logoHtml}
           </div>
-          ${companyAddress ? `<div style="font-size: 10px; color: #334155; margin-top: 2px; line-height: 1.3;">${companyAddress}</div>` : ''}
+          <div style="flex: 1; text-align: center; min-width: 0;">
+            <div style="font-weight: 800; font-size: 14.5px; color: #0f172a; line-height: 1.25;">
+              ${companyName}
+            </div>
+            ${companyAddress ? `<div style="font-size: 10.5px; color: #334155; margin-top: 2px; line-height: 1.3;">${companyAddress}</div>` : ''}
+          </div>
+          <div style="width: 135px; flex-shrink: 0; border-left: 1px dashed #64748b; padding-left: 10px; text-align: center;">
+            <div style="font-weight: 800; font-size: 13.5px; color: #0f172a; line-height: 1.25;">
+              ${siteName}
+            </div>
+          </div>
         </div>
-        <div style="width: 130px; flex-shrink: 0; border-left: 1px dashed #64748b; padding-left: 10px; text-align: center;">
-          <div style="font-weight: 800; font-size: 13px; color: #0f172a; line-height: 1.25;">
-            ${siteName}
+
+        <!-- Receipt No & Date -->
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 4px;">
+          <div><strong>Receipt No :</strong> ${receiptNo}</div>
+          <div><strong>Date :</strong> ${receiptDate}</div>
+        </div>
+
+        <!-- Title -->
+        <div style="text-align: center; font-weight: 800; font-size: 14px; text-decoration: underline; letter-spacing: 0.5px; margin: 4px 0 8px 0;">
+          RECEIPT
+        </div>
+
+        <!-- Body Particulars -->
+        <div style="font-size: 12px; line-height: 1.85; color: #0f172a;">
+          <div>
+            RECEIVED WITH THANKS FROM MR. / MRS. / MS <strong>${customerNames}</strong>
+          </div>
+          <div>
+            THE SUM OF RUPEES <strong>${amountWithDecimals}</strong> /- ( <strong>${amountWordsDisplay}</strong> )
+          </div>
+          <div>
+            BY <strong>${modeStr}</strong> &nbsp;|&nbsp; NO: <strong>${instrumentNo}</strong> &nbsp;|&nbsp; DATED: <strong>${instrumentDate}</strong> &nbsp;|&nbsp; DRAWN ON: <strong>${drawnOnBank}</strong>
+          </div>
+          <div>
+            BEING AND RECEIVABLE TOWARDS <strong>${concernPayment}</strong>
+          </div>
+          <div>
+            IN PART / FULL PAYMENT / ADVANCE / BOOKING INSTALLMENT AGAINST ${unitTypeLabel}
+          </div>
+          <div>
+            IN WING <strong>${wingName}</strong> &nbsp;&nbsp;FLAT / UNIT NO <strong>${unitNo}</strong> &nbsp;&nbsp;ON <strong>${floorDisplay}</strong>
+          </div>
+          <div>
+            IN PROJECT KNOWN AS <strong>${siteName}</strong>
           </div>
         </div>
       </div>
 
-      <!-- Receipt No & Date -->
-      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 2px;">
-        <div><strong>Receipt No :</strong> ${receiptNo}</div>
-        <div><strong>Date :</strong> ${receiptDate}</div>
-      </div>
+      <div>
+        <!-- Statutory Numbers -->
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-top: 8px; margin-bottom: 8px;">
+          <div><strong>RERA No :</strong> ${reraNo}</div>
+          <div style="padding-right: 40px;"><strong>GST No :</strong> ${gstNo}</div>
+        </div>
 
-      <!-- Title -->
-      <div style="text-align: center; font-weight: 800; font-size: 13.5px; text-decoration: underline; letter-spacing: 0.5px; margin: 2px 0 6px 0;">
-        RECEIPT
+        <!-- 4-Column Footer Table -->
+        <table style="width: 100%; border-collapse: collapse; border: 1px solid #1e293b; table-layout: fixed;">
+          <tbody>
+            <tr>
+              <td style="width: 23%; border: 1px solid #1e293b; padding: 8px; text-align: center; vertical-align: middle;">
+                <div style="font-weight: 800; font-size: 13px; color: #0f172a;">RS. ${amountWithDecimals}</div>
+                <div style="font-size: 9.5px; color: #334155; margin-top: 6px; line-height: 1.25;">Cheque Subject to Realisation</div>
+              </td>
+              <td style="width: 17%; border: 1px solid #1e293b; padding: 8px; text-align: center; vertical-align: bottom; height: 62px;">
+                <div style="font-size: 10.5px; color: #0f172a;">Account Dept.</div>
+              </td>
+              <td style="width: 32%; border: 1px solid #1e293b; padding: 8px; text-align: center; vertical-align: top;">
+                <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 50px;">
+                  <div style="font-size: 10.5px; color: #0f172a; line-height: 1.25;">${companyName}</div>
+                  <div style="font-size: 10.5px; color: #0f172a; margin-top: 18px;">Authorised Signatory</div>
+                </div>
+              </td>
+              <td style="width: 28%; border: 1px solid #1e293b; padding: 6px 8px; vertical-align: top;">
+                <div style="font-size: 10px; font-weight: 600; text-align: center; margin-bottom: 8px; white-space: nowrap;">Received By (Customer Sign)</div>
+                <div style="font-size: 10px; margin-bottom: 8px; display: flex; align-items: flex-end; gap: 4px;">
+                  <span>Name</span>
+                  <span style="flex: 1; border-bottom: 1px solid #475569; height: 10px;"></span>
+                </div>
+                <div style="font-size: 10px; display: flex; align-items: flex-end; gap: 4px;">
+                  <span>Sign</span>
+                  <span style="flex: 1; border-bottom: 1px solid #475569; height: 10px;"></span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-
-      <!-- Body Particulars -->
-      <div style="font-size: 11.5px; line-height: 1.65; color: #0f172a;">
-        <div>
-          RECEIVED WITH THANKS FROM MR. / MRS. / MS <strong>${customerNames}</strong>
-        </div>
-        <div>
-          THE SUM OF RUPEES <strong>${amountWithDecimals}</strong> /- ( <strong>${amountWordsDisplay}</strong> )
-        </div>
-        <div>
-          BY <strong>${modeStr}</strong> &nbsp;|&nbsp; NO: <strong>${instrumentNo}</strong> &nbsp;|&nbsp; DATED: <strong>${instrumentDate}</strong> &nbsp;|&nbsp; DRAWN ON: <strong>${drawnOnBank}</strong>
-        </div>
-        <div>
-          BEING AND RECEIVABLE TOWARDS <strong>${concernPayment}</strong>
-        </div>
-        <div>
-          IN PART / FULL PAYMENT / ADVANCE / BOOKING INSTALLMENT AGAINST ${unitTypeLabel}
-        </div>
-        <div>
-          IN WING <strong>${wingName}</strong> &nbsp;&nbsp;FLAT / UNIT NO <strong>${unitNo}</strong> &nbsp;&nbsp;ON <strong>${floorDisplay}</strong>
-        </div>
-        <div>
-          IN PROJECT KNOWN AS <strong>${siteName}</strong>
-        </div>
-      </div>
-
-      <!-- Statutory Numbers -->
-      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-top: 6px; margin-bottom: 6px;">
-        <div><strong>RERA No :</strong> ${reraNo}</div>
-        <div style="padding-right: 40px;"><strong>GST No :</strong> ${gstNo}</div>
-      </div>
-
-      <!-- 4-Column Footer Table -->
-      <table style="width: 100%; border-collapse: collapse; border: 1px solid #1e293b; table-layout: fixed;">
-        <tbody>
-          <tr>
-            <td style="width: 23%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: middle;">
-              <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">RS. ${amountWithDecimals}</div>
-              <div style="font-size: 9.5px; color: #334155; margin-top: 5px; line-height: 1.25;">Cheque Subject to Realisation</div>
-            </td>
-            <td style="width: 17%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: bottom; height: 54px;">
-              <div style="font-size: 10.5px; color: #0f172a;">Account Dept.</div>
-            </td>
-            <td style="width: 32%; border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: top;">
-              <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 44px;">
-                <div style="font-size: 10.5px; color: #0f172a; line-height: 1.25;">${companyName}</div>
-                <div style="font-size: 10.5px; color: #0f172a; margin-top: 14px;">Authorised Signatory</div>
-              </div>
-            </td>
-            <td style="width: 28%; border: 1px solid #1e293b; padding: 5px 8px; vertical-align: top;">
-              <div style="font-size: 10px; font-weight: 600; text-align: center; margin-bottom: 6px; white-space: nowrap;">Received By (Customer Sign)</div>
-              <div style="font-size: 10px; margin-bottom: 6px; display: flex; align-items: flex-end; gap: 4px;">
-                <span>Name</span>
-                <span style="flex: 1; border-bottom: 1px solid #475569; height: 10px;"></span>
-              </div>
-              <div style="font-size: 10px; display: flex; align-items: flex-end; gap: 4px;">
-                <span>Sign</span>
-                <span style="flex: 1; border-bottom: 1px solid #475569; height: 10px;"></span>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
     </div>
   `;
 
   return `
-    <div>
+    <div class="receipt-a4-sheet">
       <!-- COPY 1 -->
       ${renderSingleCopy()}
 
-      <!-- Gap / Cut Line -->
-      <div style="height: 14px;"></div>
+      <!-- Perforation / Cut Space -->
+      <div class="receipt-divider" style="border-top: 1px dashed #94a3b8; margin: 2px 0;"></div>
 
       <!-- COPY 2 -->
       ${renderSingleCopy()}
@@ -1177,6 +1181,21 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
           }
           p {
             margin: 0 0 6px 0;
+          }
+          .receipt-a4-sheet {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+          }
+          @media print {
+            .receipt-a4-sheet {
+              height: 276mm;
+              justify-content: space-between;
+              gap: 8mm;
+            }
+            .receipt-copy {
+              flex: 1;
+            }
           }
         </style>
       </head>
