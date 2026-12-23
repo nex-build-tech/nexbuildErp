@@ -460,10 +460,10 @@ export function generateReceiptPrintHtml(options: {
     .map((a: any) => a.stageName)
     .filter(Boolean);
   const concernPayment =
-    receipt.narration ||
     (allocStages.length > 0 ? allocStages.join(', ') : '') ||
     receipt.against ||
     'Booking / Milestone Installment';
+  const narrationText = typeof receipt.narration === 'string' ? receipt.narration.trim() : '';
 
   // Wing, Flat/Unit/Shop No, Floor
   const wingName =
@@ -548,6 +548,13 @@ export function generateReceiptPrintHtml(options: {
           <div>
             IN PROJECT KNOWN AS <strong>${siteName}</strong>
           </div>
+          ${narrationText ? `
+            <div style="margin-top: 3px;">
+              <span style="display: inline-block; background-color: #fef3c7; border-left: 3px solid #d97706; padding: 1px 8px; border-radius: 2px;">
+                <strong>Narration :</strong> ${narrationText}
+              </span>
+            </div>
+          ` : ''}
         </div>
       </div>
 
