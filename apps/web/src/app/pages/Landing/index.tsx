@@ -48,7 +48,7 @@ export default function LandingPage() {
     name: "",
     company: "",
     contact: "",
-    focus: "Both Construction & Realty",
+    focus: "All (Construction, MEP & Realty)",
   });
 
   const currentEngine =
@@ -76,7 +76,7 @@ export default function LandingPage() {
   };
 
   return (
-    <Page title="NexBuild ERP • Construction & Realty SaaS Platform">
+    <Page title="NexBuild ERP • Construction, MEP & Realty SaaS Platform">
       <div className="min-h-screen bg-[#F8FAFC] text-[#12263F] antialiased selection:bg-[#E8A33D]/30 selection:text-[#12263F]">
         {/* Sticky Navigation */}
         <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
@@ -182,22 +182,25 @@ export default function LandingPage() {
             <div className="lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-[#E8A33D]/40 bg-[#E8A33D]/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-[#E8A33D]">
                 <SparklesIcon className="h-4 w-4" />
-                BUILT FOR INDIAN CONSTRUCTION &amp; REAL ESTATE
+                SOFTWARE FOR CONSTRUCTION, MEP &amp; REAL ESTATE
               </div>
 
               <h1
                 className="mt-6 text-4xl font-bold tracking-tight text-white sm:text-5xl lg:text-[3.25rem] lg:leading-[1.12]"
                 style={{ fontFamily: "'Space Grotesk', Inter, sans-serif" }}
               >
-                One Unified ERP for{" "}
-                <span className="text-[#E8A33D]">Site Operations</span> &amp;{" "}
-                <span className="text-[#E8A33D]">Realty Sales</span>.
+                One Unified Software for{" "}
+                <span className="text-[#E8A33D]">Construction</span>,{" "}
+                <span className="text-[#E8A33D]">MEP</span> &amp;{" "}
+                <span className="text-[#E8A33D]">Realty</span>.
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-[#AFC0D4] sm:text-lg">
-                Connect procurement, store GRNs, subcontractor RA billing (with
-                194C TDS &amp; 5% DLP), and BOQ tracking directly with your
-                pre-sales CRM, unit stacking plans, and RERA milestone demands.
+                We provide ERP software that connects civil &amp; MEP
+                construction — procurement, store GRNs, HVAC/electrical/plumbing
+                packages, BOQ tracking, and RA billing (with 194C TDS &amp; 5%
+                DLP) — directly with your pre-sales CRM, unit stacking plans,
+                and RERA milestone demands.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -258,10 +261,10 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Dual-Engine Platform Showcase */}
+        {/* Multi-Engine Platform Showcase */}
         <section id="platform" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div className="max-w-2xl">
+          <div className="flex flex-col gap-6">
+            <div className="max-w-3xl">
               <p className="text-xs font-bold uppercase tracking-widest text-[#E8A33D]">
                 {currentEngine.eyebrow}
               </p>
@@ -277,21 +280,23 @@ export default function LandingPage() {
             </div>
 
             {/* Engine Switcher Tabs */}
-            <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
-              {ENGINE_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveEngine(tab.id)}
-                  className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                    activeEngine === tab.id
-                      ? "bg-[#12263F] text-white shadow-sm"
-                      : "text-[#5B6B7F] hover:text-[#12263F]"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div>
+              <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
+                {ENGINE_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveEngine(tab.id)}
+                    className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                      activeEngine === tab.id
+                        ? "bg-[#12263F] text-white shadow-sm"
+                        : "text-[#5B6B7F] hover:text-[#12263F]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -329,7 +334,7 @@ export default function LandingPage() {
                 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl"
                 style={{ fontFamily: "'Space Grotesk', Inter, sans-serif" }}
               >
-                From soil excavation to customer possession — zero data silos.
+                From excavation and MEP fit-out to customer possession — zero data silos.
               </h2>
             </div>
 
@@ -370,9 +375,9 @@ export default function LandingPage() {
               Every stakeholder gets their own focused workspace.
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-base text-[#5B6B7F]">
-              Granular permissions ensure site engineers, procurement officers,
-              sales executives, channel partners, and directors see exactly what
-              they need.
+              Granular permissions ensure civil &amp; MEP engineers, procurement
+              officers, sales executives, channel partners, and directors see
+              exactly what they need.
             </p>
           </div>
 
@@ -420,11 +425,12 @@ export default function LandingPage() {
                 className="mt-2 text-3xl font-bold tracking-tight text-[#12263F] sm:text-4xl"
                 style={{ fontFamily: "'Space Grotesk', Inter, sans-serif" }}
               >
-                Ready to unify your construction sites and sales pipeline?
+                Ready to unify your construction, MEP &amp; sales workflows?
               </h2>
               <p className="mt-4 text-base leading-relaxed text-[#5B6B7F]">
-                Schedule a guided walkthrough tailored to your active projects,
-                procurement workflows, and realty sales pipeline.
+                Schedule a guided walkthrough of our software tailored to your
+                civil projects, MEP contracting packages, procurement workflows,
+                and realty sales pipeline.
               </p>
 
               <div className="mt-8 flex flex-wrap gap-4">
@@ -461,7 +467,7 @@ export default function LandingPage() {
                           name: "",
                           company: "",
                           contact: "",
-                          focus: "Both Construction & Realty",
+                          focus: "All (Construction, MEP & Realty)",
                         });
                       }}
                       className="mt-6 text-sm font-semibold text-[#12263F] underline underline-offset-4"
@@ -542,18 +548,15 @@ export default function LandingPage() {
                           }
                           className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#12263F] focus:border-[#12263F] focus:outline-none"
                         >
-                          <option>Both Construction &amp; Realty</option>
+                          <option>All (Construction, MEP &amp; Realty)</option>
                           <option>Construction Procurement &amp; Billing</option>
+                          <option>MEP Construction &amp; Contracting</option>
                           <option>Realty Sales &amp; Post-Sales CRM</option>
                           <option>Multi-Tenant Enterprise SaaS</option>
                         </Select>
                       </div>
                     </div>
 
-                    <button
-                      type="submit"
-
-                    >
                     {demoError && (
                       <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
                         {demoError}
@@ -566,7 +569,6 @@ export default function LandingPage() {
                       className="w-full rounded-xl bg-[#E8A33D] px-5 py-3 text-sm font-bold text-[#12263F] shadow-sm transition hover:bg-[#d9932c] disabled:opacity-60"
                     >
                       {demoSubmitting ? "Submitting..." : "Request Demo"}
-                    </button>
                     </button>
                   </form>
                 )}
@@ -581,8 +583,9 @@ export default function LandingPage() {
             <div>
               <NexBuildHorizontalWhite className="h-9 w-auto" />
               <p className="mt-3 max-w-sm text-xs leading-relaxed text-[#AFC0D4]">
-                Enterprise Multi-Tenant SaaS ERP for Construction Operations,
-                Procurement, Contractor Billing &amp; Realty Sales.
+                Enterprise Multi-Tenant SaaS ERP Software for Construction
+                Operations, MEP Contracting, Procurement, Contractor Billing
+                &amp; Realty Sales.
               </p>
             </div>
 

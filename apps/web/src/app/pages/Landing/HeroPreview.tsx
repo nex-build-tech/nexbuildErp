@@ -4,14 +4,16 @@ import {
   ClipboardDocumentCheckIcon,
   CurrencyRupeeIcon,
   CheckCircleIcon,
+  WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 
-type PreviewTab = "construction" | "realty" | "billing";
+type PreviewTab = "construction" | "mep" | "realty" | "billing";
 
 const TABS: { id: PreviewTab; label: string }[] = [
   { id: "construction", label: "Site & BOQ" },
+  { id: "mep", label: "MEP Ops" },
   { id: "realty", label: "Unit Grid" },
-  { id: "billing", label: "RA Bills & TDS" },
+  { id: "billing", label: "RA Bills" },
 ];
 
 export function HeroPreview() {
@@ -30,7 +32,7 @@ export function HeroPreview() {
           </span>
         </div>
 
-        <div className="flex rounded-lg bg-white/5 p-1">
+        <div className="flex flex-wrap rounded-lg bg-white/5 p-1">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -88,6 +90,66 @@ export function HeroPreview() {
                 { name: "TMT Steel Fe-550D", pct: 78, status: "Within BOQ" },
                 { name: "OPC 53 Grade Cement", pct: 64, status: "Optimal" },
                 { name: "RMC M40 Concrete", pct: 91, status: "Near Cap" },
+              ].map((item) => (
+                <div key={item.name}>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-[#AFC0D4]">{item.name}</span>
+                    <span className="font-medium text-white">
+                      {item.pct}% <span className="text-[11px] text-[#E8A33D]">({item.status})</span>
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#E8A33D] to-amber-300"
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "mep" && (
+        <div className="mt-4 space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <p className="text-[11px] uppercase tracking-wider text-[#AFC0D4]">
+                Submittals
+              </p>
+              <p className="mt-1 text-xl font-bold text-white">18</p>
+              <p className="mt-0.5 text-[11px] text-[#E8A33D]">4 pending review</p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <p className="text-[11px] uppercase tracking-wider text-[#AFC0D4]">
+                Active Packages
+              </p>
+              <p className="mt-1 text-xl font-bold text-white">4</p>
+              <p className="mt-0.5 text-[11px] text-sky-300">HVAC, Elec, Plmb, Fire</p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <p className="text-[11px] uppercase tracking-wider text-[#AFC0D4]">
+                Open Snags
+              </p>
+              <p className="mt-1 text-xl font-bold text-white">7</p>
+              <p className="mt-0.5 text-[11px] text-emerald-400">12 closed this week</p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="flex items-center gap-1.5 font-medium text-white">
+                <WrenchScrewdriverIcon className="h-4 w-4 text-[#E8A33D]" />
+                MEP Package Completion
+              </span>
+              <span className="text-[#AFC0D4]">Tower A • Floors 1–12</span>
+            </div>
+            <div className="mt-3 space-y-2.5">
+              {[
+                { name: "Electrical & Conduit First Fix", pct: 84, status: "On Track" },
+                { name: "Plumbing & Drainage Risers", pct: 76, status: "Pressure Test" },
+                { name: "HVAC Ducting & Fire Fighting", pct: 58, status: "Rough-In" },
               ].map((item) => (
                 <div key={item.name}>
                   <div className="flex justify-between text-xs">

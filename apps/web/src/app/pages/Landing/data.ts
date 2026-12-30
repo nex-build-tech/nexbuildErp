@@ -5,7 +5,7 @@ export interface ModuleFeature {
 }
 
 export interface EngineTab {
-  id: "construction" | "realty" | "platform";
+  id: "construction" | "mep" | "realty" | "platform";
   label: string;
   eyebrow: string;
   headline: string;
@@ -64,6 +64,52 @@ export const ENGINE_TABS: EngineTab[] = [
         description:
           "Centralized item catalogs, vendor rating matrices, and company-wide approval workflows across active projects.",
         tag: "Governance",
+      },
+    ],
+  },
+  {
+    id: "mep",
+    label: "MEP Construction",
+    eyebrow: "MECHANICAL, ELECTRICAL, PLUMBING & FIRE FIGHTING",
+    headline: "Manage HVAC, electrical, plumbing & firefighting execution end-to-end.",
+    summary:
+      "Purpose-built software workflows for MEP contractors and developers to track BOQs, submittals, site materials, progress billing, and commissioning.",
+    features: [
+      {
+        title: "Discipline-Wise MEP BOQ & Specs",
+        description:
+          "Organize Mechanical, Electrical, Plumbing, HVAC, and Firefighting packages with itemized quantities, approved makes, and rate schedules.",
+        tag: "BOQ & Take-Off",
+      },
+      {
+        title: "Technical Submittals & Long-Lead POs",
+        description:
+          "Track vendor quote comparisons, make approvals, and staggered delivery schedules for switchgear, chillers, pumps, and cabling.",
+        tag: "Procurement",
+      },
+      {
+        title: "Conduit, Cable & Piping Store Control",
+        description:
+          "Monitor inward GRNs, batch and length-wise issues, and site-to-site transfers across towers with live stock ledgers and wastage tracking.",
+        tag: "Inventory",
+      },
+      {
+        title: "Zone-Wise Rough-In to Finishing Logs",
+        description:
+          "Record floor-by-floor first fix, pressure testing, cabling, and fixture installation tied directly to digital Measurement Books (MB).",
+        tag: "Progress & MB",
+      },
+      {
+        title: "MEP Subcontractor RA Bills & Retention",
+        description:
+          "Generate milestone and quantity-based RA bills with automated Section 194C TDS, GST breakdowns, and 5% DLP retention reserves.",
+        tag: "Billing",
+      },
+      {
+        title: "Testing, Snags & Handover Checklists",
+        description:
+          "Log hydro-tests, megger tests, HVAC balancing reports, snag closures, and as-built sign-offs before final project handover.",
+        tag: "Commissioning",
       },
     ],
   },
@@ -166,13 +212,13 @@ export const LIFECYCLE_STEPS = [
     step: "01",
     title: "Project & BOQ Setup",
     description:
-      "Configure companies, sites, towers, unit stacking plans, BOQ budgets, and role-based approval hierarchies.",
+      "Configure companies, sites, towers, civil & MEP BOQ budgets, unit stacking plans, and role-based approval hierarchies.",
   },
   {
     step: "02",
-    title: "Procurement & Site Execution",
+    title: "Procurement, Civil & MEP Execution",
     description:
-      "Raise indents, compare RFQs, issue GST POs, inspect GRNs, log daily DPRs, and certify contractor RA bills with 194C TDS.",
+      "Raise indents, compare RFQs, issue GST POs, inspect GRNs, log DPRs & MEP progress, and certify RA bills with 194C TDS.",
   },
   {
     step: "03",
@@ -184,7 +230,7 @@ export const LIFECYCLE_STEPS = [
     step: "04",
     title: "Collections, Tally Sync & Handover",
     description:
-      "Reconcile receipts, monitor customer ledgers, export Tally XML vouchers, and issue final allotment & possession letters.",
+      "Reconcile receipts, monitor customer ledgers, export Tally XML vouchers, close commissioning snags, and issue possession letters.",
   },
 ];
 
@@ -196,10 +242,10 @@ export const ROLE_WORKSPACES = [
       "Live visibility into cashflow, collection velocity, BOQ variance, and project-wise inventory absorption.",
   },
   {
-    role: "Project & Site Engineers",
+    role: "Civil & MEP Engineers",
     badge: "Field Execution",
     summary:
-      "Raise material indents, submit mobile DPRs with site photos, log labour muster rolls, and verify MB sheets.",
+      "Raise material indents, submit mobile DPRs with site photos, track MEP rough-in & testing logs, and verify MB sheets.",
   },
   {
     role: "Procurement & Store Heads",
